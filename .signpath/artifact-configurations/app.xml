@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration "app": round 1 of .github/workflows/windows.yml.
+  The artifact is a zip of desktop/dist/win-unpacked/ and desktop/dist/win-arm64-unpacked/.
+  Only Verso.exe is signed: the other DLLs in the folder are Electron's (upstream) and stay as they are.
+  This file is a copy kept with the source; the one SignPath uses is set in the SignPath project.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <directory path="win-unpacked">
+      <pe-file path="Verso.exe" product-name="Verso">
+        <authenticode-sign description="Verso" description-url="https://github.com/Verso-editor/verso" />
+      </pe-file>
+    </directory>
+    <directory path="win-arm64-unpacked">
+      <pe-file path="Verso.exe" product-name="Verso">
+        <authenticode-sign description="Verso" description-url="https://github.com/Verso-editor/verso" />
+      </pe-file>
+    </directory>
+  </zip-file>
+</artifact-configuration>

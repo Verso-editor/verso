@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration "installers": round 2 of .github/workflows/windows.yml.
+  The artifact is a zip of the NSIS installers and portable .exe files in desktop/dist/, built from
+  the app signed in round 1. Each wildcard must match exactly one file.
+  This file is a copy kept with the source; the one SignPath uses is set in the SignPath project.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="Verso-Setup-*-x64.exe" product-name="Verso">
+      <authenticode-sign description="Verso Setup" description-url="https://github.com/Verso-editor/verso" />
+    </pe-file>
+    <pe-file path="Verso-Setup-*-arm64.exe" product-name="Verso">
+      <authenticode-sign description="Verso Setup" description-url="https://github.com/Verso-editor/verso" />
+    </pe-file>
+    <pe-file path="Verso-Portable-*-x64.exe" product-name="Verso">
+      <authenticode-sign description="Verso" description-url="https://github.com/Verso-editor/verso" />
+    </pe-file>
+    <pe-file path="Verso-Portable-*-arm64.exe" product-name="Verso">
+      <authenticode-sign description="Verso" description-url="https://github.com/Verso-editor/verso" />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

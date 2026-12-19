@@ -1,0 +1,135 @@
+# Builds the Windows desktop app (installer, portable .exe and .zip, x64 and ARM64) and, once the
+# SignPath secrets are set, signs it through SignPath Foundation. Without them it builds unsigned.
+#
+# Signing happens in two rounds, because an installer can't be opened up and signed inside:
+#   1. build the unpacked app, sign Verso.exe (x64 and ARM64);
+#   2. build the installers and the .zip from the signed app, sign the installer and portable .exe.
+#
+# Settings (repository > Settings > Secrets and variables > Actions):
+#   secret   SIGNPATH_API_TOKEN        API token of the SignPath CI user that submits requests
+#   variable SIGNPATH_ORGANIZATION_ID  from SignPath
+#   variable SIGNPATH_PROJECT_SLUG     default: verso
+#   variable SIGNPATH_POLICY_SLUG      default: release-signing
+# The artifact configurations (.signpath/artifact-configurations/) must exist in the SignPath
+# project under the slugs "app" and "installers".
+name: Windows desktop
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: windows-latest   # SignPath requires GitHub-hosted runners for open source projects
+    env:
+      SIGN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+      SIGNPATH_PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG || 'verso' }}
+      SIGNPATH_POLICY: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Test
+        run: node --test tests/api.test.js tests/ai-helper.test.js
+
+      - name: Build the unpacked app
+        run: npm run dist:win-dir
+
+      # Round 1: Verso.exe
+      - name: Upload the unsigned app
+        id: upload-app
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-app
+          path: |
+            desktop/dist/win-unpacked/
+            desktop/dist/win-arm64-unpacked/
+          if-no-files-found: error
+
+      - name: Sign the app (SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ env.SIGNPATH_POLICY }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.upload-app.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600   # each request waits for manual approval
+          output-artifact-directory: desktop/dist/signed-app
+
+      - name: Use the signed app
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          foreach ($d in 'win-unpacked', 'win-arm64-unpacked') {
+            Remove-Item -Recurse -Force "dist/$d"
+            Move-Item "dist/signed-app/$d" "dist/$d"
+          }
+          Get-AuthenticodeSignature dist/win-unpacked/Verso.exe, dist/win-arm64-unpacked/Verso.exe |
+            Format-Table Status, Path -AutoSize
+
+      # Round 2: installers, portable .exe and .zip, built from the (signed) app
+      - name: Build the installers
+        run: npm run dist:win-prepackaged
+
+      - name: Upload the unsigned installers
+        id: upload-installers
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-installers
+          path: |
+            desktop/dist/Verso-Setup-*.exe
+            desktop/dist/Verso-Portable-*.exe
+          if-no-files-found: error
+
+      - name: Sign the installers (SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ env.SIGNPATH_POLICY }}
+          artifact-configuration-slug: installers
+          github-artifact-id: ${{ steps.upload-installers.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: desktop/dist/signed-installers
+
+      - name: Use the signed installers
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          Copy-Item -Force dist/signed-installers/*.exe dist/
+          Get-AuthenticodeSignature dist/Verso-Setup-*.exe, dist/Verso-Portable-*.exe |
+            Format-Table Status, Path -AutoSize
+
+      - name: Upload the release files
+        uses: actions/upload-artifact@v7
+        with:
+          name: verso-windows-${{ github.ref_name }}${{ env.SIGN == 'true' && '' || '-unsigned' }}
+          path: |
+            desktop/dist/Verso-Setup-*.exe
+            desktop/dist/Verso-Portable-*.exe
+            desktop/dist/Verso-*-win-*.zip
+          if-no-files-found: error

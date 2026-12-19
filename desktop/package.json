@@ -11,7 +11,9 @@
     "test": "node --test tests/api.test.js tests/ai-helper.test.js tests/e2e.test.js",
     "install-app": "./install.sh",
     "dist:win": "electron-builder --win nsis portable zip --x64 && electron-builder --win nsis portable zip --arm64",
-    "dist:win-portable": "electron-builder --win portable zip --x64 && electron-builder --win portable zip --arm64"
+    "dist:win-portable": "electron-builder --win portable zip --x64 && electron-builder --win portable zip --arm64",
+    "dist:win-dir": "electron-builder --win dir --x64 --arm64",
+    "dist:win-prepackaged": "electron-builder --win nsis portable zip --x64 --prepackaged dist/win-unpacked && electron-builder --win nsis portable zip --arm64 --prepackaged dist/win-arm64-unpacked"
   },
   "devDependencies": {
     "electron": "45.7.0",

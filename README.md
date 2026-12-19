@@ -48,7 +48,8 @@ and adds a systemd user unit (`verso.service`) to start it at boot.
 **Desktop app** (Electron, in `desktop/`), with tabs, quick open, an outline and templates:
 
 - Linux: `desktop/install.sh`
-- Windows 10/11, x64 or ARM64: build it as below, then run the installer or the portable `.exe`
+- Windows 10/11, x64 or ARM64: download the installer, the portable `.exe` or the `.zip` from
+  [Releases](https://github.com/Verso-editor/verso/releases), or build it yourself:
 
 ```bash
 cd desktop
@@ -56,8 +57,8 @@ npm ci
 npm run dist:win           # installer, portable .exe and .zip in desktop/dist/
 ```
 
-The Windows builds aren't code-signed, so SmartScreen warns on first run: choose *More info*, then
-*Run anyway*.
+Builds you make yourself aren't code-signed, so SmartScreen warns on first run: choose *More info*,
+then *Run anyway*. See the [code signing policy](CODE_SIGNING.md) for the release builds.
 
 ## Where your pages live
 
@@ -94,6 +95,12 @@ Passkeys and QR codes need `pip install -r requirements.txt`. If you're locked o
   `VERSO_HOSTS=your.host.name`.
 - The preview runs in a sandboxed frame with scripts turned off.
 - An outdated save is refused and kept as a separate version, so nothing is overwritten silently.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/). Who builds, reviews and approves the signed Windows
+releases, and what the app sends over the network: [CODE_SIGNING.md](CODE_SIGNING.md).
 
 ## Tests
 
