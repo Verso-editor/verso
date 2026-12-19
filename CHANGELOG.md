@@ -3,6 +3,10 @@
 What changed in Verso (called Plume before 2026-12-16), newest first. Verso has no version numbers yet,
 so entries go by the date the change was made.
 
+## 2026-12-19 - New license
+- Verso is now under the GNU Affero General Public License v3.0 (AGPL-3.0-only), for the web app and
+  the desktop app. Versions up to and including v2.0.0 stay under the MIT License.
+
 ## 2026-12-18 - Backup fixes
 - *Restore* now brings back page history from a backup made with *Page history* ticked. Before, those
   versions were silently left out.

@@ -5,7 +5,7 @@
   "description": "Verso desktop: write in the Verso language, see HTML as you type",
   "main": "main.js",
   "private": true,
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/api.test.js tests/ai-helper.test.js tests/e2e.test.js",

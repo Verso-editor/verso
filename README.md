@@ -107,4 +107,11 @@ alongside.
 
 ## License
 
-Verso is under the [MIT License](LICENSE).
+Copyright (c) 2026 Tariq Jenkins
+
+Verso, the web app and the desktop app, is under the
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). You can use, change and share it
+freely. If you share a changed version, or run one as a service that other people use over a network,
+you must make its full source code available under the same license.
+
+Versions up to and including v2.0.0 were released under the MIT License and stay under it.
