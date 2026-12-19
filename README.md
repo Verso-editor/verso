@@ -98,3 +98,7 @@ cd desktop && npm test                    # desktop app (the end-to-end test nee
 
 The bundled fonts in `static/fonts/` are under the SIL Open Font License, with their license texts
 alongside.
+
+## License
+
+Verso is under the [MIT License](LICENSE).
