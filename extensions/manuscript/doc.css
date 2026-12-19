@@ -1,0 +1,86 @@
+/*
+ * Manuscript look for Verso documents (preview + exports). An add-on: installed from the Store.
+ * Only .theme-manuscript rules: the shared document styles and the callout icon masks are in static/verso.css.
+ */
+/* tokens */
+.theme-manuscript {
+  --surround: #e9e2d4; --bg: #f9f3e6; --fg: #1d1b18; --muted: #685f53; --line: #d9ceb9; --soft: #f1e9d8;
+  --accent: #a8321f; --accent-fg: #ffffff; --link: #23365a; --code-bg: #f1e9d8; --code-fg: #1d1b18; --mark: #f5e39a; --grid: transparent;
+  --red: #a8321f; --orange: #a5480b; --yellow: #7d6200; --green: #3f6b2a; --blue: #23365a; --purple: #6b3f7a; --pink: #a3365e; --gray: #685f53;
+  --tok-kw: #a8321f; --tok-str: #4d6b2a; --tok-num: #8a5a00; --tok-com: #8f8574; --tok-attr: #7d6200;
+  --font: "Newsreader", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; --head: var(--font); --display: var(--font);
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --radius: 0; --sheet-radius: 0; --shadow: 0 1px 2px rgba(60,40,10,.15), 0 14px 40px rgba(60,40,10,.14);
+  color-scheme: light;
+}
+.theme-manuscript.mode-dark {
+  --surround: #282522; --bg: #33302b; --fg: #ebe3d3; --muted: #b0a690; --line: #4d473f; --soft: #3d3934;
+  --accent: #ec8a74; --accent-fg: #1a1410; --link: #a9bde3; --code-bg: #3d3934; --code-fg: #ebe3d3; --mark: #6a5818;
+  --red: #ef8a74; --orange: #e8a35c; --yellow: #e3c45e; --green: #9cc07a; --blue: #a9bde3; --purple: #c9a3dc; --pink: #e79bb8; --gray: #b0a690;
+  --tok-kw: #ef8a74; --tok-str: #b5cf8b; --tok-num: #e3c45e; --tok-com: #9a907c; --tok-attr: #e3c45e;
+  --shadow: 0 1px 2px rgba(0,0,0,.5), 0 14px 40px rgba(0,0,0,.45); color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  .theme-manuscript.mode-auto {
+    --surround: #282522; --bg: #33302b; --fg: #ebe3d3; --muted: #b0a690; --line: #4d473f; --soft: #3d3934;
+    --accent: #ec8a74; --accent-fg: #1a1410; --link: #a9bde3; --code-bg: #3d3934; --code-fg: #ebe3d3; --mark: #6a5818;
+    --red: #ef8a74; --orange: #e8a35c; --yellow: #e3c45e; --green: #9cc07a; --blue: #a9bde3; --purple: #c9a3dc; --pink: #e79bb8; --gray: #b0a690;
+    --tok-kw: #ef8a74; --tok-str: #b5cf8b; --tok-num: #e3c45e; --tok-com: #9a907c; --tok-attr: #e3c45e;
+    --shadow: 0 1px 2px rgba(0,0,0,.5), 0 14px 40px rgba(0,0,0,.45); color-scheme: dark;
+  }
+}
+/* line icons for the callouts (the masks are in verso.css) */
+.theme-manuscript .callout-icon { display: block; flex: none; width: 1.05em; height: 1.05em; overflow: hidden;
+  text-indent: 200%; white-space: nowrap; background: var(--ic, var(--c)); -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+/* ====================================== MANUSCRIPT: book typography */
+.verso.theme-manuscript { font-size: 17.5px; line-height: 1.62; hyphens: auto; }
+.theme-manuscript .doc-title { text-align: center; font-weight: 600; letter-spacing: -.01em; }
+.theme-manuscript .doc-subtitle { text-align: center; font-style: italic; }
+.theme-manuscript .doc-byline { text-align: center; font-variant: small-caps; letter-spacing: .08em; }
+.theme-manuscript .doc-byline:not(:has(+ .doc-byline))::after { content: "*\A**"; white-space: pre; display: block; color: var(--accent); font: 1.5em/.5 var(--font); letter-spacing: .12em; text-indent: .12em; margin: .9em 0 .8em; }
+.theme-manuscript h1 { font-size: 1.45em; font-weight: 600; }
+.theme-manuscript h2 { font-size: 1.18em; font-style: italic; font-weight: 500; }
+.theme-manuscript h3 { font-variant: small-caps; letter-spacing: .05em; font-weight: 600; }
+/* every box gets a light wash of its own colour (note: yellow, like its icon), ruled above and below in it */
+.theme-manuscript .callout { --wash: var(--ic, var(--c)); display: grid; grid-template-columns: 1.05em 4.6em 1fr; gap: 0 .55em; padding: .6em .85em;
+  background: color-mix(in srgb, var(--wash) 11%, var(--bg)); border-top: 1px solid color-mix(in srgb, var(--wash) 45%, var(--bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--wash) 45%, var(--bg)); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.theme-manuscript.mode-dark .callout { background: color-mix(in srgb, var(--wash) 13%, var(--bg)); }
+@media (prefers-color-scheme: dark) { .theme-manuscript.mode-auto .callout { background: color-mix(in srgb, var(--wash) 13%, var(--bg)); } }
+.theme-manuscript .callout-icon { order: -1; margin-top: .3em; }
+.theme-manuscript .callout::before { content: var(--label); font-variant: small-caps; letter-spacing: .06em; color: var(--c); font-weight: 600; }
+.theme-manuscript .callout:not(:has(.callout-title)) .callout-body { font-style: italic; }
+.theme-manuscript .callout-title { font-weight: 600; }
+.theme-manuscript .card { border-top: 1px solid var(--line); padding-top: .45em; }
+.theme-manuscript .card-title { font-variant: small-caps; letter-spacing: .05em; font-weight: 600; color: var(--accent); font-size: 1.05em; }
+.theme-manuscript .card[class*=" card-"] .card-title { color: var(--c); }
+.theme-manuscript .card-body p { font-size: .93em; }
+.theme-manuscript caption { font-weight: 400; font-style: italic; color: var(--muted); text-align: center; }
+.theme-manuscript th { font-variant: small-caps; letter-spacing: .05em; font-weight: 600; border-top: 2px solid var(--fg); border-bottom: 1px solid var(--fg); padding-left: 0; }
+.theme-manuscript td { border-bottom: 1px solid var(--line); padding-left: 0; }
+.theme-manuscript table.striped :is(th, td) { padding-left: .75em; }   /* stripes need the inset back */
+.theme-manuscript tbody tr:last-child td { border-bottom: 2px solid var(--fg); }
+.theme-manuscript td.num { font-variant-numeric: oldstyle-nums tabular-nums; }
+.theme-manuscript .box { border-width: 1.5px; border-radius: 0; width: .9em; height: .9em; top: .38em; }
+/* a small stamped label: small capitals in a thin ruled box; plain badges in ink, gray ones muted */
+.theme-manuscript .badge { font-variant: small-caps; letter-spacing: .05em; font-size: .88em; font-weight: 600; line-height: 1.25; color: var(--c);
+  border: 1px solid currentColor; border-radius: 2px; padding: 0 .35em .05em; vertical-align: .05em; }
+.theme-manuscript .badge:not([class*="badge-"]) { color: var(--fg); }
+.theme-manuscript .badge-gray { color: var(--muted); }
+.theme-manuscript figure.code { border-left: 3px solid var(--accent); }
+.theme-manuscript figure.code figcaption { font: italic .85em var(--font); color: var(--muted); padding: .5em 1em 0; }
+.theme-manuscript .copy-code { font: .95em var(--font); font-variant: small-caps; letter-spacing: .05em; border: 0; background: transparent; color: var(--accent); }
+.theme-manuscript blockquote.big-quote { text-align: center; font-style: italic; font-size: 1.3em; line-height: 1.4; margin: 2em 1em 1em; }
+.theme-manuscript blockquote.big-quote cite { font-style: normal; font-variant: small-caps; letter-spacing: .08em; font-size: .72em; }
+.theme-manuscript blockquote { border-left-width: 1px; font-style: italic; }
+.theme-manuscript nav.toc { padding: .6em 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.theme-manuscript .toc-title { font-variant: small-caps; letter-spacing: .06em; font-weight: 600; color: var(--accent); }
+.theme-manuscript ol.steps > li::before { background: none; color: var(--accent); border: 1.5px solid var(--accent); font-family: var(--font); }
+.theme-manuscript details.more { background: transparent; border-width: 1px 0; }
+.theme-manuscript .tabs { border-width: 1px 0; }
+.theme-manuscript .tabs > label, .theme-manuscript .tabs::after { background: transparent; font-variant: small-caps; letter-spacing: .04em; font-size: 1em; }
+.theme-manuscript a.button { background: transparent; color: var(--c); font-variant: small-caps; letter-spacing: .05em; border-width: 1.5px; }
+.theme-manuscript hr { border: 0; text-align: center; margin: 2em 0; }
+.theme-manuscript hr::after { content: "*\A**"; white-space: pre; display: inline-block; color: var(--accent); font: 1.5em/.5 var(--font); letter-spacing: .12em; text-indent: .12em; padding-top: .3em; }

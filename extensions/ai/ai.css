@@ -1,0 +1,36 @@
+/* AI add-on (extensions/ai/ai.js). Tokens only, like every core component: every look skins it. */
+.ai-menu { width: 20rem; }
+.ai-menu > button b { display: block; }
+.ai-menu > button small { display: block; font-size: calc(12.5px * var(--ts)); opacity: .75; }
+.ai-menu > button:disabled { opacity: .45; cursor: default; }
+.ai-menu > button:disabled:hover { background: none; }
+.ai-menu .menu-note { margin: 6px 10px; font-size: calc(12.5px * var(--ts)); opacity: .8; }
+.ai-modal .version-diff { min-height: 16rem; }
+.ai-text { flex: 1; min-height: 18rem; margin: 0; padding: 12px 14px; border: 0; resize: none; background: var(--menu-bg); color: var(--menu-fg);
+  font: calc(13px * var(--ts))/1.55 var(--ed-font); outline: none; }
+.ai-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--menu-line); flex-wrap: wrap; }
+.ai-note { flex: 1; margin: 0; font-size: calc(12.5px * var(--ts)); opacity: .75; }
+.ai-status { font-size: calc(12.5px * var(--ts)); opacity: .75; }
+.ai-error { color: var(--danger); opacity: 1; }
+.ai-small { width: min(620px, 100%); }
+.ai-form { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px; overflow-y: auto; }
+.ai-form textarea, .ai-form input:not([type]), .ai-form select, .ai-row input {
+  font: inherit; padding: 6px 9px; border: 1px solid var(--menu-line); border-radius: calc(var(--radius) / 2 + 2px);
+  background: var(--page); color: var(--page-fg); min-width: 0; }
+.ai-form textarea { resize: vertical; }
+.ai-row { display: flex; align-items: center; gap: 8px; }
+.ai-row input { flex: 1; }
+.ai-row .spacer { flex: 1; }
+.ai-count { margin: -4px 0 0; font-size: calc(12px * var(--ts)); opacity: .7; font-variant-numeric: tabular-nums; }
+.ai-row .ai-count { margin: 0; }
+.ai-count.full { color: var(--danger); opacity: 1; }
+.ai-count:empty { display: none; }
+.ai-check { display: flex; align-items: center; gap: 8px; font-size: calc(14px * var(--ts)); }
+.ai-form fieldset { border: 1px solid var(--menu-line); border-radius: calc(var(--radius) / 2 + 2px); padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+.ai-form legend { font-size: calc(12.5px * var(--ts)); font-weight: 700; opacity: .7; padding: 0 4px; }
+.ai-grid { display: grid; grid-template-columns: 9rem 1fr; gap: 6px 10px; align-items: center; margin-left: 26px; font-size: calc(13.5px * var(--ts)); }
+.ai-answer { font-size: calc(14.5px * var(--ts)); line-height: 1.55; max-height: 50vh; overflow-y: auto; }
+.ai-answer p { margin: 0 0 .6em; }
+.ai-answer ul { margin: 0 0 .6em; padding-left: 1.3em; }
+.ai-answer a { color: var(--accent); }
+.ai-answer code { font-family: var(--ed-font); font-size: .92em; background: var(--menu-hover); padding: 0 .25em; border-radius: 3px; }

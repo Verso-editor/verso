@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en" data-theme="notebook" data-dark="0">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verso</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<link rel="stylesheet" href="/static/app.css">
+<!-- verso:extensions -->
+<script src="/static/theme-boot.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <button class="icon-btn" id="toggleSidebar" title="Show / hide pages" aria-label="Show or hide pages">☰</button>
+  <span class="logo"><span class="logo-mark" aria-hidden="true"></span><span class="logo-word">Verso</span></span>
+  <div class="doc-head">
+    <input id="docName" class="docname" spellcheck="false" title="Rename page" aria-label="Page name">
+    <span class="doc-sub"><span id="status" class="status"></span><button class="hist-btn" id="renameBtn" title="Rename this page (F2)">Rename</button><button class="hist-btn" id="historyBtn" title="Earlier versions of this page">History</button></span>
+  </div>
+  <span class="spacer"></span>
+  <div class="seg" role="group" aria-label="View">
+    <button data-view="write" title="Editor only (Ctrl+1)">Write</button>
+    <button data-view="split" title="Editor and preview (Ctrl+2)">Side by side</button>
+    <button data-view="read" title="Preview only (Ctrl+3)">Read</button>
+  </div>
+  <button class="btn" id="insertBtn" title="Insert a block (Ctrl+/)">Insert</button>
+  <div class="menu-wrap">
+    <button class="btn" id="themeBtn" aria-haspopup="true">Theme</button>
+    <div class="menu theme-menu" id="themeMenu" hidden>
+      <p class="menu-label help-mark" data-help="The style of Verso and of your pages: colours, boxes, headings.
+A page can keep its own look whatever you pick here: write e.g. theme: manuscript at its top.">Look</p>
+      <div class="look-list" id="lookList"></div>
+      <button class="more-looks" id="moreLooks"><span class="swatch store-swatch" aria-hidden="true">+</span><span><b>More looks…</b><small>Get them from Extensions</small></span></button>
+      <p class="menu-label help-mark" data-help="The fonts for your pages and the editor. Each look lists its own two first.
+One page can pick its own at the top, e.g. theme: notebook crimson">Typeface</p>
+      <div class="mode-seg type-seg" id="typeSeg" role="group" aria-label="Typeface"></div>
+      <p class="menu-label">Light or dark</p>
+      <div class="mode-seg" role="group" aria-label="Light or dark">
+        <button data-mode-pick="light" data-help="Always light: dark text on a light page.">Light</button><button data-mode-pick="dark" data-help="Always dark: light text on a dark page. Easier on the eyes at night.">Dark</button><button data-mode-pick="auto" data-help="Follows your computer: light by day, dark when your system switches to dark mode.">System</button>
+      </div>
+      <p class="menu-note">Documents use this look unless they set their own with <code>theme:</code></p>
+    </div>
+  </div>
+  <div class="menu-wrap">
+    <button class="btn" id="viewBtn" aria-haspopup="true" title="Text size, and which bars to show">View</button>
+    <div class="menu view-menu" id="viewMenu" hidden>
+      <p class="menu-label">Text size</p>
+      <div class="mode-seg" role="group" aria-label="Text size">
+        <button data-text-pick="small" data-help="Smaller menus, page list and editor text: more fits on the screen.">Small</button><button data-text-pick="medium" data-help="The normal size.">Medium</button><button data-text-pick="large" data-help="Bigger menus, page list and editor text: easier to read.
+The preview has its own zoom in Read view (Ctrl+= and Ctrl+−).">Large</button>
+      </div>
+      <p class="menu-label">Side by side</p>
+      <label class="bar-row" data-help="In Side by side, scrolling one side scrolls the other, so the text you are on and its preview stay level. Headings line up."><input type="checkbox" id="scrollSyncBox"><span>Scroll Write and Read together</span></label>
+      <p class="menu-label">Pasting</p>
+      <label class="bar-row" data-help="Text copied from a web page, Word or Google Docs keeps its headings, lists, bold, italic, links and tables, written as Verso. Off: everything pastes as plain text.
+Ctrl+Shift+V always pastes plain text."><input type="checkbox" id="smartPasteBox"><span>Keep headings, lists, bold and links</span></label>
+      <label class="bar-row" data-help="Select some words, then paste a web address: the words become a link to it. Example: select “the guide”, paste https://example.com and you get [the guide -&gt; https://example.com]"><input type="checkbox" id="linkPasteBox"><span>Paste a web address over words to link them</span></label>
+      <p class="menu-label help-mark" data-help="Tick the bars you want to see. Hiding them all leaves just your text and the preview: good for writing without distractions.">Show</p>
+      <div id="barList"></div>
+      <div class="mode-seg all-bars" role="group" aria-label="All bars">
+        <button id="showAllBars" data-help="Bring every bar back (Ctrl+Shift+A).">Show all</button><button id="hideAllBars" data-help="Hide every bar: only the text and the preview stay (Ctrl+Shift+H). Ctrl+Shift+A or a right-click brings them back.">Hide all</button>
+      </div>
+      <p class="menu-note">A hidden bar comes back with its shortcut, or right-click the page. <kbd>Ctrl+Shift+A</kbd> shows them all, <kbd>Ctrl+Shift+H</kbd> hides them all.</p>
+    </div>
+  </div>
+  <button class="btn" id="storeBtn" title="Extensions: add looks (Manuscript, Letterpress) and tools (AI) to Verso">Extensions</button>
+  <div class="menu-wrap">
+    <button class="btn primary" id="exportBtn" aria-haspopup="true">Export</button>
+    <div class="menu" id="exportMenu" hidden>
+      <button data-export="html" data-help="One .html file with the fonts and pictures inside. It opens in any web browser, on any computer, with nothing else needed.">Download HTML file</button>
+      <button data-export="print" data-help="Opens the print window. To get a PDF, choose “Save as PDF” as the printer.">Print / save as PDF</button>
+      <button data-export="copy" data-help="Copies the page as HTML, to paste into a website editor, a blog or an email that takes HTML.">Copy HTML to clipboard</button>
+      <button data-export="docx" data-help="A Word document (.docx) for people who don’t use Verso. Headings, lists, tables, boxes, links and your pictures come across; diagrams and videos become a note.">Download Word file</button>
+      <button data-export="source" data-help="Saves the text you write (a .verso file): a backup, or to import into another Verso.">Download .verso source</button>
+    </div>
+  </div>
+</header>
+
+<div class="main" id="main">
+  <aside class="sidebar" id="sidebar">
+    <p class="side-head" id="docsHead">Pages</p>
+    <div class="side-tools">
+      <input id="search" class="search" autocomplete="off" placeholder="Search…" spellcheck="false" aria-label="Search documents">
+      <button class="select-btn" id="sortBtn" aria-haspopup="true" aria-label="Sort pages" data-help="Sort the pages: last changed first, oldest change first, or by name (A to Z, Z to A). Folders stay in name order.">⇅</button>
+      <button class="select-btn" id="selectBtn" aria-pressed="false" title="Select several pages to move, copy or delete (or Ctrl+click / Shift+click them)">Select</button>
+    </div>
+    <div class="tag-bar" id="tagBar" role="group" aria-label="Filter by tag" hidden></div>
+    <ul id="docList" class="doclist"></ul>
+    <div class="bulkbar" id="bulkBar" hidden>
+      <span class="bulk-count" id="bulkCount" role="status"></span>
+      <div class="bulk-actions">
+        <button id="bulkAll">All</button>
+        <button id="bulkMove" aria-haspopup="true">Move to…</button>
+        <button id="bulkCopy">Copy</button>
+        <button id="bulkDelete" class="bulk-del">Delete</button>
+        <button id="bulkDone">Done</button>
+      </div>
+      <div class="menu move-menu" id="moveMenu" hidden></div>
+    </div>
+    <button class="new-doc" id="newDoc">+ New page</button>
+    <button class="new-doc new-folder" id="newFolder">+ New folder</button>
+    <div class="side-foot">
+      <button class="side-btn" id="importBtn" title="Make pages from Markdown (.md), text or .verso files. You can also drop them on the editor.">Import…</button>
+      <button class="side-btn" id="binBtn" title="Deleted pages and files: restore them or delete them for good">Bin <span class="bin-count" id="binCount"></span></button>
+      <button class="side-btn" id="todoBtn" data-help="Every unticked [ ] to-do from all your pages in one list. Click one to go to it, or tick it off from there.">To-dos <span class="bin-count" id="todoCount"></span></button>
+      <button class="side-btn" id="backupBtn" data-help="Save all your pages, folders and pictures in one .zip file, or bring them back from one.">Backup…</button>
+    </div>
+    <button class="guide-link" id="openGuide">How to write in Verso</button>
+  </aside>
+
+  <section class="pane editor-pane" id="editorPane">
+    <div class="pane-head"><b id="writeLabel">Write</b><small id="writeHint">your Verso text</small></div>
+    <div class="toolbar" id="toolbar">
+      <button data-wrap="*" title="Bold (Ctrl+B)">Bold</button>
+      <button data-wrap="/" title="Italic (Ctrl+I)">Italic</button>
+      <button data-snippet="link" title="Link (Ctrl+K)">Link</button>
+      <span class="sep"></span>
+      <button data-snippet="h1" title="Heading">Heading</button>
+      <button data-snippet="list" title="Bullet list">List</button>
+      <button data-snippet="check" title="Checklist">Checklist</button>
+      <span class="sep"></span>
+      <button data-snippet="note" title="A note box">Note</button>
+      <button data-snippet="table" title="Table">Table</button>
+      <button data-snippet="upload" title="Picture from your computer (or paste / drop one)">Picture</button>
+      <button data-snippet="columns" title="Columns">Columns</button>
+      <button class="more-btn" id="moreBtn" title="Everything else (Ctrl+/)">More…</button>
+    </div>
+    <div class="guide-banner" id="guideBanner" hidden>
+      <span>This is the guide: try anything here, nothing is saved.</span>
+      <button class="btn small" id="copyGuide">Save a copy</button>
+    </div>
+    <div class="conflict-bar" id="conflictBar" role="alert" hidden>
+      <span id="conflictText"></span>
+      <span class="conflict-actions">
+        <button class="pbtn" id="cfTheirs"></button>
+        <button class="pbtn" id="cfMine"></button>
+        <button class="pbtn" id="cfCopy">Save mine as a new page</button>
+      </span>
+    </div>
+    <div class="findbar" id="findBar" role="search" hidden>
+      <div class="find-row">
+        <input id="findInput" autocomplete="off" placeholder="Find" spellcheck="false" aria-label="Find">
+        <span class="find-count" id="findCount" role="status"></span>
+        <button id="findPrev" title="Previous (Shift+Enter)" aria-label="Previous match">↑</button>
+        <button id="findNext" title="Next (Enter)" aria-label="Next match">↓</button>
+        <button class="toggle" id="findCase" aria-pressed="false" title="Match upper and lower case">Aa</button>
+        <button class="toggle" id="findWord" aria-pressed="false" title="Whole words only">Whole word</button>
+        <button class="find-close" id="findClose" title="Close (Esc)" aria-label="Close find">✕</button>
+      </div>
+      <div class="find-row">
+        <input id="replaceInput" autocomplete="off" placeholder="Replace with" data-help="What each match becomes. Example: find colour, replace with color.
+Leave it empty to delete the matches." spellcheck="false" aria-label="Replace with">
+        <button id="replaceOne" title="Replace this match (Enter in this box)">Replace</button>
+        <button id="replaceAll" data-help="Replace every match at once. With All pages it changes every page; each changed page keeps its old text in History.">Replace all</button>
+        <div class="mode-seg find-scope" role="group" aria-label="Where to replace">
+          <button data-scope="page" class="on" data-help="Find and replace only in the page you have open.">This page</button><button data-scope="all" data-help="Find counts the matches in every page. Replace all then changes them in every page.">All pages</button>
+        </div>
+      </div>
+    </div>
+    <div class="editor-wrap" id="editorWrap">
+      <pre class="hl" id="hl" aria-hidden="true"></pre>
+      <pre class="hl find-layer" id="findHl" aria-hidden="true"></pre>
+      <textarea id="src" spellcheck="true" autocapitalize="sentences" aria-label="Document source"></textarea>
+      <ul class="suggest" id="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
+    </div>
+    <div class="editor-foot"><span id="cursorInfo"></span><span class="menu-wrap foot-menu"><button id="suggestBtn" aria-haspopup="true" title="What the editor suggests while you type">Suggestions</button><div class="menu up" id="suggestMenu" hidden><p class="menu-label">While typing, suggest</p><label class="check-row"><input type="checkbox" data-suggest="kw"><span><b>Verso keywords</b><small>At the start of a line (<code>ta</code> → <code>table:</code>) and after <code>[</code> (<code>[ba</code> → <code>[badge:</code>)</small></span></label><label class="check-row"><input type="checkbox" data-suggest="words"><span><b>Words from this page</b><small>After 3 letters, longer words you already used here. Tab puts one in.</small></span></label><label class="check-row"><input type="checkbox" data-suggest="lang"><span><b>Code languages</b><small>After <code>code:</code> or <code>```</code></small></span></label><p class="menu-note">Tab or Enter accepts (for words: Tab, or Enter after choosing with the arrows). Esc closes.</p></div></span><span id="wordCount"></span></div>
+  </section>
+
+  <section class="pane preview-pane" id="previewPane">
+    <div class="pane-head"><b id="readLabel">Preview</b><small id="readHint">what readers see</small><span class="zoom" role="group" aria-label="Text size in Read view"><button id="zoomOut" title="Smaller (Ctrl+−)" aria-label="Zoom out">−</button><button id="zoomPct" title="Back to 100% (Ctrl+0)" aria-label="Reset zoom">100%</button><button id="zoomIn" title="Larger (Ctrl+=)" aria-label="Zoom in">+</button></span></div>
+    <iframe id="preview" title="Preview" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-modals"></iframe>
+    <div class="backlinks" id="backlinks" hidden></div>
+  </section>
+</div>
+
+<div class="palette-backdrop" id="palette" hidden>
+  <div class="palette" role="dialog" aria-label="Insert">
+    <input id="paletteInput" placeholder="Insert… type to search, Enter to insert" spellcheck="false">
+    <ul id="paletteList"></ul>
+  </div>
+</div>
+<div class="modal-backdrop" id="historyModal" hidden>
+  <div class="modal history-modal" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
+    <header class="modal-head"><b id="historyTitle">History</b><button class="find-close" data-close aria-label="Close">✕</button></header>
+    <div class="history-body">
+      <ul class="version-list" id="versionList" aria-label="Versions"></ul>
+      <div class="version-view">
+        <div class="version-tools">
+          <div class="mode-seg" role="group" aria-label="Show">
+            <button data-vview="diff" class="on" data-help="The lines that changed between this version and the page now: − lines are gone since then, + lines were added since then.">Changes since</button><button data-vview="page" data-help="The whole page as it looked in this version.">The page then</button>
+          </div>
+          <span class="spacer"></span>
+          <button class="pbtn" id="versionCopy" data-help="Makes a new page with this version’s text. The page you have now stays as it is.">Open as a new page</button>
+          <button class="pbtn primary" id="versionRestore" data-help="Puts this version’s text back in the page. What you have now is kept in History first, so you can go back.">Restore this version</button>
+        </div>
+        <div class="version-diff" id="versionDiff"></div>
+        <iframe class="version-page" id="versionPage" title="The page as it was" sandbox="allow-same-origin" hidden></iframe>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="binModal" hidden>
+  <div class="modal bin-modal" role="dialog" aria-modal="true" aria-labelledby="binTitle">
+    <header class="modal-head"><b id="binTitle">Bin</b><button class="find-close" data-close aria-label="Close">✕</button></header>
+    <div class="bin-body">
+      <p class="bin-note">Deleted pages and files wait here until you delete them for good. Restoring a page puts it back in its folder.</p>
+      <div class="bin-pick" id="binPick" hidden>
+        <label class="bin-all"><input type="checkbox" id="binAll"><span id="binPicked">Select all</span></label>
+        <button class="pbtn" id="binRestoreSel" disabled>Restore</button><button class="pbtn danger" id="binPurgeSel" disabled>Delete forever</button>
+      </div>
+      <ul class="bin-list" id="binList"></ul>
+      <div class="bin-actions"><button class="pbtn danger" id="binEmpty" data-help="Deletes everything in the bin for good. It cannot be undone.">Empty the bin</button></div>
+      <section class="cleanup">
+        <h3>Unused uploads</h3>
+        <p class="bin-note">Pictures and videos you uploaded that no page uses any more. Moving them to the bin frees nothing until you empty it, and you can restore them from there.</p>
+        <button class="pbtn" id="scanMedia" data-help="Finds pictures and videos you uploaded that no page uses any more, so you can clear them out. Nothing is deleted until you say so.">Look for unused uploads</button>
+        <ul class="bin-list" id="unusedList"></ul>
+        <div class="bin-actions" id="unusedActions" hidden><button class="pbtn" id="cleanMedia"></button></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="storeModal" hidden>
+  <div class="modal store-modal" role="dialog" aria-modal="true" aria-labelledby="storeTitle">
+    <header class="modal-head"><b id="storeTitle">Extensions</b><button class="find-close" data-close aria-label="Close">✕</button></header>
+    <div class="store-tools">
+      <div class="mode-seg store-filter" role="group" aria-label="Show">
+        <button data-sfilter="all" class="on">All</button><button data-sfilter="look">Looks</button><button data-sfilter="tool">Tools</button><button data-sfilter="installed">Installed</button>
+      </div>
+      <p class="store-note">Extensions come with Verso: nothing is downloaded. Installing one turns it on for this library, in the web app and the desktop app.</p>
+    </div>
+    <div class="store-body">
+      <ul class="store-list" id="storeList" aria-label="Extensions"></ul>
+      <section class="store-detail" id="storeDetail" aria-live="polite"></section>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="todoModal" hidden>
+  <div class="modal todo-modal" role="dialog" aria-modal="true" aria-labelledby="todoTitle">
+    <header class="modal-head"><b id="todoTitle">Open to-dos</b><button class="find-close" data-close aria-label="Close">✕</button></header>
+    <div class="todo-tools">
+      <input id="todoFilter" class="todo-filter" autocomplete="off" spellcheck="false" placeholder="Filter…" aria-label="Filter to-dos"
+        data-help="Show only the to-dos with these words in them, or in the name of their page. Example: lab">
+      <span class="todo-sum" id="todoSum" role="status"></span>
+    </div>
+    <ul class="todo-list" id="todoList" aria-label="Open to-dos"></ul>
+    <p class="bin-note todo-note">Every line that starts with <code>[ ]</code> in any page. Click one to open its page at that line; tick it to mark it done in its page.</p>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="backupModal" hidden>
+  <div class="modal backup-modal" role="dialog" aria-modal="true" aria-labelledby="backupTitle">
+    <header class="modal-head"><b id="backupTitle">Backup</b><button class="find-close" data-close aria-label="Close">✕</button></header>
+    <div class="bin-body">
+      <section>
+        <h3>Make a backup</h3>
+        <p class="bin-note">One .zip file with all your pages, your folders and pinned pages, and the extensions you installed. Keep it somewhere else: a USB stick, another computer or a cloud drive. Your sign-in password is never in it.</p>
+        <label class="check-row" data-help="Also put the pictures and videos your pages use in the backup. Leave it ticked unless the file gets too big."><input type="checkbox" id="backupMedia" checked><span><b>Pictures and videos</b><small>Everything you uploaded or pasted</small></span></label>
+        <label class="check-row" data-help="Also put every earlier version of every page in the backup (what History shows). Makes the file bigger."><input type="checkbox" id="backupHistory"><span><b>Page history</b><small>Earlier versions of each page</small></span></label>
+        <div class="bin-actions"><button class="pbtn primary" id="backupMake" data-help="Makes the .zip and saves it to your computer.">Download backup</button></div>
+      </section>
+      <section class="cleanup">
+        <h3>Restore from a backup</h3>
+        <p class="bin-note">Pick a Verso backup (.zip). Nothing you have now is overwritten or deleted: missing pages, folders, pictures and videos come back; a page you still have keeps its text, and the backup’s text goes into that page’s <b>History</b>, where you can bring it back.</p>
+        <div class="bin-actions"><button class="pbtn" id="backupRestore" data-help="Choose a Verso backup .zip file to bring its pages back. Example: verso-backup-2026-12-18.zip">Choose a backup file…</button></div>
+        <p class="bin-note" id="backupResult" role="status"></p>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="gridModal" hidden>
+  <div class="modal grid-modal" role="dialog" aria-modal="true" aria-labelledby="gridTitle">
+    <header class="modal-head"><b id="gridTitle">Edit table</b><button class="find-close" data-close aria-label="Close">✕</button></header>
+    <div class="grid-tools">
+      <button class="pbtn" data-grid="row-above" data-help="Add an empty row above the cell you are in.">+ Row above</button>
+      <button class="pbtn" data-grid="row-below" data-help="Add an empty row below the cell you are in.">+ Row below</button>
+      <button class="pbtn" data-grid="col-left" data-help="Add an empty column left of the cell you are in.">+ Column left</button>
+      <button class="pbtn" data-grid="col-right" data-help="Add an empty column right of the cell you are in.">+ Column right</button>
+      <button class="pbtn danger" data-grid="row-del" data-help="Remove the row of the cell you are in.">− Row</button>
+      <button class="pbtn danger" data-grid="col-del" data-help="Remove the column of the cell you are in.">− Column</button>
+      <span class="grid-group" role="group" aria-label="Line up the text of this column">
+        <button class="pbtn" data-grid="align-auto" aria-pressed="true" data-help="The usual: text on the left, numbers on the right. Applies to the whole column you are in.">Auto</button>
+        <button class="pbtn" data-grid="align-left" aria-pressed="false" data-help="Line up every cell in this column on the left, numbers too. Example: a column of codes like 0042.">⇤ Left</button>
+        <button class="pbtn" data-grid="align-center" aria-pressed="false" data-help="Centre every cell in this column. Example: a column of ✓ marks or short labels.">↔ Centre</button>
+        <button class="pbtn" data-grid="align-right" aria-pressed="false" data-help="Line up every cell in this column on the right. Example: prices or dates.">Right ⇥</button>
+      </span>
+      <span class="grid-group">
+        <button class="pbtn" data-grid="undo" disabled data-help="Take back your last change in this table: typing, a new or removed row or column, or an alignment. Ctrl+Z.">↶ Undo</button>
+        <button class="pbtn" data-grid="redo" disabled data-help="Put back the change you just undid. Ctrl+Y or Ctrl+Shift+Z.">↷ Redo</button>
+      </span>
+    </div>
+    <div class="grid-wrap"><table class="grid-table" id="gridTable"></table></div>
+    <p class="bin-note grid-note">Type in the cells; Tab and Shift+Tab move between them, Enter goes down. The first row is the header. Auto, Left, Centre and Right line up the column you are in. Ctrl+Z undoes and Ctrl+Y redoes, step by step. Verso writes the table text for you when you click Save.</p>
+    <div class="bin-actions grid-actions"><button class="pbtn" data-close-grid>Cancel</button><button class="pbtn primary" id="gridSave">Save table</button></div>
+  </div>
+</div>
+
+<input type="file" id="fileInput" accept="image/*,video/*" multiple hidden>
+<input type="file" id="restoreInput" accept=".zip,application/zip" hidden>
+<input type="file" id="importInput" accept=".md,.markdown,.mdown,.txt,.verso,text/markdown,text/plain" multiple hidden>
+<div class="toast" id="toast" hidden></div>
+
+<script src="/static/verso.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/store.js"></script>
+<script src="/static/zip.js"></script>
+<script src="/static/convert.js"></script>
+<script src="/static/tools.js"></script>
+<!-- verso:extension-scripts -->
+</body>
+</html>

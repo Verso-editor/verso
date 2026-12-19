@@ -1,0 +1,24 @@
+# Builds the Windows desktop app (installer, portable .exe and .zip, for x64 and ARM64) on a
+# GitLab-hosted Windows runner. Runs for tags (releases); on other pipelines, start it by hand.
+stages: [build]
+
+windows-desktop:
+  stage: build
+  tags: [saas-windows-medium-amd64]
+  rules:
+    - if: $CI_COMMIT_TAG
+    - when: manual
+      allow_failure: true
+  script:
+    - choco install nodejs-lts -y --no-progress
+    - $env:Path = "C:\Program Files\nodejs;$env:Path"
+    - cd desktop
+    - npm ci --no-audit --no-fund
+    - node --test tests/api.test.js tests/ai-helper.test.js
+    - npm run dist:win
+  artifacts:
+    name: verso-windows-$CI_COMMIT_REF_SLUG
+    paths:
+      - desktop/dist/*.exe
+      - desktop/dist/*.zip
+    expire_in: 30 days

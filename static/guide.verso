@@ -1,0 +1,532 @@
+title: The Verso guide
+subtitle: Write like you talk. Get a web page.
+date:
+
+toc: On this page
+
+# The two rules
+
+Verso has almost no symbols to memorise. Everything follows two rules:
+
+columns:
+  card: Blocks | blue
+    A word and a colon at the *start of a line*:
+
+    `note: Remember the milk.`
+
+    Anything indented under it belongs to it.
+  card: Inline | purple
+    A word and a colon inside *square brackets*, anywhere in a line:
+
+    `[red: this turns red]`
+
+    Links use an arrow: `[text -> address]`
+
+tip: This guide is a playground. Change anything on the left and watch the right side update. Nothing here is saved; press *Save a copy* at the top to keep your changes.
+
+# Writing text
+
+Just type. A new line is a new line, and an empty line starts a new paragraph.
+No trailing spaces or backslashes needed.
+
+code: verso
+  *bold*  /italic/  _underline_  ~strike~  ==highlight==  `code`
+
+*bold*  /italic/  _underline_  ~strike~  ==highlight==  `code`
+
+The marks only work around words, so paths like /etc/hosts, maths like 5 * 3 * 2 and names like snake_case_name are left alone.
+
+## Little extras
+
+code: verso
+  Arrows -> and <- and <->, dashes -- like this, (c) and (tm).
+
+Arrows -> and <- and <->, dashes -- like this, (c) and (tm).
+
+## Colours and sizes
+
+code: verso
+  [red: red] [orange: orange] [green: green] [blue: blue] [purple: purple] [gray: gray]
+  [color: any colour you like | #e8590c]  [mark: green highlight | green]
+  [big: Big text] and [small: small print], H[sub: 2]O and E = mc[sup: 2]
+
+[red: red] [orange: orange] [green: green] [blue: blue] [purple: purple] [gray: gray]
+[color: any colour you like | #e8590c]  [mark: green highlight | green]
+[big: Big text] and [small: small print], H[sub: 2]O and E = mc[sup: 2]
+
+# Headings
+
+code: verso
+  # Big heading
+  ## Smaller heading
+  ### Smaller still
+
+Every heading gets an anchor automatically, so you can link to it with `[jump -> #Writing text]` like this: [jump to "Writing text" -> #Writing text].
+
+# Links
+
+code: verso
+  [Verso on the web -> https://example.com]
+  Bare addresses become links too: https://example.com
+  Jump inside the page: [back to the top -> #The two rules]
+  Link to another of your documents: [[Shopping list]]
+
+[Verso on the web -> https://example.com]
+Bare addresses become links too: https://example.com
+Jump inside the page: [back to the top -> #The two rules]
+Link to another of your documents: [[Shopping list]]
+
+info: Clicking a [[document link]] in the preview opens that document, and creates it if it does not exist yet. That makes Verso a small wiki.
+
+# Lists
+
+columns:
+  column:
+    code: verso
+      - apples
+      - pears
+        - conference
+        - williams
+  column:
+    - apples
+    - pears
+      - conference
+      - williams
+
+columns:
+  column:
+    code: verso
+      1. first
+      2. second
+      3. third
+  column:
+    1. first
+    2. second
+    3. third
+
+columns:
+  column:
+    code: verso
+      [x] write the guide
+      [ ] try it out
+      [ ] tell a friend
+  column:
+    [x] write the guide
+    [ ] try it out
+    [ ] tell a friend
+
+Click a box on the right (or press Space on it) to tick or untick it: Verso changes the `[ ]` in your text for you. Ticks don't work in exported files, which can't save them.
+
+In the editor, *Enter* continues a list and *Enter* on an empty item ends it. *Tab* and *Shift+Tab* indent and outdent.
+
+# Boxes
+
+code: verso
+  note: A one-line note.
+  tip: Tips are green.
+  info: Info is blue.
+  warning: Mind the gap
+    When there is text indented below, the first line becomes the title.
+  danger: Danger is red.
+  success: All done!
+  question: Did you know?
+
+note: A one-line note.
+tip: Tips are green.
+info: Info is blue.
+warning: Mind the gap
+  When there is text indented below, the first line becomes the title.
+danger: Danger is red.
+success: All done!
+question: Did you know?
+
+## Collapsible sections
+
+code: verso
+  more: Show the answer
+    It was the butler.
+
+more: Show the answer
+  It was the butler.
+
+Add `| open` to start it open: `more: Details | open`.
+
+## Quotes
+
+code: verso
+  > Ordinary quote, like in email.
+  > -- Someone
+
+  quote: Simplicity is the ultimate sophistication. | Leonardo da Vinci
+
+> Ordinary quote, like in email.
+> -- Someone
+
+quote: Simplicity is the ultimate sophistication. | Leonardo da Vinci
+
+# Layout
+
+## Columns
+
+code: verso
+  columns:
+    column:
+      ### Left
+      Anything can go in a column.
+    column:
+      ### Right
+      - even
+      - lists
+
+columns:
+  column:
+    ### Left
+    Anything can go in a column.
+  column:
+    ### Right
+    - even
+    - lists
+
+Uneven widths: `columns: 2:1` makes the first column twice as wide. On a phone, columns stack.
+
+## Cards
+
+code: verso
+  cards:
+    card: Fast | green
+      Renders as you type.
+    card: Friendly | blue
+      Words, not symbols.
+    card: Flexible | purple
+      Raw HTML when you need it.
+
+cards:
+  card: Fast | green
+    Renders as you type.
+  card: Friendly | blue
+    Words, not symbols.
+  card: Flexible | purple
+    Raw HTML when you need it.
+
+A card can have a picture and a link: `card: Title | image: photo.jpg | link: https://example.com`
+
+## Tabs
+
+code: verso
+  tabs:
+    tab: Linux
+      Run `./install.sh`
+    tab: Windows
+      Double-click `setup.exe`
+    tab: macOS
+      Drag the app to Applications.
+
+tabs:
+  tab: Linux
+    Run `./install.sh`
+  tab: Windows
+    Double-click `setup.exe`
+  tab: macOS
+    Drag the app to Applications.
+
+Tabs work in exported files too, even with no JavaScript.
+
+## Steps
+
+code: verso
+  steps:
+    step: Download
+      Grab the file from the website.
+    step: Install
+      Open it and follow the prompts.
+    step: Enjoy
+      That is it.
+
+steps:
+  step: Download
+    Grab the file from the website.
+  step: Install
+    Open it and follow the prompts.
+  step: Enjoy
+    That is it.
+
+## Alignment and space
+
+code: verso
+  center:
+    This is centred.
+  right: And this is on the right.
+  space: 2
+  ---
+
+center:
+  This is centred.
+right: And this is on the right.
+space: 2
+---
+
+# Tables
+
+Write the rows, separate the cells with `|`. The first row is the header. Numbers line up on the right by themselves.
+
+code: verso
+  table: Team | striped
+    Name | Role | Since
+    Ann | Editor | 2019
+    Ben | Writer | 2023
+    Cleo | Designer | 2024
+
+table: Team | striped
+  Name | Role | Since
+  Ann | Editor | 2019
+  Ben | Writer | 2023
+  Cleo | Designer | 2024
+
+Options after the caption: `striped`, `compact`, `full` (full width), `noheader`. Rows that start with `|` without the `table:` line work too.
+
+To line up a column, add a row of dashes under the first row: `:--` puts that column on the left, `:--:` in the centre, `--:` on the right, and `---` leaves it as usual (text left, numbers right). It is the same row Markdown uses.
+
+code: verso
+  table: Prices
+    Item | In stock | Price
+    --- | :--: | --:
+    Tea | ✓ | 3.50
+    Coffee | ✗ | 12.00
+
+table: Prices
+  Item | In stock | Price
+  --- | :--: | --:
+  Tea | ✓ | 3.50
+  Coffee | ✗ | 12.00
+
+Rather click than type? Right-click a table in the preview and choose *Edit this table…* to change it in a grid (see *Tables made easy* below).
+
+# Pictures and video
+
+*Paste* an image (Ctrl+V) or *drag* one into the editor and Verso saves it and writes the line for you.
+
+code: verso
+  image: photo.jpg
+  image: photo.jpg | medium | A caption under the picture
+  image: photo.jpg | small right round | Floats on the right, round
+  image: https://example.com/pic.png | width: 300 | link: https://example.com
+
+Sizes: `small` `medium` `large` `full` or `width: 300`.
+Position: `left` `right` `center`. Style: `round` `border` `shadow`.
+
+code: verso
+  video: https://www.youtube.com/watch?v=dQw4w9WgXcQ | A caption
+  embed: https://example.com | height: 300
+
+note: In the preview a YouTube or Vimeo video shows as its picture: click it to open the video. The preview blocks scripts for safety, and video players need them. In the exported HTML file the video plays in the page. Embedded pages show in the preview without their scripts.
+
+# Diagrams
+
+Boxes and arrows, laid out for you. One link per line: `->` is an arrow, `<->` points both ways, `--` is a plain line, and dots (`..>`, `..`) make it dashed. `: text` at the end labels the link. A line without an arrow styles a box with a colour and a shape (`box`, `round`, `circle`, `diamond`).
+
+code: verso
+  diagram: Home network | right
+    Laptop -> Router: Wi-Fi
+    Router -> Server -> Backup disk: nightly
+    Router -> Printer
+    Server ..> Cloud: off-site copy
+    Server | blue round
+    Cloud | purple
+
+diagram: Home network | right
+  Laptop -> Router: Wi-Fi
+  Router -> Server -> Backup disk: nightly
+  Router -> Printer
+  Server ..> Cloud: off-site copy
+  Server | blue round
+  Cloud | purple
+
+Leave out `| right` for a top-to-bottom diagram. Names can have spaces; a box appears the first time you name it, and naming it again links to the same box.
+
+# Code
+
+code: verso
+  code: python | hello.py
+    def greet(name):
+        return f"Hello {name}"
+
+code: python | hello.py
+  def greet(name):
+      return f"Hello {name}"
+
+Every code box gets a *Copy* button in its top-right corner (hover to see it). Add `| nocopy` to hide it, `| numbers` for line numbers. Fenced code with three backticks also works, if you are used to that.
+
+Start typing the language after `code:` (or after three backticks) and a list appears: `p` offers perl, php, python and the rest. Use the arrow keys and [kbd: Enter] or [kbd: Tab] to pick one, or keep typing. [kbd: Ctrl+Space] opens the list by hand.
+
+# Little widgets
+
+code: verso
+  [badge: New] [badge: Done | green] [badge: Bug | red]
+  Press [kbd: Ctrl+Shift+P] to open it.
+  [tip: Hover me | Surprise! A tooltip.]
+  Progress: [progress: 70 | green]
+  Verso was born in 2026.[footnote: Out of frustration with Markdown.]
+  [button: Get started -> #The two rules] [button: Learn more -> #Links | outline]
+
+[badge: New] [badge: Done | green] [badge: Bug | red]
+Press [kbd: Ctrl+Shift+P] to open it.
+[tip: Hover me | Surprise! A tooltip.]
+Progress: [progress: 70 | green]
+Verso was born in 2026.[footnote: Out of frustration with Markdown.]
+[button: Get started -> #The two rules] [button: Learn more -> #Links | outline]
+
+A row of buttons on its own line: `button: Download -> https://... | Docs -> #Code`
+
+# Document setup
+
+code: verso
+  title: My report
+  subtitle: First quarter
+  author: Sam
+  date:
+  theme: manuscript dark
+  toc:
+
+- `title:` gives the page its big title and its browser tab name.
+- `date:` with nothing after it shows today's date.
+- `theme:` picks the look for this document: `notebook`, or a look you installed from *Extensions* (`manuscript`, `letterpress`), plus `light` or `dark`, plus `wide` for a wider page. Any mix works: `theme: letterpress wide`. Without it, the document uses the look chosen under *Theme* at the top, and follows the reader's light/dark setting.
+- Six typefaces, and every look can use any of them: `nunito`, `lexend`, `newsreader`, `crimson`, `bricolage`, `anton`. Each look starts in its own (notebook `nunito`, manuscript `newsreader`, letterpress `bricolage`). Add one to the line (`theme: notebook crimson`). Just a typeface (`theme: anton`) also brings the look it comes from, if you installed it. A look that is not installed is ignored: the page uses your own look instead.
+- `tags:` gives the page tags (`tags: work, ideas`): they show under the title, and the sidebar can show only the pages with one tag.
+- `toc:` puts a table of contents here, built from the headings.
+- `pagebreak:` starts a new page when printing.
+
+## Variables
+
+Say something once, use it everywhere:
+
+code: verso
+  set product = Verso
+  set version = 1.0
+  Welcome to {product} {version}. Today is {today}.
+
+set product = Verso
+set version = 1.0
+Welcome to {product} {version}. Today is {today}.
+
+## Comments
+
+code: verso
+  // This line is a note to yourself. It never shows up.
+
+// This line is a note to yourself. It never shows up.
+
+# When you need more
+
+Raw HTML and CSS are always one keyword away:
+
+code: verso
+  html:
+    <details><summary>Native HTML</summary>Anything goes.</details>
+  css:
+    .verso h1 { color: teal; }
+
+html:
+  <p style="padding:.6em 1em;border:2px dashed #3b5bdb;border-radius:8px">This box is raw HTML.</p>
+
+To write a keyword as plain text, start the line with a backslash: `\note: not a box`. The same works for any mark: `\*not bold\*`.
+
+\note: not a box
+
+# Folders, tags and pins
+
+Pages can live in folders in the sidebar. *+ New folder* (under *+ New page*) makes one, and folders can sit inside folders. The arrow next to a folder's name folds it away. Hover a folder to write a new page in it (*+*), rename it (*✎*) or remove it (*✕*: what is in it is kept and moves up one level). Right-click a folder for *New folder inside* and *Move folder to…*.
+
+*Drag and drop* works too: drag a page onto a folder (or onto any page in it) to move it there, and drag a folder's name onto another folder to put it inside. To take a page out of its folder, drop it on *Not in a folder*.
+
+Hover a page and press its copy button to make a copy: "Recipe" becomes "Recipe (copy)", in the same folder, and opens.
+
+To move, copy or delete several pages at once, press *Select* next to the search box, or [kbd: Ctrl]-click a page, then tick pages ([kbd: Shift]-click ticks a whole run, a folder's tick box ticks all its pages). The bar at the bottom moves them to a folder (or a new one), copies them, or deletes them (deleted pages go to the Bin). [kbd: Esc] ends selecting.
+
+*Tags* put a page in several groups at once. Add a line near the top:
+
+code: verso
+  tags: work, ideas
+
+The tags show under the title, and a chip for each tag appears under the search box: click one to see only the pages with that tag, click it again to see them all. Without commas, spaces separate the tags (`tags: work ideas`).
+
+*Pin* a page you use a lot: right-click it and choose *Pin to the top*. Pinned pages are listed again at the top of the sidebar. *Unpin* takes it off.
+
+The *⇅* button next to the search box sorts the pages: last changed first (the normal order), oldest change first, or by name.
+
+Folders and tags only sort the sidebar: a page keeps its name, so `[[links]]` to it keep working.
+
+# Finding things
+
+The search box above the pages looks through page names *and* the text inside every page. Click a hit to open the page at that line, with the word marked.
+
+Under the preview, *Linked from* lists the pages that link to the one you are on with `[[its name]]`.
+
+*To-dos* at the bottom of the sidebar gathers every unticked `[ ]` line from all your pages in one list. Click one to open its page at that line, or tick it there to mark it done in its page.
+
+[kbd: Ctrl+F] finds in the page you are writing, [kbd: Ctrl+H] finds and replaces. *Replace all* changes every match in this page (one [kbd: Ctrl+Z] undoes it), or switch to *All pages* to change it everywhere: handy when an address or a name changes. You are asked once more before it happens.
+
+*Change all occurrences* ([kbd: Ctrl+Shift+K], or right-click): select a word (or put the cursor in one) and every copy of it in the page is marked; what you type changes them all at once. [kbd: Esc] ends it.
+
+# Tables made easy
+
+Right-click a table in the preview and choose *Edit this table…* (or double-click it). It opens as a grid: type in the cells, add or remove rows and columns with the buttons, and press *Save table*. Verso writes the table text for you. [kbd: Tab] moves to the next cell; [kbd: Enter] in the last row adds a new one. *Auto*, *Left*, *Centre* and *Right* line up the column you are in. *Undo* ([kbd: Ctrl+Z]) and *Redo* ([kbd: Ctrl+Y]) step back and forward through your changes in the grid; after saving, [kbd: Ctrl+Z] in the page takes back the whole table change.
+
+# Pasting
+
+Text copied from a web page, Word or Google Docs keeps its headings, lists, bold, italic, links and tables: Verso writes them in its own language. [kbd: Ctrl+Shift+V] pastes plain text instead. Inside a code box, pastes always stay exactly as they are.
+
+Select some words and paste a web address over them: they become a link, `[the words -> https://…]`.
+
+Both are tick boxes under *View → Pasting*, if you prefer plain pastes.
+
+# Safety net
+
+*History* (next to the page name) keeps earlier versions of every page: the text from before each editing session, and from before every restore or replace. Pick one to see what changed since, or the page as it looked, then *Restore* it (that is undoable too) or open it as a new page.
+
+Deleting a page moves it to the *Bin* (bottom of the sidebar). Restore it from there and it goes back into its folder, or delete it for good. Tick several to restore or delete them together. The Bin also finds *unused uploads*: pictures no page shows any more.
+
+If the same page is open in two windows and both change it, Verso does not let one quietly overwrite the other: it shows a bar and you choose which text to keep. The other one goes into History, so nothing typed is lost.
+
+*Backup…* (bottom of the sidebar) saves all your pages, folders, pins and pictures in one `.zip` file; tick *Page history* to include every earlier version too. Keep the file somewhere else. *Restore from a backup* brings back what is missing and never overwrites a page you still have: if the backup has other text for it, that text goes into the page's History. Earlier versions in the backup go back into History too.
+
+# Your Verso, your way
+
+- *Theme* at the top picks the look, the typeface and light or dark.
+- *View* sets the text size and which bars you see: the top bar, the formatting buttons, the pane titles, the status bar, the pages sidebar and the scroll bars. *Hide all* ([kbd: Ctrl+Shift+H]) leaves only your text and the preview; [kbd: Ctrl+Shift+A] brings everything back. In *Side by side*, the text and the preview scroll together (switch it off under *View*).
+- *Extensions* adds more looks (Manuscript, Letterpress) and tools: *AI* helps you write and answers questions about your notes; *Sign in* (web app only) puts the web app behind a password, with an authenticator app, an emailed code or a passkey as a second step, and lockout settings.
+- Right-click almost anything (a page, a folder, the text, the preview, a bar) for what you can do with it. [kbd: Shift]-right-click in the text gives the browser's own menu with spelling suggestions.
+- Rest the mouse on a setting, or [kbd: Tab] to it, and a bubble says what it does. Labels with *ⓘ* have more to say.
+
+# Importing
+
+*Import…* at the bottom of the sidebar turns Markdown files (`.md`) into Verso pages: headings, lists, tables, links, pictures, code, quotes and GitHub notes (`> [!NOTE]`) all come across, and links to other `.md` files become `[[page links]]`. `.verso` and `.txt` files come in as they are. You can also drop the files on the page list or the editor.
+
+# Keyboard
+
+table: Shortcuts | compact
+  Keys | Does
+  [kbd: Ctrl+/] | Insert menu: every block, searchable
+  [kbd: Ctrl+B] / [kbd: Ctrl+I] / [kbd: Ctrl+U] | Bold / italic / underline
+  [kbd: Ctrl+K] | Link
+  [kbd: Tab] / [kbd: Shift+Tab] | Indent / outdent
+  [kbd: Ctrl+1] [kbd: Ctrl+2] [kbd: Ctrl+3] | Write / Side by side / Read view
+  [kbd: Ctrl+=] / [kbd: Ctrl+-] / [kbd: Ctrl+0] | In Read view: larger / smaller / back to 100% (also Ctrl+scroll, or the − 100% + buttons)
+  [kbd: Ctrl+S] | Save now (it also saves by itself)
+  [kbd: Ctrl+F] / [kbd: Ctrl+H] | Find / find and replace (Enter: next, Shift+Enter: previous, Esc: close)
+  [kbd: Ctrl+Shift+K] | Change all occurrences of the word or selection
+  [kbd: Ctrl+Shift+V] | Paste as plain text
+  [kbd: Ctrl] and the backslash key | Show / hide the pages sidebar
+  [kbd: Ctrl+Shift+H] / [kbd: Ctrl+Shift+A] | Hide all bars / show them all again
+  [kbd: Ctrl+Space] | Suggestion list now: languages after `code:`, otherwise words from this page
+  [kbd: Tab] in a suggestion list | Put the highlighted suggestion in (Enter too, except for words: there Enter starts a new line unless you chose one with the arrows). Switch each kind on or off under *Suggestions* below the editor.
+  `(` `[` `{` `"` `'` and backtick | Add their closing partner. Type the closer to step over it; Backspace removes an empty pair. With text selected they wrap it.
+
+# Exporting
+
+*Export* at the top:
+
+- *Download HTML file*: one self-contained page with the styles and pictures baked in. Email it, put it on a website, open it anywhere.
+- *Print / save as PDF* prints the preview.
+- *Copy HTML to clipboard*, to paste into a website editor or an email.
+- *Download Word file*: a `.docx` for people who don't use Verso, with headings, lists, tables, boxes, links and your pictures.
+- *Download .verso source*: the text you write, to keep or to import into another Verso.

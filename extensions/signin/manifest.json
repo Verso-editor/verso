@@ -1,0 +1,19 @@
+{
+  "id": "signin",
+  "name": "Sign in",
+  "version": "1.0.0",
+  "kind": "tool",
+  "platforms": ["web"],
+  "summary": "A password for the web app, with two-step sign-in",
+  "description": "Locks the Verso web app behind your name and password. Nothing (pages, pictures, settings) is shown to a browser until it has signed in, and the lock is kept by the server, not the page. For a second step you can turn on, each by itself: an authenticator app (6-digit codes), a code by email, or a passkey (your phone, a security key or the computer's own sign-in). Backup codes get you in if you lose those. Only for the web app: the desktop app opens your files directly, on your own account.",
+  "author": "Verso",
+  "icon": "🔒",
+  "editorCss": ["signin.css"],
+  "scripts": ["signin.js"],
+  "permissions": [
+    "After you install it you make your account at once: from then on this browser and every other must sign in.",
+    "Keeps your password only as a scrambled hash, in auth.json in your Verso data folder. Email sign-in also keeps the mail server's password there: keep that folder private.",
+    "Removing it needs your password, and opens Verso to anyone who can reach it again.",
+    "Locked out? In a terminal: podman exec verso python3 server.py reset-signin. It removes the sign-in, never your pages."
+  ]
+}

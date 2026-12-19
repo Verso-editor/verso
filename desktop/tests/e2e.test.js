@@ -1,0 +1,534 @@
+'use strict';
+// End-to-end: the real app on a virtual display, real key presses, a throwaway library.
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { launch, sleep } = require('./driver');
+
+const DOCS = {
+  Home: 'title: Home\n\nSee [[Recipes]].\n\n# Plans\n\ntext\n\n## Soon\n\n# Later\n\ncode: bash\n  # not a heading\n',
+  Recipes: 'title: Recipes\n\n[[Home]] [[Bread]]\n',
+  Bread: 'title: Bread\n\nknead\n',
+};
+const read = (app, n) => fs.readFileSync(path.join(app.data, 'docs', n + '.verso'), 'utf8');
+const caretToEnd = 'VersoApp.src.focus(), VersoApp.src.setSelectionRange(VersoApp.src.value.length, VersoApp.src.value.length)';
+
+test('desktop app end to end', { timeout: 120000 }, async t => {
+  const app = await launch({ docs: DOCS, groups: { groups: ['Templates'], docs: {} } });
+  try {
+    await t.test('starts with the editor, the desktop layer and no errors', async () => {
+      assert.ok(await app.eval('!!document.querySelector(".dt-strip") && !!window.Desktop.tool'));
+      assert.match(await app.eval('document.title'), / — Verso$/);
+    });
+
+    await t.test('opening pages gives each a tab; Ctrl+W closes, Ctrl+Shift+T reopens', async () => {
+      await app.eval('VersoApp.openDoc("Home")');
+      await app.eval('VersoApp.openDoc("Recipes")');
+      const tabs = await app.eval('Desktop.tabs.tabs');
+      assert.ok(tabs.includes('Home') && tabs.includes('Recipes'));
+      await app.key('w', { ctrl: true });
+      await app.until('!Desktop.tabs.tabs.includes("Recipes")');
+      await app.key('t', { ctrl: true, shift: true });
+      await app.until('VersoApp.state.current === "Recipes" && Desktop.tabs.tabs.includes("Recipes")');
+      await app.key('Tab', { ctrl: true });
+      await app.until('VersoApp.state.current !== "Recipes"');
+    });
+
+    await t.test('Ctrl+P finds a page by part of its name; no match creates one', async () => {
+      await app.key('p', { ctrl: true });
+      await app.until('!document.querySelector(".dt-backdrop").hidden');
+      await app.type('brd');
+      await app.key('Enter');
+      await app.until('VersoApp.state.current === "Bread"');
+      await app.key('p', { ctrl: true });
+      await app.type('fresh idea');
+      await app.until('document.querySelector(".dt-pick-item.on")');
+      await app.key('ArrowDown');   // past any fuzzy hits to "Create page"
+      const label = await app.eval('[...document.querySelectorAll(".dt-pick-item")].pop().textContent');
+      assert.match(label, /Create page “fresh idea”/);
+      await app.eval('[...document.querySelectorAll(".dt-pick-item")].pop().click()');
+      await app.until('VersoApp.state.current === "fresh idea"');
+      assert.ok(fs.existsSync(path.join(app.data, 'docs', 'fresh idea.verso')));
+    });
+
+    await t.test('the command palette runs commands', async () => {
+      await app.key('p', { ctrl: true, shift: true });
+      await app.type('write only');
+      await app.key('Enter');
+      await app.until('document.getElementById("main").classList.contains("view-write")');
+      await app.key('2', { ctrl: true });
+      await app.until('document.getElementById("main").classList.contains("view-split")');
+    });
+
+    await t.test('typing [[ suggests pages and Enter completes the link', async () => {
+      await app.eval('VersoApp.openDoc("Bread")');
+      await app.eval(caretToEnd);
+      await app.key('Enter');
+      await app.type('see ');
+      await app.key('[');
+      await app.key('[');
+      await app.until('!document.querySelector(".dt-links").hidden');
+      await app.type('rec');
+      await app.until('document.querySelector(".dt-links li.on")?.textContent.startsWith("Recipes")');
+      await app.key('Enter');
+      const v = await app.eval('VersoApp.src.value');
+      assert.ok(v.endsWith('see [[Recipes]]'), JSON.stringify(v.slice(-30)));
+      assert.ok(await app.eval('document.querySelector(".dt-links").hidden'));
+      await app.eval('VersoApp.save()');
+      assert.ok(read(app, 'Bread').endsWith('see [[Recipes]]'));
+    });
+
+    await t.test('Ctrl+click on a [[link]] in the text opens that page', async () => {
+      await app.eval('(() => { const s = VersoApp.src, i = s.value.lastIndexOf("Recipes") + 2; s.focus(); s.setSelectionRange(i, i); s.dispatchEvent(new MouseEvent("click", { ctrlKey: true, bubbles: true })); })()');
+      await app.until('VersoApp.state.current === "Recipes"');
+    });
+
+    await t.test('the outline lists headings (not # lines in code) and jumps to them', async () => {
+      await app.eval('VersoApp.openDoc("Home")');
+      await app.key('o', { ctrl: true, shift: true });
+      await app.until('document.querySelectorAll(".dt-h").length');
+      const heads = await app.eval('[...document.querySelectorAll(".dt-h")].map(x => x.textContent)');
+      assert.deepStrictEqual(heads, ['Home', 'Plans', 'Soon', 'Later']);
+      await app.eval('document.querySelectorAll(".dt-h")[3].click()');
+      const line = await app.eval('VersoApp.src.value.slice(0, VersoApp.src.selectionStart).split("\\n").length');
+      assert.strictEqual(line, 11);
+      assert.ok(await app.eval('document.querySelectorAll(".dt-h")[3].classList.contains("on")'));
+    });
+
+    await t.test('daily note and templates make pages in the right folder', async () => {
+      await app.key('d', { ctrl: true, shift: true });
+      const today = new Date().toLocaleDateString('en-CA');
+      await app.until(`VersoApp.state.current === ${JSON.stringify(today)}`);
+      await app.until(`VersoApp.state.docs.find(d => d.name === ${JSON.stringify(today)})?.group === "Daily"`);
+      fs.writeFileSync(path.join(app.data, 'docs', 'Standup.verso'), 'title: {{title}}\n\nOn {{date}}\n');
+      fs.writeFileSync(path.join(app.data, 'groups.json'), JSON.stringify({ groups: ['Templates', 'Daily'], docs: { Standup: 'Templates', [today]: 'Daily' } }));
+      await app.until('VersoApp.state.docs.some(d => d.name === "Standup" && d.group === "Templates")');   // live reload picked it up
+      await app.key('n', { ctrl: true, shift: true });
+      await app.type('standup');
+      await app.key('Enter');
+      await app.until('VersoApp.state.current === "New Standup"');
+      const v = await app.eval('VersoApp.src.value');
+      assert.match(v, /^title: New Standup\n\nOn \w+day, /);
+    });
+
+    await t.test('a page changed on disk shows up in the open editor', async () => {
+      await app.eval('VersoApp.openDoc("Recipes")');
+      fs.writeFileSync(path.join(app.data, 'docs', 'Recipes.verso'), 'title: Recipes\n\nchanged outside\n');
+      await app.until('VersoApp.src.value.includes("changed outside")');
+      fs.unlinkSync(path.join(app.data, 'docs', 'Bread.verso'));
+      await app.until('!Desktop.tabs.tabs.includes("Bread")');
+    });
+
+    await t.test('focus mode hides everything but the text, keeps Side by side, and comes back', async () => {
+      await app.eval('VersoApp.setView("split")');
+      await app.key('F9');
+      await app.until('document.documentElement.classList.contains("dt-focus")');
+      assert.strictEqual(await app.eval('getComputedStyle(document.querySelector(".topbar")).display'), 'none');
+      assert.ok(await app.eval('document.getElementById("main").classList.contains("view-split")'));
+      assert.ok(await app.eval('document.getElementById("previewPane").offsetWidth > 100 && document.getElementById("editorPane").offsetWidth > 100'));
+      await app.key('F9');
+      await app.until('!document.documentElement.classList.contains("dt-focus") && document.getElementById("main").classList.contains("view-split")');
+    });
+
+    await t.test('the link map opens and shows the pages', async () => {
+      await app.key('g', { ctrl: true, shift: true });
+      await app.until('!document.querySelector(".dt-graph").parentNode.hidden');
+      assert.match(await app.eval('document.querySelector(".dt-graph-info").textContent'), /pages · \d+ links/);
+      await app.key('Escape');
+      await app.until('document.querySelector(".dt-graph").parentNode.hidden');
+    });
+
+    await t.test('PDF and website export write real files', async () => {
+      await app.eval('VersoApp.openDoc("Home")');
+      await app.eval('Desktop.run("export-pdf")');
+      const pdf = path.join(app.saveTo, 'Home.pdf');
+      for (let i = 0; i < 80 && !fs.existsSync(pdf); i++) await sleep(100);
+      assert.strictEqual(fs.readFileSync(pdf).subarray(0, 5).toString(), '%PDF-');
+      await app.eval('Desktop.run("export-site")');
+      await app.until('document.querySelector(".dt-pick-item.on")');
+      await app.key('Enter');   // "All pages"
+      const index = path.join(app.saveTo, 'Verso pages', 'index.html');
+      for (let i = 0; i < 50 && !fs.existsSync(index); i++) await sleep(100);
+      assert.ok(fs.existsSync(path.join(app.saveTo, 'Verso pages', 'recipes.html')));
+    });
+
+    await t.test('HTML export saves a file and its notification opens it; nothing else can be opened', async () => {
+      await app.eval('VersoApp.openDoc("Recipes")');
+      await app.eval('VersoApp.doExport("html")');
+      const html = path.join(app.saveTo, 'Recipes.html');
+      for (let i = 0; i < 50 && !fs.existsSync(html); i++) await sleep(100);
+      assert.match(fs.readFileSync(html, 'utf8'), /<title>Recipes/);
+      await app.until('document.getElementById("toast").classList.contains("has-action") && !document.getElementById("toast").hidden');
+      assert.match(await app.eval('document.getElementById("toast").textContent'), /Recipes\.html\.Open$/);
+      assert.strictEqual(await app.eval(`desktop.openExported(${JSON.stringify(html)})`), '');
+      assert.match(await app.eval('desktop.openExported("/etc/passwd")'), /not a file Verso exported/);
+      await app.eval('document.getElementById("toast").click()');
+      await app.until('document.getElementById("toast").hidden');
+    });
+
+    await t.test('popups close on a click outside them, also in the preview', async () => {
+      await app.eval('document.getElementById("viewBtn").click()');
+      assert.ok(await app.eval('!document.getElementById("viewMenu").hidden'));
+      await app.eval('document.getElementById("docList").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))');
+      assert.ok(await app.eval('document.getElementById("viewMenu").hidden'));
+      await app.eval('document.getElementById("exportBtn").click()');
+      assert.ok(await app.eval('!document.getElementById("exportMenu").hidden'));
+      await app.eval('window.dispatchEvent(new Event("blur"))');   // what a click in the preview frame does
+      assert.ok(await app.eval('document.getElementById("exportMenu").hidden'));
+    });
+
+    await t.test('a page can be renamed from its sidebar row, the Rename button and F2', async () => {
+      const row = n => `[...document.querySelectorAll("#docList li")].find(li => li.querySelector(".dname")?.textContent === ${JSON.stringify(n)})`;
+      await app.eval(`${row('fresh idea')}.querySelector(".dren").click()`);
+      await app.until('document.activeElement?.classList.contains("dname-edit")');
+      await app.eval('document.activeElement.value = "Fresh notes"');
+      await app.key('Enter');
+      await app.until(`!!${row('Fresh notes')}`);
+      assert.ok(fs.existsSync(path.join(app.data, 'docs', 'Fresh notes.verso')));
+      assert.ok(!fs.existsSync(path.join(app.data, 'docs', 'fresh idea.verso')));
+      assert.ok(await app.eval('Desktop.tabs.tabs.includes("Fresh notes") && !Desktop.tabs.tabs.includes("fresh idea")'));
+      await app.eval('VersoApp.openDoc("Fresh notes")');
+      assert.ok(await app.eval('!document.getElementById("renameBtn").hidden'));
+      await app.eval('VersoApp.src.focus()');
+      await app.key('F2');
+      await app.until('document.activeElement?.id === "docName"');
+      await app.key('Escape');
+    });
+
+    await t.test('an Untitled page takes its title: as its name once the caret leaves the title line', async () => {
+      await app.key('n', { ctrl: true });
+      await app.until('VersoApp.state.current === "Untitled"');
+      await app.eval('VersoApp.src.focus(), VersoApp.src.setSelectionRange(7, 15)');   // "Untitled" in "title: Untitled"
+      await app.type('shopping list');
+      await app.eval('VersoApp.save()');
+      await sleep(300);
+      assert.strictEqual(await app.eval('VersoApp.state.current'), 'Untitled', 'not renamed while typing the title');
+      await app.key('ArrowDown');
+      await app.until('VersoApp.state.current === "shopping list"');
+      assert.ok(fs.existsSync(path.join(app.data, 'docs', 'shopping list.verso')));
+      assert.ok(!fs.existsSync(path.join(app.data, 'docs', 'Untitled.verso')));
+      assert.ok(await app.eval('Desktop.tabs.tabs.includes("shopping list")'));
+      // the name keeps following the title while they match
+      await app.eval('VersoApp.src.setSelectionRange(20, 20)');
+      await app.type(' two');
+      await app.key('ArrowDown');
+      await app.until('VersoApp.state.current === "shopping list two"');
+    });
+
+    await t.test('an Untitled page saved earlier is named from its title when opened; odd characters are dropped', async () => {
+      fs.writeFileSync(path.join(app.data, 'docs', 'Untitled 3.verso'), '\ntitle: Linux: [b: Triage] / App\n\nnote: hi\n');
+      await app.eval('VersoApp.openDoc("Untitled 3")');
+      await app.until('VersoApp.state.current === "Linux Triage App"');
+      assert.strictEqual(read(app, 'Linux Triage App'), '\ntitle: Linux: [b: Triage] / App\n\nnote: hi\n');
+    });
+
+    await t.test('renaming by hand stops the name following the title; linked pages never follow', async () => {
+      await app.eval('VersoApp.openDoc("shopping list two")');
+      await app.eval('(document.getElementById("docName").value = "Groceries"), document.getElementById("docName").dispatchEvent(new Event("change"))');
+      await app.until('VersoApp.state.current === "Groceries"');
+      await app.eval('VersoApp.src.focus(), VersoApp.src.setSelectionRange(7, 7)');
+      await app.type('big ');
+      await app.key('ArrowDown');
+      await app.eval('VersoApp.save()');
+      await sleep(400);
+      assert.strictEqual(await app.eval('VersoApp.state.current'), 'Groceries');
+      // Recipes is linked from Home, so changing its title must not rename it (that would break [[Recipes]])
+      await app.eval('VersoApp.openDoc("Recipes")');
+      await app.eval('VersoApp.src.focus(), VersoApp.src.setSelectionRange(14, 14)');
+      await app.type('x');
+      await app.key('ArrowDown');
+      await app.eval('VersoApp.save()');
+      await sleep(400);
+      assert.strictEqual(await app.eval('VersoApp.state.current'), 'Recipes');
+    });
+
+    await t.test('suggestions while typing: keywords at a line start and after [, words from the page', async () => {
+      const list = 'suggest.hidden ? "" : [...suggest.children].map(li => (li.classList.contains("on") ? ">" : "") + li.firstChild.textContent).join(" ")';
+      await app.eval('VersoApp.openDoc("Bread")');
+      await app.eval(caretToEnd);
+      await app.key('Enter'); await app.type('Sourdough starter needs feeding.'); await app.key('Enter');
+      await app.type('ta');
+      await app.until(`${list} === ">tab: tabs: tags: table:"`);
+      await app.key('Tab');
+      assert.ok((await app.eval('VersoApp.src.value')).endsWith('\ntab: '));
+      for (let i = 0; i < 5; i++) await app.key('Backspace');   // keep the next lines out of the tab: block
+      await app.type('more [ba');
+      await app.until(`${list} === ">badge:"`);
+      await app.key('Enter');
+      assert.ok((await app.eval('VersoApp.src.value')).endsWith('more [badge: ]'));
+      await app.eval(caretToEnd); await app.key('Enter'); await app.type('the sou');
+      await app.until(`${list} === ">sourdough"`);   // lowercase as typed, though the page wrote Sourdough
+      await app.key('Enter');                         // Enter without choosing: a new line, not the word
+      { const v = await app.eval('VersoApp.src.value'); assert.ok(v.endsWith('the sou\n'), JSON.stringify(v.slice(-60))); }
+      await app.type('sta'); await app.until(`${list} === ">starter"`);
+      await app.key('Tab');
+      assert.ok((await app.eval('VersoApp.src.value')).endsWith('\nstarter'));
+      assert.strictEqual(await app.eval(list), '');
+      await app.type(' on Proxmox. we like prox');   // a capital mid-sentence is a name: kept
+      await app.until(`${list} === ">Proxmox"`);
+      await app.key('Escape');
+    });
+
+    await t.test('Read view zooms the page with Ctrl+= / Ctrl+- / Ctrl+0, not the window; other views stay at 100%', async () => {
+      // real key codes (=, -, 0), so the View menu's window-zoom accelerators would fire if the page let them
+      const press = async (key, code, vk) => {
+        for (const type of ['rawKeyDown', 'keyUp']) await app.cmd('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: 2 });
+      };
+      const zoom = 'VersoApp.frame.contentDocument.documentElement.style.zoom';
+      await app.eval('VersoApp.openDoc("Home")');
+      await app.eval('VersoApp.setView("read")');
+      await press('=', 'Equal', 187);
+      await app.until(`${zoom} === "1.1" && zoomPct.textContent === "110%"`);
+      await press('-', 'Minus', 189); await press('-', 'Minus', 189);
+      await app.until(`${zoom} === "0.9"`);
+      assert.strictEqual(await app.eval('devicePixelRatio'), 1);   // the window itself did not zoom
+      assert.strictEqual(await app.eval('localStorage.getItem("verso.readZoom")'), '90');
+      await app.eval('VersoApp.setView("split")');
+      await app.until(`${zoom} === ""`);                              // Side by side is always 100%
+      await app.eval('VersoApp.setView("read")');
+      await app.until(`${zoom} === "0.9"`);                           // and Read comes back at the chosen size
+      await press('0', 'Digit0', 48);
+      await app.until(`${zoom} === "" && zoomPct.textContent === "100%"`);
+      await app.eval('VersoApp.setView("split")');
+    });
+
+    await t.test('the Store installs a look, it can be used at once, and removing it falls back to Notebook', async () => {
+      const installed = () => { try { return Object.keys(JSON.parse(fs.readFileSync(path.join(app.data, 'extensions.json'), 'utf8')).installed); } catch { return []; } };
+      assert.deepStrictEqual(await app.eval('Verso.THEMES'), ['notebook']);
+      assert.strictEqual(await app.eval('document.querySelectorAll("#lookList [data-theme-pick]").length'), 1);
+      await app.eval('document.getElementById("storeBtn").click()');
+      await app.until('document.querySelectorAll("#storeList [data-sid]").length === 3');
+      assert.strictEqual(await app.eval('document.querySelectorAll("#storeList .store-chip").length'), 0);
+      await app.eval('document.querySelector(\'[data-sid="manuscript"]\').click()');
+      await app.until('document.getElementById("storeInstall")');
+      await app.eval('document.getElementById("storeInstall").click()');
+      await app.until('document.getElementById("storeUse")');
+      assert.deepStrictEqual(installed(), ['manuscript']);
+      assert.ok(await app.eval('Verso.THEMES.includes("manuscript") && !!document.querySelector(\'head link[data-ext="manuscript"]\')'));
+      assert.strictEqual(await app.eval('document.querySelectorAll("#lookList [data-theme-pick]").length'), 2);
+      await app.eval('document.getElementById("storeUse").click()');
+      await app.until('document.documentElement.dataset.theme === "manuscript"');
+      const preview = 'VersoApp.frame.contentDocument';
+      await app.until(`${preview}.querySelector('link[data-ext="manuscript"]') && ${preview}.body.className.includes("theme-manuscript")`);
+      // the stylesheet really loads: the preview's heading face is the look's own typeface
+      await app.until(`${preview}.fonts.check('16px "Newsreader"') && getComputedStyle(${preview}.querySelector(".verso")).fontFamily.includes("Newsreader")`);
+      // remove: asks first, then unloads without a reload and goes back to Notebook
+      await app.eval('document.getElementById("storeRemove").click()');
+      assert.match(await app.eval('document.getElementById("storeRemove").textContent'), /Remove it\?/);
+      await app.eval('document.getElementById("storeRemove").click()');
+      await app.until('document.getElementById("storeInstall")');
+      assert.deepStrictEqual(installed(), []);
+      assert.strictEqual(await app.eval('document.documentElement.dataset.theme'), 'notebook');
+      assert.ok(await app.eval(`!Verso.THEMES.includes("manuscript") && !document.querySelector('[data-ext="manuscript"]') && !${preview}.querySelector('[data-ext="manuscript"]')`));
+      await app.eval('VersoApp.closeModal("storeModal")');
+    });
+
+    await t.test('the Store installs the AI add-on: its button appears without a reload', async () => {
+      assert.ok(await app.eval('!document.getElementById("aiBtn")'));
+      await app.eval('VersoStore.open("tool")');
+      await app.until('document.querySelectorAll("#storeList [data-sid]").length === 1');
+      await app.eval('document.querySelector(\'[data-sid="ai"]\').click()');
+      await app.until('document.getElementById("storeInstall")');
+      assert.match(await app.eval('document.getElementById("storeDetail").textContent'), /can never change, rename or delete/);
+      await app.eval('document.getElementById("storeInstall").click()');
+      await app.until('document.getElementById("aiBtn") && document.getElementById("storeRemove")');
+      await app.eval('VersoApp.closeModal("storeModal")');
+    });
+
+    await t.test('View: text size scales the editor and the preview', async () => {
+      await app.eval('VersoApp.openDoc("Home")');
+      await app.eval('VersoApp.setView("split")');
+      const size = 'parseFloat(getComputedStyle(VersoApp.src).fontSize)';
+      const zoom = 'VersoApp.frame.contentDocument.documentElement.style.zoom';
+      assert.strictEqual(await app.eval(size), 14);
+      await app.eval('VersoApp.setTextSize("large")');
+      await app.until(`document.documentElement.dataset.text === "large" && Math.abs(${size} - 16.8) < .01 && ${zoom} === "1.2"`);
+      // the highlight layer under the textarea must stay in step with it
+      assert.strictEqual(await app.eval('getComputedStyle(document.getElementById("hl")).lineHeight'), await app.eval('getComputedStyle(VersoApp.src).lineHeight'));
+      await app.eval('VersoApp.setView("read")');
+      await app.until(`${zoom} === "1.2"`);
+      await app.eval('VersoApp.setView("split")');
+      await app.eval('VersoApp.setTextSize("small")');
+      await app.until(`Math.abs(${size} - 12.6) < .01 && ${zoom} === "0.9"`);
+      assert.strictEqual(await app.eval('localStorage.getItem("verso.textSize")'), 'small');
+      await app.eval('VersoApp.setTextSize("medium")');
+      await app.until(`${size} === 14 && ${zoom} === "" && !document.documentElement.dataset.text`);
+    });
+
+    await t.test('bars hide and come back with their shortcuts; Ctrl+Shift+A shows them all', async () => {
+      const shown = sel => `!!document.querySelector("${sel}").offsetParent`;
+      await app.key('m', { ctrl: true, shift: true });
+      await app.until(`!${shown('.topbar')} && JSON.parse(localStorage.getItem("verso.hidden")).includes("topbar")`);
+      await app.key('m', { ctrl: true, shift: true });
+      await app.until(shown('.topbar'));
+      await app.key('b', { ctrl: true, shift: true });
+      await app.key('j', { ctrl: true, shift: true });
+      await app.key('l', { ctrl: true, shift: true });
+      await app.key('f', { ctrl: true, shift: true });
+      await app.until(`!${shown('#toolbar')} && !${shown('.dt-strip')} && !${shown('.pane-head')} && !${shown('.editor-foot')}`);
+      await app.eval('VersoApp.toggleBar("sidebar", false)');
+      await app.until(`!${shown('#sidebar')}`);
+      await app.key('a', { ctrl: true, shift: true });
+      await app.until(`${shown('#toolbar')} && ${shown('.dt-strip')} && ${shown('.pane-head')} && ${shown('.editor-foot')} && ${shown('#sidebar')}`);
+      assert.strictEqual(await app.eval('localStorage.getItem("verso.hidden")'), '[]');
+      // the commands are in the palette / app menu too
+      assert.ok(await app.eval('["bar-topbar", "bar-tabs", "bar-menubar", "toggle-sidebar", "show-all-bars", "text-large"].every(id => Desktop.commands.has(id))'));
+      await app.eval('Desktop.run("bar-toolbar")');
+      await app.until(`!${shown('#toolbar')}`);
+      await app.eval('Desktop.run("show-all-bars")');
+      await app.until(shown('#toolbar'));
+      // Hide all bars: Ctrl+Shift+H, then Ctrl+Shift+A brings them back
+      await app.key('h', { ctrl: true, shift: true });
+      await app.until(`!${shown('.topbar')} && !${shown('#toolbar')} && !${shown('.dt-strip')} && !${shown('#sidebar')} && !${shown('.editor-foot')}`);
+      assert.ok(await app.eval('VersoApp.viewState().bars.every(b => !b.shown)'));
+      await app.key('a', { ctrl: true, shift: true });
+      await app.until(`${shown('.topbar')} && ${shown('#toolbar')} && ${shown('#sidebar')}`);
+      assert.ok(await app.eval('Desktop.commands.has("hide-all-bars")'));
+      // the window's menu bar came back too: let the window settle (a resize closes right-click menus)
+      let h = 0;
+      for (let i = 0; i < 20; i++) { await sleep(100); const now = await app.eval('innerHeight'); if (now === h) break; h = now; }
+    });
+
+    await t.test('right-click menus: page rows, folders, tabs and bars; keys work in them', async () => {
+      const rightClick = async sel => {
+        const [x, y] = await app.eval(`(r => [r.left + Math.min(r.width / 2, 40), r.top + r.height / 2])(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`);
+        for (const type of ['mousePressed', 'mouseReleased']) await app.cmd('Input.dispatchMouseEvent', { type, x, y, button: 'right', buttons: 2, clickCount: 1 });
+      };
+      const items = 'Array.from(document.querySelectorAll("#ctxMenu > button")).map(b => b.querySelector(".ctx-label").textContent)';
+      const open = '!document.getElementById("ctxMenu").hidden';
+      await app.eval('VersoApp.loadList()');
+      await rightClick('#docList li:not(.group):not(.loose-head):not(.folder-empty) .dname');
+      await app.until(open);
+      const pageMenu = await app.eval(items);
+      for (const want of ['Open', 'Rename', 'Make a copy', 'Move to a folder…', 'Select', 'Delete…']) assert.ok(pageMenu.includes(want), want);
+      await app.key('Escape');
+      await app.until('document.getElementById("ctxMenu").hidden');
+
+      // Make a copy through the menu with the keyboard
+      await rightClick('#docList li:not(.group):not(.loose-head):not(.folder-empty) .dname');
+      await app.until(open);
+      const n = pageMenu.indexOf('Make a copy') - (await app.eval('Array.from(document.querySelectorAll("#ctxMenu > button")).filter(b => b.disabled).length'));
+      for (let i = 0; i <= n; i++) await app.key('ArrowDown');
+      assert.strictEqual(await app.eval('document.querySelector("#ctxMenu > button.on .ctx-label").textContent'), 'Make a copy');
+      const before = fs.readdirSync(path.join(app.data, 'docs')).length;
+      await app.key('Enter');
+      await app.until('document.getElementById("ctxMenu").hidden');
+      for (let i = 0; i < 60 && fs.readdirSync(path.join(app.data, 'docs')).length === before; i++) await sleep(50);
+      assert.strictEqual(fs.readdirSync(path.join(app.data, 'docs')).length, before + 1);
+
+      await rightClick('#docList li.group .gname');
+      await app.until(open);
+      assert.ok((await app.eval(items)).includes('Rename folder'));
+      await app.key('Escape');
+
+      await rightClick('.dt-tab');
+      await app.until(open);
+      assert.ok((await app.eval(items)).includes('Close the other tabs'));
+      await app.key('Escape');
+
+      // a bar: text size and the bars, ticked
+      await rightClick('.logo');
+      await app.until(open);
+      const barMenu = await app.eval(items);
+      for (const want of ['Small', 'Medium', 'Large', 'Top bar', 'Formatting buttons', 'Tabs and tools', 'Menu bar (Alt shows it)', 'Show all bars']) assert.ok(barMenu.includes(want), want);
+      assert.strictEqual(await app.eval('Array.from(document.querySelectorAll("#ctxMenu > button")).find(b => b.textContent.includes("Medium")).getAttribute("aria-checked")'), 'true');
+      await app.eval('Array.from(document.querySelectorAll("#ctxMenu > button")).find(b => b.textContent.includes("Formatting buttons")).click()');
+      await app.until('!document.querySelector("#toolbar").offsetParent && document.getElementById("ctxMenu").hidden');
+      await app.eval('VersoApp.showAllBars()');
+
+      // the preview has its own menu; the editor keeps Electron's (spelling), so the page shows none there
+      await app.eval('VersoApp.setView("split")');
+      await rightClick('#preview');
+      await app.until(open);
+      assert.ok((await app.eval(items)).includes('Side by side'));
+      await app.key('Escape');
+      await rightClick('#src');
+      await sleep(150);
+      assert.ok(await app.eval('document.getElementById("ctxMenu").hidden'));
+    });
+
+    await t.test('table grid: line up a column, undo and redo step by step, save writes the alignment row', async () => {
+      fs.writeFileSync(path.join(app.data, 'docs', 'Prices.verso'), 'title: Prices\n\ntable:\n  Item | Cost\n  Tea | 3\n');
+      await app.eval('VersoApp.loadList()');
+      await app.eval('VersoApp.openDoc("Prices")');
+      const doc = 'VersoApp.frame.contentDocument';
+      await app.until(`!!${doc}.querySelector("table.table")`);
+      await app.eval(`${doc}.querySelector("table.table td").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
+      await app.until('!document.getElementById("gridModal").hidden');
+      const cell = (r, c) => `document.getElementById("gridTable").rows[${r}].cells[${c}].querySelector("textarea")`;
+      const pressed = 'document.querySelector("#gridModal [aria-pressed=true]").dataset.grid';
+      const undoOff = 'document.querySelector("#gridModal [data-grid=undo]").disabled';
+      assert.strictEqual(await app.eval(undoOff), true);
+      await app.eval(`${cell(0, 1)}.focus()`);
+      assert.strictEqual(await app.eval(pressed), 'align-auto');
+      await app.eval('document.querySelector("#gridModal [data-grid=align-right]").click()');
+      assert.strictEqual(await app.eval(pressed), 'align-right');
+      assert.match(await app.eval(`${cell(1, 1)}.className`), /al-right/);
+      await app.eval(`${cell(1, 0)}.focus(), ${cell(1, 0)}.setSelectionRange(3, 3)`);
+      await app.type('s!');                                           // one typing step, not two
+      assert.strictEqual(await app.eval(undoOff), false, 'Undo is ready as soon as you type');
+      assert.strictEqual(await app.eval(`${cell(1, 0)}.value`), 'Teas!');
+      await app.key('z', { ctrl: true });
+      assert.strictEqual(await app.eval(`${cell(1, 0)}.value`), 'Tea');
+      await app.key('z', { ctrl: true });                            // the alignment comes off
+      assert.strictEqual(await app.eval(`${cell(1, 1)}.className`), '');
+      assert.strictEqual(await app.eval(undoOff), true);
+      await app.key('z', { ctrl: true, shift: true });
+      await app.key('y', { ctrl: true });
+      assert.strictEqual(await app.eval(`${cell(1, 0)}.value`), 'Teas!');
+      assert.match(await app.eval(`${cell(1, 1)}.className`), /al-right/);
+      await app.eval('document.querySelector("#gridModal [data-grid=col-left]").click()');   // the new column has no alignment
+      await app.eval('document.querySelector("#gridModal [data-grid=undo]").click()');
+      assert.strictEqual(await app.eval('document.getElementById("gridTable").rows[0].cells.length'), 2);
+      await app.eval('document.getElementById("gridSave").click()');
+      const want = 'title: Prices\n\ntable:\n  Item | Cost\n  --- | --:\n  Teas! | 3\n';
+      for (let i = 0; i < 60 && read(app, 'Prices') !== want; i++) await sleep(100);
+      assert.strictEqual(read(app, 'Prices'), want);
+      await app.until(`!!${doc}.querySelector("th.al-right")`);
+      assert.match(await app.eval(`${doc}.querySelector("tbody td.al-right").textContent`), /^3$/);
+
+      // A table written with | and a |---| row comes back exactly as it was when nothing changed.
+      const bare = 'title: Prices\n\n| Item | Cost |\n| --- | :--: |\n| Tea | 3 |\n';
+      fs.writeFileSync(path.join(app.data, 'docs', 'Prices.verso'), bare);
+      await app.until('VersoApp.src.value.includes("| Item |")');
+      await app.until(`!!${doc}.querySelector("th.al-center")`);
+      await app.eval(`${doc}.querySelector("table.table td").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
+      await app.until('!document.getElementById("gridModal").hidden');
+      await app.eval(`${cell(0, 1)}.focus()`);
+      assert.strictEqual(await app.eval(pressed), 'align-center');
+      await app.eval('document.getElementById("gridSave").click()');
+      await sleep(800);
+      assert.strictEqual(read(app, 'Prices'), bare);
+
+      // A row of only dashes is data, not a second alignment row: it is kept and still shows.
+      await app.eval(`${doc}.querySelector("table.table td").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
+      await app.until('!document.getElementById("gridModal").hidden');
+      await app.eval(`${cell(1, 0)}.focus()`);
+      await app.eval('document.querySelector("#gridModal [data-grid=row-below]").click()');
+      await app.eval(`${cell(2, 0)}.focus()`);
+      await app.type('--');
+      await app.eval(`${cell(2, 1)}.focus()`);
+      await app.type('--');
+      await app.eval('document.getElementById("gridSave").click()');
+      const dashes = 'title: Prices\n\n| Item | Cost |\n| --- | :--: |\n| Tea | 3 |\n| \\-- | \\-- |\n';
+      for (let i = 0; i < 60 && read(app, 'Prices') !== dashes; i++) await sleep(100);
+      assert.strictEqual(read(app, 'Prices'), dashes);
+      await app.until(`${doc}.querySelectorAll("tbody tr").length === 2`);
+      assert.strictEqual(await app.eval(`${doc}.querySelectorAll("tbody tr")[1].textContent`), '----');
+    });
+
+    await t.test('closing the window saves typing that was not saved yet', async () => {
+      await app.eval('VersoApp.openDoc("Home")');
+      await app.eval(caretToEnd);
+      await app.type('zz');
+      await app.eval('window.close()');
+      for (let i = 0; i < 60 && !read(app, 'Home').endsWith('zz'); i++) await sleep(100);
+      assert.ok(read(app, 'Home').endsWith('zz'));
+    });
+
+    assert.deepStrictEqual(app.console.filter(l => /EXCEPTION|Error/.test(l)), []);
+  } finally {
+    await app.close();
+  }
+});

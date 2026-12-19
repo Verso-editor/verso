@@ -1,0 +1,14 @@
+# Start the Verso container at boot (user unit; needs `loginctl enable-linger`).
+# Installed and enabled by bundle.sh. Only starts Verso: podman-restart.service would also
+# start every other unless-stopped container (CI), so it stays disabled.
+[Unit]
+Description=Verso document editor (rootless podman container)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/podman start verso
+ExecStop=/usr/bin/podman stop -t 10 verso
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,19 @@
+'use strict';
+// The only bridge between the page and the main process: a handful of named calls, no Node access.
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('desktop', {
+  info: () => ipcRenderer.invoke('info'),
+  showLibrary: () => ipcRenderer.invoke('show-library'),
+  exportPdf: (name, html) => ipcRenderer.invoke('export-pdf', { name, html }),
+  exportSite: opts => ipcRenderer.invoke('export-site', opts),
+  saveFile: (filename, text) => ipcRenderer.invoke('save-file', { filename, text }),   // HTML / .verso export
+  openExported: file => ipcRenderer.invoke('open-exported', file),   // '' when it opened, else the error
+  setViewState: state => ipcRenderer.send('view-state', state),   // View menu ticks + menu bar shown/hidden
+  onCommand: fn => ipcRenderer.on('cmd', (e, id) => fn(id)),
+  onLibraryChanged: fn => ipcRenderer.on('lib-changed', () => fn()),
+  // the bundled AI helper is up (it starts with the window, so it can be a moment behind the page)
+  onAiReady: fn => ipcRenderer.on('ai-ready', () => fn()),
+  // the window is closing: save, then say so (main waits up to 4 s)
+  onFlush: fn => ipcRenderer.on('flush', async () => { try { await fn(); } finally { ipcRenderer.send('flushed'); } }),
+});

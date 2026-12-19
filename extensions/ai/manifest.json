@@ -1,0 +1,23 @@
+{
+  "id": "ai",
+  "name": "AI writing help",
+  "version": "1.0.0",
+  "kind": "tool",
+  "summary": "Rewrite, convert to Verso, draw diagrams, ask your notes",
+  "description": "Adds an AI button to the top bar. Rewrite the selection (clearer, shorter, fixed spelling, better structure or your own instruction), turn notes or Markdown into Verso, describe a diagram and get a diagram: block, or ask a question and get an answer from your own pages. Every change is shown first and only goes in when you press Accept; the text from before stays in History.",
+  "author": "Verso",
+  "icon": "✦",
+  "editorCss": ["ai.css"],
+  "scripts": ["ai.js"],
+  "permissions": [
+    "Sends the text you choose to the engine you pick in AI settings: your own Claude Code login (no API key) or a model on your own hardware.",
+    "“Ask your notes” lets the AI search and read your pages. It can never change, rename or delete them.",
+    "Off until you turn it on in AI settings."
+  ],
+  "requires": {
+    "name": "The Verso AI helper on this computer",
+    "check": "http://127.0.0.1:8472/status",
+    "headers": { "X-Verso-AI": "1" },
+    "howto": "In a terminal, in the Verso folder: ai/install.sh (it runs as your user and uses your own Claude Code sign-in)."
+  }
+}

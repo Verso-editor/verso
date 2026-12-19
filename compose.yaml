@@ -1,0 +1,25 @@
+# Verso - write documents in the Verso language, see them as HTML.
+# Open http://localhost:8470   Data: ~/Appdata/verso (docs/, media/, trash/)
+name: verso
+
+x-podman:
+  in_pod: false            # a pod cannot be combined with userns_mode: keep-id
+
+services:
+  verso:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: localhost/verso:latest
+    container_name: verso
+    user: "1000:1000"
+    userns_mode: "keep-id"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    ports:
+      - "127.0.0.1:8470:8470"        # loopback only
+    volumes:
+      - ${HOME}/Appdata/verso:/data:Z
+    restart: unless-stopped

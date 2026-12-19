@@ -1,0 +1,17 @@
+{
+  "id": "letterpress",
+  "name": "Letterpress",
+  "version": "1.0.0",
+  "kind": "look",
+  "summary": "Bold: black, lime green and big type",
+  "description": "A loud editorial look for the editor and your pages: black and lime green, heavy rules, big display headings, solid table headers and stamped badges. Starts in Bricolage Grotesque; any of Verso's six typefaces can be picked under Theme.",
+  "author": "Verso",
+  "swatch": "linear-gradient(135deg, #141414 0 45%, #fbf9f4 45% 80%, #84cc16 80%)",
+  "swatchRadius": "0",
+  "editorCss": ["app.css"],
+  "documentCss": "doc.css",
+  "typefaces": [
+    { "id": "bricolage", "label": "Bricolage", "families": ["Bricolage Grotesque"], "sample": "\"Bricolage Grotesque\", sans-serif" },
+    { "id": "anton", "label": "Anton + Archivo", "families": ["Anton", "Archivo"], "sample": "\"Anton\", sans-serif" }
+  ]
+}

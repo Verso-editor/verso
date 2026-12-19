@@ -1,0 +1,11 @@
+__pycache__/
+# downloaded OFL font sources (re-fetch: see tools/build_fonts.py) and design screenshots
+concepts/fonts-src/
+concepts/shots/
+# never upload secrets or local env files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+certs/

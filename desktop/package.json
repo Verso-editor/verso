@@ -1,0 +1,107 @@
+{
+  "name": "verso-desktop",
+  "productName": "Verso",
+  "version": "2.0.0",
+  "description": "Verso desktop: write in the Verso language, see HTML as you type",
+  "main": "main.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/api.test.js tests/ai-helper.test.js tests/e2e.test.js",
+    "install-app": "./install.sh",
+    "dist:win": "electron-builder --win nsis portable zip --x64 && electron-builder --win nsis portable zip --arm64",
+    "dist:win-portable": "electron-builder --win portable zip --x64 && electron-builder --win portable zip --arm64"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "desktopName": "verso-desktop.desktop",
+  "build": {
+    "appId": "app.verso.desktop",
+    "productName": "Verso",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "package.json",
+      "main.js",
+      "preload.js",
+      "store.js",
+      "api.js",
+      "protocol.js",
+      "site.js",
+      "menu.js",
+      "extensions.js",
+      "ai-helper.js",
+      "renderer/**",
+      {
+        "from": "../static",
+        "to": "shared",
+        "filter": [
+          "index.html",
+          "app.js",
+          "store.js",
+          "zip.js",
+          "convert.js",
+          "tools.js",
+          "app.css",
+          "verso.js",
+          "verso.css",
+          "theme-boot.js",
+          "guide.verso",
+          "favicon.svg",
+          "fonts/**"
+        ]
+      },
+      {
+        "from": "../extensions",
+        "to": "extensions",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "artifactName": "Verso-${version}-win-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "Verso",
+      "uninstallDisplayName": "Verso",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Verso-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Verso-Portable-${version}-${arch}.${ext}"
+    },
+    "fileAssociations": [
+      {
+        "ext": "verso",
+        "name": "Verso page",
+        "description": "Verso page",
+        "icon": "build/icon.ico"
+      }
+    ],
+    "extraResources": [
+      {
+        "from": "../ai",
+        "to": "ai",
+        "filter": [
+          "engine.py",
+          "config.py",
+          "prompts.py",
+          "helper.py",
+          "verso_mcp.py"
+        ]
+      },
+      {
+        "from": "../static/guide.verso",
+        "to": "ai/guide.verso"
+      }
+    ]
+  }
+}

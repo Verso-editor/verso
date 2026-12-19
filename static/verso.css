@@ -1,0 +1,358 @@
+/*
+ * Verso document themes - used by the live preview and by exported pages.
+ *   theme-<look>     x     mode-light | mode-dark | mode-auto
+ * Notebook is built in (below). Other looks are add-ons from the Store: extensions/<look>/doc.css holds
+ * only .theme-<look> rules and is loaded after this file (preview) or appended to it (exports).
+ * The classes sit on both <body class="verso-page ..."> and <article class="verso ...">, so the page
+ * background (--surround) and the sheet (--bg) come from the same theme tokens.
+ * Six typefaces (class type-<id>), any of them in any look; each look's own two come first (notebook nunito|lexend,
+ * an add-on's in its manifest.json). Fonts: static/fonts/fonts.css (self-hosted OFL).
+ */
+
+/* =============================================================== tokens */
+.theme-notebook {
+  --surround: #22423a; --bg: #fdfcf7; --fg: #2d3239; --muted: #686d75; --line: #dedbd0; --soft: #f3f1e9;
+  --accent: #0f766e; --accent-fg: #ffffff; --link: #0f766e; --code-bg: #fbfaf4; --code-fg: #2d3239; --mark: #ffe36e; --grid: #ebe8dc;
+  --red: #c2261d; --orange: #b45309; --yellow: #8a6a00; --green: #2f7d3a; --blue: #1d5fbf; --purple: #7a3fb0; --pink: #b42a6a; --gray: #686d75;
+  --tok-kw: #0f766e; --tok-str: #4d7c0f; --tok-num: #b45309; --tok-com: #8f9399; --tok-attr: #9a6a00;
+  --st-note: #fff2a8; --st-tip: #c2e6c4; --st-info: #d6e6ff; --st-warning: #ffe1bd; --st-danger: #ffd3dc; --st-success: #d3f3e4; --st-question: #eadcff;
+  --font: "Nunito", "Segoe UI", system-ui, sans-serif; --head: "Caveat", "Segoe Print", "Bradley Hand", cursive; --display: var(--head);
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --radius: 6px; --sheet-radius: 8px; --shadow: 0 2px 0 #e9e6da, 0 4px 0 #d8d4c6, 0 14px 34px rgba(0,0,0,.35);
+  color-scheme: light;
+}
+
+/* dark tokens, written twice: for mode-dark, and for mode-auto when the system is dark */
+.theme-notebook.mode-dark {
+  --surround: #0e1c18; --bg: #1c211f; --fg: #e3e7e4; --muted: #a2aaa6; --line: #343b38; --soft: #252b29;
+  --accent: #4fd1c0; --accent-fg: #0e1c18; --link: #5fd8c8; --code-bg: #202624; --code-fg: #e3e7e4; --mark: #5b5320; --grid: #262d2a;
+  --red: #ff8a80; --orange: #f5a35c; --yellow: #e8cf6a; --green: #8fd694; --blue: #8cb8ff; --purple: #c9a3f5; --pink: #f59ac5; --gray: #a2aaa6;
+  --tok-kw: #4fd1c0; --tok-str: #a5d67a; --tok-num: #f5a35c; --tok-com: #7d8581; --tok-attr: #e8cf6a;
+  --st-note: #3d3a1f; --st-tip: #18331d; --st-info: #1f2d45; --st-warning: #45331c; --st-danger: #45232a; --st-success: #1f3a2f; --st-question: #34284a;
+  --shadow: 0 2px 0 #161a19, 0 4px 0 #111413, 0 14px 34px rgba(0,0,0,.6); color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  .theme-notebook.mode-auto {
+    --surround: #0e1c18; --bg: #1c211f; --fg: #e3e7e4; --muted: #a2aaa6; --line: #343b38; --soft: #252b29;
+    --accent: #4fd1c0; --accent-fg: #0e1c18; --link: #5fd8c8; --code-bg: #202624; --code-fg: #e3e7e4; --mark: #5b5320; --grid: #262d2a;
+    --red: #ff8a80; --orange: #f5a35c; --yellow: #e8cf6a; --green: #8fd694; --blue: #8cb8ff; --purple: #c9a3f5; --pink: #f59ac5; --gray: #a2aaa6;
+    --tok-kw: #4fd1c0; --tok-str: #a5d67a; --tok-num: #f5a35c; --tok-com: #7d8581; --tok-attr: #e8cf6a;
+    --st-note: #3d3a1f; --st-tip: #18331d; --st-info: #1f2d45; --st-warning: #45331c; --st-danger: #45232a; --st-success: #1f3a2f; --st-question: #34284a;
+    --shadow: 0 2px 0 #161a19, 0 4px 0 #111413, 0 14px 34px rgba(0,0,0,.6); color-scheme: dark;
+  }
+}
+
+/* The six typefaces (class type-<id>). Every look can use any of them; a look's tokens hold its default.
+ * (0,2,0) so they beat the .theme-<look> tokens of add-ons, whose stylesheets come after this one. */
+:is(.verso, .verso-page).type-nunito { --font: "Nunito", "Segoe UI", system-ui, sans-serif; --head: "Caveat", "Segoe Print", "Bradley Hand", cursive; --display: var(--head); }
+:is(.verso, .verso-page).type-lexend { --font: "Lexend", "Segoe UI", system-ui, sans-serif; --head: var(--font); --display: var(--font); }
+:is(.verso, .verso-page).type-newsreader { --font: "Newsreader", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; --head: var(--font); --display: var(--font); }
+:is(.verso, .verso-page).type-crimson { --font: "Crimson Pro", Garamond, "Palatino Linotype", Georgia, serif; --head: var(--font); --display: var(--font); }
+:is(.verso, .verso-page).type-bricolage { --font: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif; --head: var(--font); --display: "Bricolage Grotesque", "Arial Black", sans-serif; }
+:is(.verso, .verso-page).type-anton { --font: "Archivo", "Helvetica Neue", Arial, sans-serif; --head: var(--font); --display: "Anton", Impact, "Arial Narrow", sans-serif; }
+
+/* ===================================================== page and sheet */
+body.verso-page { margin: 0; min-height: 100vh; background: var(--surround); }
+body.verso-page.theme-notebook {
+  background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.025) 0 2px, transparent 2px 5px),
+                    repeating-linear-gradient(-45deg, rgba(0,0,0,.06) 0 2px, transparent 2px 5px);
+}
+.verso {
+  box-sizing: border-box; max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.5rem 3rem;
+  background: var(--bg); color: var(--fg); font: 16.5px/1.65 var(--font); overflow-wrap: break-word;
+}
+.verso-page .verso { margin: 2.5rem auto 4rem; padding: 3.6rem 4rem 3.2rem; box-shadow: var(--shadow); border-radius: var(--sheet-radius); position: relative; }
+.verso.wide { max-width: 72rem; }
+@media (max-width: 820px) { .verso-page .verso { margin: 1.5rem 1rem 3rem; padding: 2.6rem 2.2rem 2.4rem; } }
+@media (max-width: 560px) {
+  .verso-page .verso { margin: 0; padding: 1.8rem 1.15rem 3rem; box-shadow: none; border-radius: 0; min-height: 100vh; }
+}
+/* scrollbars and form controls follow the document's light/dark mode */
+:root:has(> body.mode-dark) { color-scheme: dark; }
+@media (prefers-color-scheme: dark) { :root:has(> body.mode-auto) { color-scheme: dark; } }
+/* app preview: the preview card is the sheet, in every look (exports keep their sheet on the surround) */
+body.verso-page.verso-preview { background: var(--bg); background-image: none; }
+.verso-preview .verso { box-shadow: none; margin-top: 0; padding-top: 1.2rem; border-radius: 0; }
+
+/* ======================================================== shared base */
+.verso *, .verso *::before, .verso *::after { box-sizing: border-box; }
+.verso > :first-child { margin-top: 0; }
+.verso h1, .verso h2, .verso h3, .verso h4, .verso h5, .verso h6 { font-family: var(--head); line-height: 1.25; margin: 1.8em 0 .55em; font-weight: 700; scroll-margin-top: 1rem; }
+.verso h1 { font-size: 1.7em; } .verso h2 { font-size: 1.32em; } .verso h3 { font-size: 1.12em; } .verso h4 { font-size: 1em; }
+.verso h5, .verso h6 { font-size: .95em; color: var(--muted); }
+.verso p { margin: 0 0 1em; }
+.verso a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.verso a.ext::after { content: "↗"; font-size: .72em; margin-left: .1em; opacity: .6; }
+.verso a.doclink { text-decoration-style: dotted; }
+.verso code { font-family: var(--mono); font-size: .86em; background: var(--soft); padding: .1em .35em; border-radius: calc(var(--radius) / 2); }
+.verso mark { background: var(--mark); color: inherit; padding: 0 .15em; }
+.verso mark.hl-red { background: color-mix(in srgb, var(--red) 28%, transparent); }
+.verso mark.hl-orange { background: color-mix(in srgb, var(--orange) 28%, transparent); }
+.verso mark.hl-green { background: color-mix(in srgb, var(--green) 28%, transparent); }
+.verso mark.hl-blue { background: color-mix(in srgb, var(--blue) 28%, transparent); }
+.verso mark.hl-purple { background: color-mix(in srgb, var(--purple) 28%, transparent); }
+.verso mark.hl-pink { background: color-mix(in srgb, var(--pink) 28%, transparent); }
+.verso mark.hl-gray { background: color-mix(in srgb, var(--gray) 28%, transparent); }
+.verso .big { font-size: 1.35em; }
+.verso .c-red { color: var(--red); } .verso .c-orange { color: var(--orange); } .verso .c-yellow { color: var(--yellow); }
+.verso .c-green { color: var(--green); } .verso .c-blue { color: var(--blue); } .verso .c-purple { color: var(--purple); }
+.verso .c-pink { color: var(--pink); } .verso .c-gray { color: var(--gray); }
+.verso kbd { font-family: var(--mono); font-size: .8em; padding: .1em .45em; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--soft); }
+.verso .kbd-plus { margin: 0 .15em; color: var(--muted); }
+.verso abbr.tip { text-decoration: underline dotted; cursor: help; }
+.verso .inline-img { height: 1.2em; vertical-align: -.2em; }
+.verso hr { border: 0; border-top: 1px solid var(--line); margin: 2.2em 0; }
+
+.verso .doc-title { font-family: var(--display); font-size: 2.4em; line-height: 1.12; margin: 0 0 .25em; }
+.verso .doc-subtitle { font-size: 1.2em; color: var(--muted); margin: 0 0 .6em; }
+.verso .doc-byline { color: var(--muted); font-size: .92em; margin: 0; }
+.verso .doc-byline + :not(.doc-byline) { margin-top: 2em; }
+.verso .doc-tags { display: flex; flex-wrap: wrap; gap: .35em; margin: .2em 0 1em; }
+.verso .doc-tags .tag { font: 600 .78em/1.6 var(--font); padding: 0 .65em; color: var(--muted); background: var(--soft); border: 1px solid var(--line); border-radius: 999px; }
+
+.verso ul, .verso ol { padding-left: 1.6em; margin: 0 0 1em; }
+.verso li { margin: .2em 0; }
+.verso li > p { margin: .3em 0; }
+.verso li > ul, .verso li > ol { margin: .2em 0; }
+.verso ul.checklist { list-style: none; padding-left: .1em; }
+.verso ul.checklist ul.checklist { padding-left: 1.6em; }
+.verso ul.checklist > li { position: relative; padding-left: 1.8em; }
+.verso .box { position: absolute; left: 0; top: .3em; width: 1.05em; height: 1.05em; border: 2px solid var(--fg); border-radius: 3px; }
+.verso .box.done::after { content: ""; position: absolute; left: .28em; top: .04em; width: .3em; height: .58em; border: solid var(--accent); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+/* preview only: the box is clickable (app.js toggleCheck); a wider invisible ring makes it easier to hit */
+.verso .box[data-check] { cursor: pointer; }
+.verso .box[data-check]::before { content: ""; position: absolute; inset: -7px; }
+.verso .box[data-check]:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.verso .box[data-check]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.verso li.done { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+
+.verso blockquote { margin: 1.2em 0; padding: .1em 1.2em; border-left: 3px solid var(--line); color: var(--muted); }
+.verso blockquote cite { display: block; font-style: normal; font-size: .92em; margin-top: -.3em; }
+.verso blockquote cite::before { content: "— "; }
+.verso blockquote.big-quote { border: 0; padding: 0; color: var(--fg); margin: 2em 0 1em; }
+.verso blockquote.big-quote p { margin: 0; }
+.verso blockquote.big-quote cite { margin-top: .5em; color: var(--muted); }
+
+/* callouts: every type carries a label (used by the themes) */
+.verso .callout { --c: var(--blue); margin: 1.3em 0; }
+.verso .callout-note { --c: var(--gray); --label: "Note"; } .verso .callout-tip { --c: var(--tip); --label: "Tip"; }
+.verso .callout-info { --c: var(--blue); --label: "Info"; } .verso .callout-warning { --c: var(--orange); --label: "Warning"; }
+.verso .callout-danger { --c: var(--red); --label: "Danger"; } .verso .callout-success { --c: var(--green); --label: "Done"; }
+.verso .callout-question { --c: var(--purple); --label: "Question"; }
+/* tip is a darker green than success/done (2026-12-16, user: "same as success"): darker = towards black on paper,
+   towards the page in dark mode, so it stays readable in both */
+.verso { --tip: color-mix(in srgb, var(--green) 70%, #000); }
+.verso.mode-dark { --tip: color-mix(in srgb, var(--green) 75%, var(--bg)); }
+@media (prefers-color-scheme: dark) { .verso.mode-auto { --tip: color-mix(in srgb, var(--green) 75%, var(--bg)); } }
+/* line icons for the callouts (notebook keeps its emoji): one SVG mask per type, painted in the type's
+   colour (--ic; note is yellow). A look that wants them turns them on for its own class (see
+   extensions/manuscript/doc.css): the emoji text stays in the span but is pushed out of the box. */
+.verso .callout-note { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M4 20h4L19 9l-4-4L4 16z'/><path d='M13 7l4 4'/></svg>"); }
+.verso .callout-tip { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M9 18h6M10 21h4'/><path d='M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z'/></svg>"); }
+.verso .callout-info { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M12 11v6M12 7.5v.01'/></svg>"); }
+.verso .callout-warning { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3.5L2.5 20h19z'/><path d='M12 10v4.5M12 17.5v.01'/></svg>"); }
+.verso .callout-danger { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M8 3h8l5 5v8l-5 5H8l-5-5V8z'/><path d='M9.5 9.5l5 5M14.5 9.5l-5 5'/></svg>"); }
+.verso .callout-success { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M8 12.5l2.8 2.8L16 9.8'/></svg>"); }
+.verso .callout-question { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.6M12 17v.01'/></svg>"); }
+.verso .callout-note { --ic: var(--yellow); }
+.verso .callout-body { min-width: 0; flex: 1; }
+.verso .callout-body > :last-child { margin-bottom: 0; }
+.verso .callout-body p { margin-bottom: .35em; }
+.verso .callout-title { font-weight: 700; margin: 0 0 .2em; }
+
+.verso .columns { display: grid; gap: 1.6em; margin: 1.3em 0; }
+.verso .column > :first-child { margin-top: 0; } .verso .column > :last-child { margin-bottom: 0; }
+@media (max-width: 640px) { .verso .columns { grid-template-columns: 1fr !important; } }
+.verso .align-center { text-align: center; } .verso .align-right { text-align: right; }
+.verso .pagebreak { break-after: page; }
+
+.verso .cards { display: grid; gap: 1em; margin: 1.3em 0; }
+.verso .card { --c: var(--line); margin: 1em 0; overflow: hidden; }
+.verso .cards > .card { margin: 0; }
+.verso .card-red { --c: var(--red); } .verso .card-orange { --c: var(--orange); } .verso .card-yellow { --c: var(--yellow); }
+.verso .card-green { --c: var(--green); } .verso .card-blue { --c: var(--blue); } .verso .card-purple { --c: var(--purple); }
+.verso .card-pink { --c: var(--pink); } .verso .card-gray { --c: var(--gray); }
+.verso .card-img { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover; }
+.verso .card-body > :last-child, .verso .card-body p:last-child { margin-bottom: 0; }
+.verso .card-title { font-weight: 700; margin: 0 0 .3em; }
+.verso .card-link { color: inherit; text-decoration: none; }
+
+/* tabs: pure CSS radio buttons, so they work without scripts */
+.verso .tabs { position: relative; display: flex; flex-wrap: wrap; margin: 1.3em 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.verso .tabs > input { position: absolute; opacity: 0; pointer-events: none; }
+.verso .tabs > label { padding: .5em 1.1em; cursor: pointer; color: var(--muted); font-weight: 600; font-size: .95em; background: var(--soft); border-bottom: 1px solid var(--line); }
+.verso .tabs > label:hover { color: var(--fg); }
+.verso .tabs > input:checked + label { color: var(--fg); background: var(--bg); box-shadow: inset 0 -3px 0 var(--accent); }
+.verso .tabs > input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: -2px; }
+.verso .tabs::after { content: ""; flex: 1; background: var(--soft); border-bottom: 1px solid var(--line); order: 0; }
+.verso .tabs > .tab-panel { display: none; order: 1; flex-basis: 100%; padding: 1em 1.2em; }
+.verso .tabs > .tab-panel > :last-child { margin-bottom: 0; }
+.verso .tabs > input:nth-of-type(1):checked ~ .tab-panel:nth-of-type(1),
+.verso .tabs > input:nth-of-type(2):checked ~ .tab-panel:nth-of-type(2),
+.verso .tabs > input:nth-of-type(3):checked ~ .tab-panel:nth-of-type(3),
+.verso .tabs > input:nth-of-type(4):checked ~ .tab-panel:nth-of-type(4),
+.verso .tabs > input:nth-of-type(5):checked ~ .tab-panel:nth-of-type(5),
+.verso .tabs > input:nth-of-type(6):checked ~ .tab-panel:nth-of-type(6),
+.verso .tabs > input:nth-of-type(7):checked ~ .tab-panel:nth-of-type(7),
+.verso .tabs > input:nth-of-type(8):checked ~ .tab-panel:nth-of-type(8),
+.verso .tabs > input:nth-of-type(9):checked ~ .tab-panel:nth-of-type(9),
+.verso .tabs > input:nth-of-type(10):checked ~ .tab-panel:nth-of-type(10) { display: block; }
+
+.verso ol.steps { list-style: none; counter-reset: step; padding: 0; margin: 1.3em 0; }
+.verso ol.steps > li { counter-increment: step; position: relative; padding: 0 0 1.1em 3em; margin: 0; }
+.verso ol.steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 2em; height: 2em; border-radius: 50%;
+  background: var(--accent); color: var(--accent-fg); font-weight: 700; display: grid; place-items: center; font-size: .9em; }
+.verso ol.steps > li:not(:last-child)::after { content: ""; position: absolute; left: .88em; top: 2.1em; bottom: .2em; width: 2px; background: var(--line); }
+.verso .step-title { font-weight: 700; margin-bottom: .25em; padding-top: .1em; }
+.verso ol.steps > li > :last-child { margin-bottom: 0; }
+
+.verso details.more { margin: 1em 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft); }
+.verso details.more > summary { cursor: pointer; padding: .6em 1em; font-weight: 600; list-style: none; }
+.verso details.more > summary::-webkit-details-marker { display: none; }
+.verso details.more > summary::before { content: "▸"; display: inline-block; width: 1.1em; transition: transform .15s; color: var(--muted); }
+.verso details.more[open] > summary::before { transform: rotate(90deg); }
+.verso .more-body { padding: 0 1.1em .8em 2.1em; }
+.verso .more-body > :last-child { margin-bottom: 0; }
+
+.verso .table-wrap { overflow-x: auto; margin: 1.3em 0; }
+.verso table { border-collapse: collapse; width: 100%; font-size: .95em; }
+.verso caption { caption-side: top; text-align: left; font-weight: 700; padding-bottom: .4em; }
+.verso th, .verso td { padding: .42em .75em; text-align: left; vertical-align: top; }
+.verso th { font-weight: 700; }
+.verso td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.verso th.al-left, .verso td.al-left { text-align: left; }            /* a column's alignment row (| :-- | :--: | --: |) beats the numbers rule */
+.verso th.al-center, .verso td.al-center { text-align: center; }
+.verso th.al-right, .verso td.al-right { text-align: right; }
+.verso table.compact th, .verso table.compact td { padding: .2em .55em; }
+/* striped: shared by every look; a tint of the text colour, so it shows on any paper, light or dark */
+.verso table.striped tbody tr:nth-child(even) { background: color-mix(in srgb, var(--fg) 8%, var(--bg)); }
+
+.verso .figure { margin: 1.5em auto; max-width: 100%; width: fit-content; }
+.verso .figure img, .verso .figure video { display: block; max-width: 100%; height: auto; border-radius: var(--radius); }
+.verso .figure.align-left { float: left; margin: .3em 1.5em 1em 0; max-width: 50%; }
+.verso .figure.align-right { float: right; margin: .3em 0 1em 1.5em; max-width: 50%; }
+.verso .figure.img-round img { border-radius: 50%; aspect-ratio: 1; object-fit: cover; }
+.verso .figure.img-border img { border: 1px solid var(--line); padding: 4px; }
+.verso .figure.img-shadow img { box-shadow: 0 8px 28px rgba(0,0,0,.2); }
+.verso figcaption { font-size: .88em; color: var(--muted); text-align: center; margin-top: .45em; }
+.verso .figure-video { width: 100%; }
+
+/* diagram: plain SVG drawn by verso.js; colours come from the theme, so dark mode and print just work */
+.verso .diagram { margin: 1.6em auto; text-align: center; max-width: 100%; }
+.verso .diagram svg { max-width: 100%; height: auto; overflow: visible; font-family: var(--font); font-size: 14px; }
+.verso .diagram text { text-anchor: middle; dominant-baseline: central; fill: var(--fg); }
+.verso .dg-node > :first-child { fill: var(--soft); stroke: color-mix(in srgb, var(--fg) 40%, transparent); stroke-width: 1.4; }
+.verso .dg-red { --c: var(--red); } .verso .dg-orange { --c: var(--orange); } .verso .dg-yellow { --c: var(--yellow); }
+.verso .dg-green { --c: var(--green); } .verso .dg-blue { --c: var(--blue); } .verso .dg-purple { --c: var(--purple); }
+.verso .dg-pink { --c: var(--pink); } .verso .dg-gray { --c: var(--gray); }
+.verso .dg-node[class*=" dg-"] > :first-child { fill: color-mix(in srgb, var(--c) 16%, var(--bg)); stroke: var(--c); stroke-width: 1.8; }
+.verso .dg-edge { fill: none; stroke: color-mix(in srgb, var(--fg) 55%, transparent); stroke-width: 1.5; }
+.verso .dg-dashed { stroke-dasharray: 6 5; }
+.verso .dg-head { fill: color-mix(in srgb, var(--fg) 70%, transparent); }
+.verso .dg-elabel rect { fill: var(--bg); stroke: var(--line); }
+.verso .dg-elabel text, .verso .diagram .dg-loose { font-size: 12.5px; fill: var(--muted); }
+.verso .dg-loose { text-anchor: start; }
+.verso .diagram-empty p { color: var(--muted); font-size: .9em; border: 1px dashed var(--line); padding: 1em; border-radius: var(--radius); }
+.verso .embed-16x9 { position: relative; aspect-ratio: 16/9; }
+.verso .embed-16x9 iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--soft); }
+.verso iframe.embed { width: 100%; border: 1px solid var(--line); margin: 1em 0; }
+/* Live-preview stand-in for a video player (the preview runs without scripts; exports get the player) */
+.verso a.video-card { display: block; overflow: hidden; background: #111; color: #fff; text-decoration: none; border-radius: var(--radius); }
+.verso a.video-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .8; }
+.verso .video-play { position: absolute; left: 50%; top: 50%; width: 68px; height: 48px; margin: -24px 0 0 -34px; border-radius: 12px; background: rgba(0,0,0,.75); }
+.verso .video-play::after { content: ""; position: absolute; left: 27px; top: 14px; border: 10px solid transparent; border-left: 17px solid #fff; border-right: 0; }
+.verso a.video-card:hover .video-play, .verso a.video-card:focus-visible .video-play { background: #c4302b; }
+.verso .video-note { position: absolute; left: 0; right: 0; bottom: 0; padding: .55em .9em; font: 600 .8em var(--font); background: rgba(0,0,0,.78); color: #fff; }
+.verso h1, .verso h2, .verso h3, .verso hr, .verso .columns, .verso .cards, .verso .tabs, .verso figure.code, .verso .table-wrap { clear: both; }
+
+.verso figure.code { position: relative; margin: 1.3em 0; background: var(--code-bg); color: var(--code-fg); border-radius: var(--radius); overflow: hidden; }
+.verso figure.code figcaption { text-align: left; margin: 0; padding: .45em 1em; font: 600 .78em var(--mono); }
+.verso pre { margin: 0; padding: .95em 1.1em; overflow-x: auto; line-height: 1.55; }
+.verso pre code { background: none; padding: 0; font-size: .84em; border-radius: 0; color: inherit; }
+.verso .numbered pre code { counter-reset: ln; }
+.verso .numbered .ln::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 2.2em; margin-right: 1em; text-align: right; color: var(--tok-com); user-select: none; }
+.verso .tok-kw { color: var(--tok-kw); } .verso .tok-str, .verso .tok-code { color: var(--tok-str); } .verso .tok-num { color: var(--tok-num); }
+.verso .tok-com { color: var(--tok-com); font-style: italic; } .verso .tok-attr { color: var(--tok-attr); }
+.verso .tok-head { color: var(--accent); font-weight: 700; } .verso .tok-mark { color: var(--orange); } .verso .tok-link { color: var(--blue); }
+.verso .tok-var { color: var(--purple); } .verso .tok-em { font-weight: 600; }
+.verso .copy-code { position: absolute; top: .4em; right: .5em; z-index: 1; font: 600 .72em var(--font); padding: .25em .75em; cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--fg); opacity: 0; transition: opacity .15s; }
+.verso figure.code:hover .copy-code, .verso .copy-code:focus-visible { opacity: 1; }
+.verso .copy-code:hover { color: var(--accent); border-color: var(--accent); }
+.verso .copy-code.copy-warn { opacity: 1; color: var(--orange); border-color: var(--orange); }
+@media (hover: none) { .verso .copy-code { opacity: 1; } }
+
+.verso .badge { --c: var(--gray); display: inline-block; font: normal 700 .74em/1.5 var(--font); letter-spacing: 0; text-transform: none; padding: .05em .6em; vertical-align: .12em; }
+.verso .badge-red { --c: var(--red); } .verso .badge-orange { --c: var(--orange); } .verso .badge-yellow { --c: var(--yellow); }
+.verso .badge-green { --c: var(--green); } .verso .badge-blue { --c: var(--blue); } .verso .badge-purple { --c: var(--purple); } .verso .badge-pink { --c: var(--pink); }
+.verso a.button { --c: var(--accent); display: inline-block; padding: .5em 1.15em; background: var(--c); color: var(--accent-fg); font-weight: 700; text-decoration: none; border: 2px solid var(--c); border-radius: var(--radius); margin: .15em 0; }
+.verso a.button:hover { filter: brightness(1.1); }
+.verso a.button-outline { background: transparent; color: var(--c); }
+.verso a.button-red { --c: var(--red); } .verso a.button-orange { --c: var(--orange); } .verso a.button-green { --c: var(--green); }
+.verso a.button-blue { --c: var(--blue); } .verso a.button-purple { --c: var(--purple); } .verso a.button-pink { --c: var(--pink); } .verso a.button-gray { --c: var(--gray); }
+.verso .button-row { display: flex; flex-wrap: wrap; gap: .6em; margin: 1.2em 0; }
+.verso .align-center .button-row { justify-content: center; }
+.verso .progress { display: inline-block; width: 8em; height: .6em; background: var(--line); overflow: hidden; vertical-align: middle; border-radius: 999px; }
+.verso .progress .bar { display: block; height: 100%; background: var(--accent); }
+.verso .bg-red { background: var(--red) !important; } .verso .bg-orange { background: var(--orange) !important; } .verso .bg-green { background: var(--green) !important; }
+.verso .bg-blue { background: var(--blue) !important; } .verso .bg-purple { background: var(--purple) !important; } .verso .bg-yellow { background: var(--yellow) !important; }
+.verso .progress-label { font-size: .8em; color: var(--muted); margin-left: .45em; font-variant-numeric: tabular-nums; }
+
+.verso nav.toc { margin: 1.5em 0; }
+.verso .toc-title { font-weight: 700; margin-bottom: .4em; }
+.verso nav.toc ul { list-style: none; padding: 0; margin: 0; }
+.verso nav.toc li { margin: .15em 0; } .verso .toc-l2 { padding-left: 1.2em; font-size: .95em; } .verso .toc-l3 { padding-left: 2.4em; font-size: .9em; }
+.verso nav.toc a { text-decoration: none; }
+.verso sup.fn a { text-decoration: none; font-weight: 700; padding: 0 .1em; }
+.verso .footnotes { margin-top: 3em; padding-top: 1em; border-top: 1px solid var(--line); font-size: .88em; color: var(--muted); }
+.verso .fn-back { text-decoration: none; }
+
+/* ============================================ NOTEBOOK: friendly notes */
+.verso.theme-notebook { font-size: 16.5px; line-height: 1.7; }
+.theme-notebook .doc-title { display: table; font-weight: 700; padding: 0 .12em; background: linear-gradient(transparent 60%, var(--mark) 60%, var(--mark) 92%, transparent 92%); }
+.theme-notebook .doc-subtitle { font: italic 1.1em var(--head); }
+.theme-notebook .doc-byline { display: table; font-size: .8em; font-weight: 700; color: var(--fg); background: color-mix(in srgb, var(--mark) 75%, transparent); padding: .1em .7em; margin: .2em 0; transform: rotate(-1.5deg); }
+.theme-notebook h1 { display: table; padding: 0 .15em; background: linear-gradient(transparent 58%, var(--mark) 58%, var(--mark) 92%, transparent 92%); }
+.theme-notebook h2 { color: var(--accent); }
+.theme-notebook a { font-weight: 600; text-decoration: underline wavy 1px; text-underline-offset: 4px; }
+.theme-notebook .callout { --st: var(--st-note); display: flex; gap: .6em; margin: 1.6em .4em; padding: .9em 1.1em; background: var(--st); position: relative;
+  box-shadow: 0 6px 12px -6px rgba(0,0,0,.4); transform: rotate(-.6deg); }
+.theme-notebook .callout:nth-of-type(even) { transform: rotate(.5deg); }
+.theme-notebook .callout::before { content: ""; position: absolute; top: -9px; left: 50%; width: 70px; height: 18px; margin-left: -35px; background: color-mix(in srgb, var(--bg) 55%, transparent); transform: rotate(2deg); }
+.theme-notebook .callout-tip { --st: var(--st-tip); } .theme-notebook .callout-info { --st: var(--st-info); } .theme-notebook .callout-warning { --st: var(--st-warning); }
+.theme-notebook .callout-danger { --st: var(--st-danger); } .theme-notebook .callout-success { --st: var(--st-success); } .theme-notebook .callout-question { --st: var(--st-question); }
+.theme-notebook .callout-icon { font-size: 1.1em; line-height: 1.6; }
+.theme-notebook .callout-title { font-weight: 800; }
+.theme-notebook .card { background: var(--bg); border-radius: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.22), 0 0 0 1px var(--line); border-top: 4px solid var(--c); }
+.theme-notebook .card-gray, .theme-notebook .card:not([class*="card-"]) { border-top-color: transparent; }
+.theme-notebook .card-body { padding: .5em .9em .75em; }
+.theme-notebook .card-title { font: 700 1.05em var(--head); margin: 0 -.9em .4em; padding: 0 .9em .3em; border-bottom: 1.5px solid #e0533d; }
+.theme-notebook .card-body p { line-height: 24px; background: repeating-linear-gradient(transparent 0 23px, color-mix(in srgb, var(--blue) 22%, transparent) 23px 24px); }
+.theme-notebook caption { font: italic 600 .95em var(--head); color: var(--muted); }
+.theme-notebook th { border-bottom: 2px solid var(--fg); }
+.theme-notebook td { border-bottom: 1px dashed var(--line); }
+.theme-notebook .box { border-color: var(--muted); border-radius: 3px 4px 3px 5px; transform: rotate(-2deg); }
+/* tint mixed with the page colour, not transparent, so a badge keeps its colour on a sticky note */
+.theme-notebook .badge { color: var(--fg); background: color-mix(in srgb, var(--c) 30%, var(--bg)); transform: rotate(-2deg); }
+.theme-notebook figure.code { border: 1.5px solid var(--line); border-radius: 8px;
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 14px 14px; }
+.theme-notebook figure.code figcaption { border-bottom: 1.5px solid var(--line); background: var(--bg); color: var(--muted); }
+.theme-notebook .copy-code { background: var(--mark); border-color: transparent; color: var(--fg); }
+.theme-notebook blockquote.big-quote { padding-left: 1.1em; border-left: 4px solid var(--mark); font: italic 1.35em/1.4 var(--head); }
+.theme-notebook blockquote.big-quote cite { font: 600 .65em var(--font); }
+.theme-notebook nav.toc { padding: .8em 1.1em; background: var(--soft); border-radius: 6px; border-left: 4px solid var(--mark); }
+.theme-notebook .tabs > input:checked + label { box-shadow: inset 0 -4px 0 var(--mark); }
+
+/* ============================================================== print */
+@media print {
+  body.verso-page { background: #fff !important; }
+  .verso, .verso-page .verso { max-width: none; margin: 0; padding: 0; box-shadow: none; font-size: 11.5pt; background: #fff !important; color: #000 !important; }
+  .verso::before { display: none !important; }
+  .verso a.ext::after { content: none; }
+  .verso .copy-code { display: none; }
+  .verso .callout, .verso .card, .verso figure.code, .verso table { break-inside: avoid; }
+}
+
+/* App preview only: shown above the last good preview if rendering ever fails (app.js renderPreview) */
+.preview-error { position: sticky; top: 0; z-index: 5; max-width: 46rem; margin: 0 auto; padding: .7em 1em; font: 14px/1.45 var(--font);
+  background: #fff4d6; color: #3d2e00; border-bottom: 2px solid #b8860b; }

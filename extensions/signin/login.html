@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en" data-theme="notebook" data-dark="0">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Sign in · Verso</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<link rel="stylesheet" href="/static/app.css">
+<!-- verso:extensions -->
+<link rel="stylesheet" href="/ext/signin/signin.css">
+<script src="/static/theme-boot.js"></script>
+</head>
+<body class="signin-page">
+<main class="signin-card" aria-labelledby="signinTitle">
+  <p class="logo signin-logo"><span class="logo-mark" aria-hidden="true"></span><span class="logo-word">Verso</span></p>
+  <h1 id="signinTitle">Sign in</h1>
+
+  <form id="pwForm" class="signin-form" novalidate>
+    <label for="user">Name</label>
+    <input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required autofocus>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" maxlength="1024" required>
+    <button class="pbtn primary signin-go" type="submit">Sign in</button>
+  </form>
+
+  <section id="second" class="signin-form" hidden>
+    <p class="signin-lead">One more step: prove it is you.</p>
+    <div class="mode-seg signin-ways" id="ways" role="tablist" aria-label="Second step"></div>
+
+    <form id="totpForm" class="signin-way" data-way="totp" hidden novalidate>
+      <label for="totpCode">The 6-digit code from your authenticator app</label>
+      <input id="totpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" spellcheck="false">
+      <button class="pbtn primary signin-go" type="submit">Continue</button>
+    </form>
+
+    <form id="emailForm" class="signin-way" data-way="email" hidden novalidate>
+      <p class="signin-note">We email a 6-digit code to <b id="emailTo"></b>.</p>
+      <button class="pbtn" type="button" id="emailSend">Email me a code</button>
+      <label for="emailCode">The code from the email</label>
+      <input id="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" spellcheck="false">
+      <button class="pbtn primary signin-go" type="submit">Continue</button>
+    </form>
+
+    <div class="signin-way" data-way="passkey" hidden>
+      <p class="signin-note">Use the passkey you added: your phone, a security key, or this computer's own sign-in.</p>
+      <button class="pbtn primary signin-go" type="button" id="passkeyGo">Use a passkey</button>
+    </div>
+
+    <form id="backupForm" class="signin-way" data-way="backup" hidden novalidate>
+      <label for="backupCode">One of your backup codes (each works once)</label>
+      <input id="backupCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="ABCDE-FGHJK">
+      <button class="pbtn primary signin-go" type="submit">Continue</button>
+    </form>
+
+    <button class="signin-link" type="button" id="restart">Start again</button>
+  </section>
+
+  <p class="signin-msg" id="msg" role="alert" aria-live="assertive"></p>
+</main>
+<script src="/ext/signin/login.js"></script>
+</body>
+</html>
