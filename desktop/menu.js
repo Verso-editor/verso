@@ -6,6 +6,9 @@
  */
 const { Menu, shell } = require('electron');
 
+/** Where Verso's source code is published (the AGPL asks that users can get it). static/index.html links here too. */
+const SOURCE_URL = 'https://github.com/Verso-editor/verso';
+
 /** id -> [label, accelerator]. desktop.js has the same ids in its COMMANDS table. */
 const ITEMS = {
   'new-page': ['New page', 'CmdOrCtrl+N'],
@@ -69,7 +72,8 @@ function buildMenu(send, view = { textSize: 'medium', bars: [] }) {
       { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { role: 'togglefullscreen' }] },
     { label: '&Page', submenu: [item('rename'), item('history'), sep, item('bin')] },
     { label: '&Tools', submenu: [item('store')] },
-    { label: '&Help', submenu: [item('guide'), item('shortcuts'), sep, { role: 'toggleDevTools' }] },
+    { label: '&Help', submenu: [item('guide'), item('shortcuts'), sep,
+      { label: 'Source code (AGPL v3)', click: () => shell.openExternal(SOURCE_URL) }, sep, { role: 'toggleDevTools' }] },
   ]);
 }
 

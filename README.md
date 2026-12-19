@@ -115,3 +115,7 @@ freely. If you share a changed version, or run one as a service that other peopl
 you must make its full source code available under the same license.
 
 Versions up to and including v2.0.0 were released under the MIT License and stay under it.
+
+The app links to its source code (*Source code* under the page list, and *Help* in the desktop app).
+If you run a changed version for other people, point that link at your own source: it is set in
+`static/index.html` and `desktop/menu.js`.
