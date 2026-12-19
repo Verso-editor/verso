@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try Verso: write like you talk, get a web page</title>
+<meta name="description" content="Verso is a document language that is easier to write than Markdown and does more. Try it in your browser: nothing to install.">
+<meta property="og:title" content="Try Verso in your browser">
+<meta property="og:description" content="A document language easier to write than Markdown: callouts, columns, cards, tabs, tables and diagrams, with a live preview.">
+<meta property="og:image" content="social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="verso/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="verso/fonts/fonts.css">
+<link rel="stylesheet" href="playground.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="./" aria-label="Verso playground">
+    <img src="verso/favicon.svg" alt="" width="22" height="22"><span>Verso</span><small>playground</small>
+  </a>
+  <label class="pick">Example
+    <select id="example">
+      <option value="start">A quick tour</option>
+      <option value="guide">The full guide</option>
+      <option value="blank">Blank page</option>
+    </select>
+  </label>
+  <label class="pick">Look
+    <select id="look"></select>
+  </label>
+  <button id="mode" class="btn" type="button" aria-pressed="false">Dark</button>
+  <span class="spacer"></span>
+  <a class="btn" href="https://github.com/Verso-editor/verso">GitHub</a>
+  <a class="btn primary" href="https://github.com/Verso-editor/verso/releases/latest">Get the app</a>
+</header>
+
+<main class="panes">
+  <section class="pane">
+    <h2 class="pane-title">Verso <span id="saved" class="hint">your text stays in this browser</span></h2>
+    <textarea id="src" spellcheck="false" aria-label="Verso text"></textarea>
+  </section>
+  <section class="pane">
+    <h2 class="pane-title">Page</h2>
+    <iframe id="out" title="The finished page" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
+  </section>
+</main>
+
+<script src="verso/verso.js"></script>
+<script src="playground.js"></script>
+</body>
+</html>

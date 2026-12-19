@@ -1,0 +1,45 @@
+# Publishes the Verso playground (playground/) to GitHub Pages: try Verso in the browser,
+# nothing to install. Runs when the playground, the renderer or the looks change.
+name: Playground
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'playground/**'
+      - 'static/verso.js'
+      - 'static/verso.css'
+      - 'static/guide.verso'
+      - 'static/fonts/**'
+      - 'extensions/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build the playground
+        run: node playground/build.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: playground/dist
+      - id: deployment
+        uses: actions/deploy-pages@v4

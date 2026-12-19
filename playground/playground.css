@@ -1,0 +1,56 @@
+/* The Verso playground on GitHub Pages: an editor on the left, the finished page on the right. */
+:root {
+  --bg: #f6f4ef; --panel: #fffdf8; --ink: #23211d; --muted: #6d675c; --line: #e2ddd2;
+  --accent: #3b5bdb; --accent-ink: #fff;
+  color-scheme: light;
+}
+:root[data-dark="1"] {
+  --bg: #17181b; --panel: #1f2024; --ink: #e9e6df; --muted: #a29d93; --line: #33353b;
+  --accent: #7c9bff; --accent-ink: #10131a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column; background: var(--bg); color: var(--ink);
+  font: 15px/1.4 "Nunito", system-ui, sans-serif;
+}
+
+.bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.brand { display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; margin-right: 8px; }
+.brand span { font-weight: 800; font-size: 19px; letter-spacing: -.01em; }
+.brand small { color: var(--muted); font-size: 13px; }
+.spacer { flex: 1; }
+.pick { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+select, .btn {
+  font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 10px; cursor: pointer; text-decoration: none;
+}
+.btn:hover, select:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.panes { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
+.pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.pane + .pane { border-left: 1px solid var(--line); }
+.pane-title {
+  margin: 0; padding: 6px 16px; font-size: 12px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--muted); border-bottom: 1px solid var(--line);
+}
+.hint { font-weight: 400; text-transform: none; letter-spacing: 0; margin-left: 6px; }
+#src {
+  flex: 1; width: 100%; resize: none; border: 0; outline: none; padding: 16px 18px;
+  background: var(--panel); color: var(--ink); tab-size: 2;
+  font: 14px/1.6 "JetBrains Mono", ui-monospace, monospace;
+}
+#out { flex: 1; width: 100%; border: 0; background: var(--panel); }
+
+@media (max-width: 760px) {
+  .panes { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+  .pane + .pane { border-left: 0; border-top: 1px solid var(--line); }
+  .pick { font-size: 0; }   /* keep the selects, drop their labels */
+  .brand small { display: none; }
+}

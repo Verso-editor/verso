@@ -9,3 +9,6 @@ concepts/shots/
 *.pem
 *.key
 certs/
+
+# built GitHub Pages playground (node playground/build.js)
+playground/dist/
