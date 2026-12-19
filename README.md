@@ -5,6 +5,8 @@ on the right. Verso is easier to write than Markdown and does more: callouts, co
 steps, tables, diagrams, badges, footnotes and variables. Any page exports as one self-contained
 HTML file, a PDF or a Word document.
 
+![Verso: the Verso text on the left, the finished page on the right](docs/screenshots/editor.png)
+
 ```
 title: Release notes
 tip: Write like you talk.
@@ -24,6 +26,10 @@ The app opens the full language guide (`static/guide.verso`) as a read-only play
 - Table editing in a grid, and pasting from web pages or Word that keeps the formatting
 - Export to HTML, PDF and Word; back up the whole library to one `.zip`
 - Optional add-ons: an **AI helper** and **sign-in** with two-step verification
+
+| Manuscript look, dark | Letterpress look, Read view |
+|---|---|
+| ![The Manuscript look in dark mode](docs/screenshots/dark.png) | ![A table, a diagram and cards in the Letterpress look](docs/screenshots/read.png) |
 
 ## Get started
 
