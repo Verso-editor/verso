@@ -1,11 +1,21 @@
 # Changelog
 
-What changed in Verso (called Plume before 2026-12-16), newest first. Verso has no version numbers yet,
-so entries go by the date the change was made.
+What changed in Verso (called Plume before 2026-12-16), newest first. From 2.1.0 on, entries go by
+version and date; older entries go by the date the change was made (those changes are in v2.0.0).
 
-## 2026-12-19 - New license
+## 2.1.0 - 2026-12-19
+
+New license, new home on GitHub.
+
 - Verso is now under the GNU Affero General Public License v3.0 (AGPL-3.0-only), for the web app and
   the desktop app. Versions up to and including v2.0.0 stay under the MIT License.
+- A *Source code (AGPL v3)* link under *How to write in Verso* in the sidebar, and in the desktop app's
+  *Help* menu, opens Verso's page on GitHub (github.com/Verso-editor/verso).
+- Try Verso in your browser, with nothing to install: https://verso-editor.github.io/verso/
+- Windows installers and portable versions (x64 and ARM64) can be downloaded from the GitHub Releases
+  page.
+- Fixed: the README's container steps again create the pages folder first; without it the container
+  would not start.
 
 ## 2026-12-18 - Backup fixes
 - *Restore* now brings back page history from a backup made with *Page history* ticked. Before, those

@@ -46,8 +46,13 @@ python3 server.py          # then open http://localhost:8470
 On Windows, type `py` (or `python`) wherever this README says `python3`, for example `py server.py`:
 there `python3` only opens the Microsoft Store.
 
-Or in a container: `podman compose up -d --build` (or `docker compose`). `bundle.sh` does the same
-and adds a systemd user unit (`verso.service`) to start it at boot.
+Or in a rootless Podman container (`compose.yaml` keeps the pages in `~/Appdata/verso`):
+
+```bash
+mkdir -p ~/Appdata/verso && podman compose up -d --build
+```
+
+`bundle.sh` does the same and adds a systemd user unit (`verso.service`) to start it at boot.
 
 **Desktop app** (Electron, in `desktop/`), with tabs, quick open, an outline and templates:
 
