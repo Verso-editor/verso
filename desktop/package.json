@@ -80,12 +80,16 @@
           "importer.js",
           "lock.js",
           "share.js",
+          "mobile.js",
           "app.css",
+          "mobile.css",
           "verso.js",
           "verso.css",
           "theme-boot.js",
           "guide.verso",
           "favicon.svg",
+          "manifest.webmanifest",
+          "apple-touch-icon.png",
           "fonts/**"
         ]
       },

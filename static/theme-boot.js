@@ -30,4 +30,8 @@
   var ts = localStorage.getItem('verso.textSize');
   if (ts === 'small' || ts === 'large') document.documentElement.dataset.text = ts;
   try { (JSON.parse(localStorage.getItem('verso.hidden')) || []).forEach(function (b) { document.documentElement.classList.add('hide-' + b); }); } catch (e) { /* none */ }
+  // Phone version (mobile.js + mobile.css): a narrow screen, or a phone turned sideways, gets the phone
+  // layout before paint. Never in the desktop app (verso://), whose window can be made narrow too.
+  window.VersoPhoneQuery = '(max-width: 700px), (pointer: coarse) and (max-height: 500px)';
+  if (location.protocol !== 'verso:' && window.matchMedia(window.VersoPhoneQuery).matches) document.documentElement.classList.add('phone');
 })();

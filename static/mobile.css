@@ -1,0 +1,105 @@
+/* Verso on a phone (mobile.js). html.phone is set before paint by theme-boot.js on narrow screens; the
+   desktop app never gets it. One thing at a time, like a notes app on a phone:
+   - a slim top bar: pages ☰, the page name, Write / Read, and ⋯ for everything else
+   - the page list slides in from the left over the page
+   - Write OR Read fills the screen (no side by side, no pane titles, no status line)
+   - a bottom bar: back, forward, search, new page; while typing it becomes formatting buttons
+   Colours come only from the look's tokens, so every look (and dark mode) works unchanged. */
+
+.phone-bar, .phone-scrim { display: none; }
+html:not(.phone) .phone-only { display: none !important; }
+
+html.phone[data-theme] { --ed-size: 16px; --ed-pad: 14px 16px 45vh 16px; --pbar: 46px; }
+/* the visible height (mobile.js sets --vvh from visualViewport: an iPhone keyboard covers the page instead of shrinking it) */
+/* overscroll: a sideways swipe opens the page list, not the browser's "go back a website" */
+html.phone, html.phone body { overscroll-behavior: none; }
+html.phone body { height: var(--vvh, 100%); overflow: hidden; -webkit-tap-highlight-color: transparent; }
+/* iPhone/Android zoom into any box with text under 16px when it gets focus */
+html.phone :is(input, select):not([type="checkbox"], [type="radio"]) { font-size: max(16px, 1em); }
+
+/* --------------------------------------------------------------- top bar */
+html.phone .topbar, html.phone.hide-topbar .topbar { display: flex; flex-wrap: nowrap; gap: 2px; min-height: 0;
+  padding: calc(4px + env(safe-area-inset-top)) calc(4px + env(safe-area-inset-right)) 4px calc(4px + env(safe-area-inset-left)); }
+html.phone .topbar > :is(.logo, .spacer, .seg, #insertBtn, #storeBtn),
+html.phone .topbar .menu-wrap > .btn { display: none; }
+html.phone .topbar > .menu-wrap:not(.phone-more) { display: contents; }      /* their menus still open, pinned below */
+html.phone.hide-topbar .main { padding-top: 0; }
+html.phone .doc-head { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; order: 0; align-items: stretch; }
+html.phone .docname { width: 100%; max-width: none; margin: 0; padding: 6px 4px; text-align: center; font-size: 16px; text-overflow: ellipsis; }
+html.phone .docname:focus { text-align: left; }
+html.phone .doc-sub { justify-content: center; }
+html.phone .doc-sub > :not(.status), html.phone .doc-sub .status:not(.err) { display: none; }
+html.phone .doc-sub:not(:has(.status.err)) { display: none; }
+html.phone .icon-btn, .phone-btn { display: grid; place-items: center; flex: none; width: var(--pbar, 46px); height: var(--pbar, 46px); padding: 0;
+  color: var(--app-fg); border-radius: var(--radius); }
+.phone-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+html.phone :is(.icon-btn, .phone-btn):active { background: var(--fill); }
+.phone-btn:disabled { opacity: .3; }
+html.phone .icon-btn:hover { background: none; }
+
+/* menus: pinned across the screen just under the top bar (app.js sets top for its own; ours use the same) */
+html.phone .menu { position: fixed; top: calc(var(--pbar) + 10px + env(safe-area-inset-top)); left: 8px; right: 8px; width: auto; min-width: 0;
+  max-height: calc(var(--vvh, 100vh) - var(--pbar) - 40px); overflow-y: auto; transform: none; }
+html.phone .menu.up { top: auto; bottom: calc(var(--pbar) + 12px); }
+html.phone .menu > button, html.phone .check-row { min-height: 44px; }
+.phone-menu > button svg { width: 19px; height: 19px; flex: none; opacity: .75; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.phone-menu hr { border: 0; border-top: 1px solid var(--menu-line); margin: 6px 4px; }
+
+/* --------------------------------------------------------------- the page */
+html.phone .main, html.phone .main.no-sidebar { padding: 0; gap: 0; }
+html.phone .pane { border: 0; border-radius: 0; box-shadow: none; }
+html.phone .main.view-split .preview-pane { display: none; }
+html.phone :is(.pane-head, #toolbar, .editor-foot) { display: none; }
+html.phone .editor-wrap { border-top: 0; }
+html.phone .guide-banner { padding: 6px 12px; }
+html.phone .findbar { flex-wrap: wrap; }
+html.phone .backlinks { max-height: 30vh; overflow-y: auto; }
+
+/* --------------------------------------------------------------- page list: a drawer from the left */
+html.phone .sidebar, html.phone .main.no-sidebar .sidebar {
+  display: flex; position: fixed; z-index: 60; top: 0; bottom: 0; left: 0; width: min(86vw, 360px); gap: 8px;
+  padding: calc(12px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+  background: var(--app-bg); background-image: var(--chrome-tex); box-shadow: 6px 0 28px rgba(0,0,0,.3);
+  transition: transform .22s ease, visibility 0s; }
+html.phone .main.no-sidebar .sidebar { transform: translateX(-105%); visibility: hidden; box-shadow: none; transition: transform .22s ease, visibility 0s .22s; }
+html.phone .sidebar.dragging { transition: none; }
+html.phone .doclist li { padding: 10px 12px; }
+html.phone .select-btn { min-height: 40px; }
+/* the buttons under the list, packed small (mobile.js wraps them; the wrappers vanish on a computer) */
+.phone-new, .phone-tools { display: contents; }
+html.phone .phone-new { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+html.phone .phone-new .new-doc { min-height: 38px; margin: 0; padding: 6px 10px; }
+html.phone .phone-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+html.phone :is(#importBtn, #backupBtn) { display: none; }     /* in the ⋯ menu on a phone */
+html.phone .phone-tools > * { display: contents; }
+html.phone .phone-tools .side-btn { min-height: 36px; padding: 4px 6px; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.phone .guide-link { padding: 4px 10px 0; }
+html.phone .topbar #toggleSidebar { font-size: 24px; color: var(--app-fg); }
+html.phone .bulkbar { position: static; }
+.phone-scrim { position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,.42); }
+html.phone.phone-drawer .phone-scrim { display: block; }
+
+/* --------------------------------------------------------------- bottom bar */
+html.phone .phone-bar { display: flex; flex: none; align-items: center; overflow: hidden; border-top: 1px solid var(--line);
+  background: var(--app-bg); background-image: var(--chrome-tex); color: var(--app-fg);
+  padding: 2px calc(4px + env(safe-area-inset-right)) calc(2px + env(safe-area-inset-bottom)) calc(4px + env(safe-area-inset-left)); }
+.phone-nav { display: flex; flex: 1; justify-content: space-around; }
+.phone-fmt { display: none; flex: 1; overflow-x: auto; scrollbar-width: none; gap: 2px; }
+.phone-fmt::-webkit-scrollbar { display: none; }
+.phone-fmt .phone-btn { width: 44px; font: 700 18px var(--ui); }
+.phone-fmt .phone-btn i { font: italic 700 19px Georgia, serif; }
+.phone-bar .fmt-done { display: none; width: auto; padding: 0 12px 0 14px; font: 600 15px var(--ui); color: var(--brand);
+  border-left: 1px solid var(--line); border-radius: 0; }
+html.phone.phone-typing .fmt-done { display: grid; }
+/* while typing: the keyboard covers the phone's bottom edge, so no safe-area gap, and formatting instead of moving around */
+html.phone.phone-typing .phone-bar { padding-bottom: 2px; }
+html.phone.phone-typing .phone-nav { display: none; }
+html.phone.phone-typing .phone-fmt { display: flex; }
+
+/* windows over the whole screen */
+html.phone .modal-backdrop { padding: 0; }
+html.phone .modal { width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0; border: 0;
+  padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+html.phone .palette-backdrop { padding-top: calc(var(--pbar) + 10px); }
+html.phone .palette { width: calc(100% - 16px); }
+html.phone .toast { bottom: calc(var(--pbar) + 20px + env(safe-area-inset-bottom)); left: 12px; right: 12px; transform: none; max-width: none; }

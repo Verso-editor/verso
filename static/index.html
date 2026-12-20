@@ -2,11 +2,19 @@
 <html lang="en" data-theme="notebook" data-dark="0">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Verso</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<!-- phone version (mobile.js): add to the home screen, opens without the browser bars -->
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#22423a">
+<meta name="apple-mobile-web-app-title" content="Verso">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/mobile.css">
 <!-- verso:extensions -->
 <script src="/static/theme-boot.js"></script>
 </head>
@@ -367,6 +375,7 @@ Leave it empty to delete the matches." spellcheck="false" aria-label="Replace wi
 <script src="/static/importer.js"></script>
 <script src="/static/lock.js"></script>
 <script src="/static/share.js"></script>
+<script src="/static/mobile.js"></script>
 <!-- verso:extension-scripts -->
 </body>
 </html>

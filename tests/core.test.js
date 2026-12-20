@@ -166,3 +166,30 @@ test('shared pages: a secret link shows one page and only its pictures; renames 
   assert.strictEqual((await call('POST', '/api/shares', { action: 'remove', token: t3 })).status, 200);
   assert.strictEqual((await call('GET', '/s/' + t3)).status, 404);
 });
+
+test('phone version: the home-screen manifest and icons are served, and the desktop app ships every file index.html loads', async () => {
+  const d = tmp(), store = new Store(d), { makeApp } = require('../core/app');
+  const staticDir = path.join(__dirname, '..', 'static');
+  const app = makeApp({ store, api: makeApi(store), staticDirs: [staticDir] });
+  const get = p => app({ method: 'GET', path: p, query: new URLSearchParams(), header: () => null, body: Buffer.alloc(0) });
+  const r = await get('/static/manifest.webmanifest');
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.headers['Content-Type'], 'application/manifest+json');
+  const man = JSON.parse(fs.readFileSync(path.join(staticDir, 'manifest.webmanifest'), 'utf8'));
+  assert.strictEqual(man.display, 'standalone');
+  assert.strictEqual(man.start_url, '/');
+  for (const size of ['192x192', '512x512']) assert.ok(man.icons.some(i => i.sizes === size && i.type === 'image/png'), 'Android needs a ' + size + ' PNG');
+  assert.ok(man.icons.some(i => i.purpose === 'maskable'));
+  for (const icon of man.icons) assert.strictEqual((await get(icon.src)).status, 200, icon.src);
+  // index.html: the phone files are linked, and the desktop copies (install.sh, package.json) list every /static/ file it loads
+  const html = fs.readFileSync(path.join(staticDir, 'index.html'), 'utf8');
+  for (const f of ['manifest.webmanifest', 'apple-touch-icon.png', 'mobile.css', 'mobile.js']) assert.ok(html.includes('/static/' + f), f);
+  const install = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'install.sh'), 'utf8');
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'desktop', 'package.json'), 'utf8'));
+  const shared = pkg.build.files.find(f => f.from === '../static').filter;
+  for (const f of new Set(html.match(/\/static\/[^"]+/g).map(s => s.slice(8)))) {
+    const top = f.split('/')[0];
+    assert.ok(new RegExp(`[ (]${top.replace('.', '\\.')}[ )"]`).test(install), 'install.sh copies ' + f);
+    assert.ok(shared.includes(top) || shared.includes(top + '/**'), 'package.json build.files has ' + f);
+  }
+});

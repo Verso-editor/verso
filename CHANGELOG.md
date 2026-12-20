@@ -5,9 +5,20 @@ version and date; older entries go by the date the change was made (those change
 
 ## 2.2.0 - 2026-12-20
 
-Sync between your devices, export to Markdown, locked pages, share links, imports from Obsidian,
-Notion and Evernote, and installers for Linux.
+Sync between your devices, a phone version, export to Markdown, locked pages, share links, imports
+from Obsidian, Notion and Evernote, and installers for Linux.
 
+- **Verso on your phone**: open the web app in a phone's browser and it gets a simple phone layout.
+  Pages open ready to read; the pencil at the top switches to writing (and the book switches back).
+  Your pages slide in from the left (tap ☰ or swipe right; swipe left or tap beside them to close).
+  At the bottom: back, forward, search pages and a new page. While you type, that bar becomes buttons
+  above the keyboard: bold, italic, heading, list, tick box, indent and outdent (phones have no Tab
+  key), links, note box, table, picture, insert, undo, redo and Done. Everything else is under ⋯:
+  find, insert, rename, history, lock, share, look, text size, export, extensions, import and backup.
+  The phone's back button closes a menu or the page list first, then goes to the page you were on.
+  **Add to home screen** (in ⋯, or the browser's own menu) makes Verso open like an app, without the
+  browser bars; this needs the web app on an `https://` address. New pages start in writing mode.
+  Computers and the desktop app look exactly as before.
 - **Export to Markdown**: *Export › Download Markdown (.md)* (desktop: *Save as Markdown file…*) turns
   the page into Markdown for Obsidian, GitHub, GitLab and other Markdown apps. Headings, bold, italic,
   strikethrough, links, lists, tick boxes, tables (with their alignment), code, quotes and footnotes

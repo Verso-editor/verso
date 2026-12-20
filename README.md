@@ -31,6 +31,8 @@ The app opens the full language guide (`static/guide.verso`) as a read-only play
 - Type `/` to insert a block, start pages from templates, and a *Today* page for daily notes
 - Import from Obsidian, Notion, Evernote and Markdown, with folders, links and pictures
 - Lock a page with a password (it is encrypted before it is saved); share a page with a secret link (web app)
+- A phone layout for the web app: read first, a pencil to write, pages slide in from the left, and it can
+  be added to the home screen like an app
 - Optional add-ons: **Sync** between your devices, an **AI helper**, and **sign-in** with two-step verification
 
 ![The Verso app: pages and folders on the left, the Verso text in the middle, the finished page on the right](docs/screenshots/editor.png)

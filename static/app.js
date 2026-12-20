@@ -3191,7 +3191,7 @@
   // ----------------------------------------------------------- desktop hook
   // The desktop app (desktop/renderer/desktop.js) builds on this editor instead of forking it:
   // it gets these functions and listens for verso:doc / verso:rename / verso:render events.
-  // Nothing in the web app uses them.
+  // The phone version (static/mobile.js) uses them too.
   function emit(type, detail) { window.dispatchEvent(new CustomEvent('verso:' + type, { detail })); }
   window.VersoApp = { state, GUIDE, src, frame, renderOpts, api, jpost, toast, openDoc, openGuide, newDoc, loadList, renderList,
     save: flushSave, setView, openFind, openPalette, openHistory, doExport, exportHtml, applyTheme, replaceRange, caretXY,
@@ -3200,7 +3200,7 @@
     renderStandalone, extensions: () => exts.slice(), activateExtension, deactivateExtension,   // static/store.js
     openModal, closeModal, confirmClick, extHooks, docCodec, setStatus, setText,
     // View menu and right-click menus (desktop/renderer/desktop.js adds bars, menu items and the menu bar)
-    startChangeAll, CHANGE_ALL, wrapSelection, runSnippet, registerBar, toggleBar, showAllBars, hideAllBars, setTextSize, setScrollSync, viewState, TEXT_SIZES, SHOW_ALL, HIDE_ALL,
+    startChangeAll, CHANGE_ALL, wrapSelection, runSnippet, indentLines, registerBar, toggleBar, showAllBars, hideAllBars, setTextSize, setScrollSync, viewState, TEXT_SIZES, SHOW_ALL, HIDE_ALL,
     openContextMenu, contextMenu, menuExtras, editorMenu, exportHooks };
 
   // ------------------------------------------------------------------- boot
