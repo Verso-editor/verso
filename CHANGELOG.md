@@ -3,6 +3,114 @@
 What changed in Verso (called Plume before 2026-12-16), newest first. From 2.1.0 on, entries go by
 version and date; older entries go by the date the change was made (those changes are in v2.0.0).
 
+## 2.2.0 - 2026-12-20
+
+Sync between your devices, export to Markdown, locked pages, share links, imports from Obsidian,
+Notion and Evernote, and installers for Linux.
+
+- **Export to Markdown**: *Export › Download Markdown (.md)* (desktop: *Save as Markdown file…*) turns
+  the page into Markdown for Obsidian, GitHub, GitLab and other Markdown apps. Headings, bold, italic,
+  strikethrough, links, lists, tick boxes, tables (with their alignment), code, quotes and footnotes
+  become their Markdown versions; note boxes become GitHub/Obsidian notes, diagrams become Mermaid
+  diagrams and collapsible sections stay collapsible. What Markdown has no version of (colours,
+  highlights, underline, sizes, badges, columns, cards, tabs) keeps its words and loses its styling.
+  Links to your other pages point at their .md files. A page with pictures comes as a .zip: the .md
+  file plus a media folder with the pictures.
+- Fixed: importing Markdown with an escaped star (`\*`) or a `code` span inside italics or bold could
+  end the italics too early and jumble the line.
+
+- **Insert menu while you type**: type `/` at the start of a line (or after a space) and pick what to
+  put in: a table, a note box, columns, tabs, a picture… Keep typing to narrow it down (`/tab` → Tabs).
+  It has its own tick box under *Suggestions*, and stays quiet inside code blocks and in words like *and/or*.
+- **Templates and Today in the web app too**: *From a template…* starts a page from meeting notes, a
+  project plan, a weekly review, a how-to, a server or service page or reading notes. Pages in a folder
+  called *Templates* show up there as well. *Today* opens (or makes) today's page in the *Daily* folder.
+- **Import from Obsidian, Notion and Evernote** (*Import* in the sidebar): a vault folder or .zip, a
+  Notion export .zip, or an Evernote .enex file. Folders, links between pages, pictures, tags and to-do
+  boxes come along; Notion's long ID numbers are taken off page names and its tables become Verso tables.
+  Nothing already in your library is overwritten.
+- **Locked pages**: *Lock* beside *History* puts a password on one page. The page is locked in the
+  editor before it is saved, so the library folder, backups, History and Sync only ever hold the locked
+  form. Search, to-dos and links skip locked pages (they are found by name). If the password is
+  forgotten, nobody can open the page, not even with a backup. *Lock now* hides unlocked pages again.
+- **Share a page with a link** (web app): *Share* makes a secret link that shows one page, read-only, to
+  anyone you send it to, without signing in. Only that page and its own pictures can be seen, and search
+  engines are asked not to list it. Renaming the page keeps the link; deleting or locking it ends it.
+  *Stop* ends a link at any time.
+- **Linux installers** for the desktop app: an AppImage (runs on most Linux systems), a .deb (Debian,
+  Ubuntu, Mint) and an .rpm (Fedora, openSUSE).
+- The web app and the desktop app now share one copy of everything that reads and writes your library,
+  so the two always behave the same. The web app now needs Node.js next to Python (the container image
+  already has it). Backups can be up to 4 GB in both apps (the desktop app was limited to 1 GB).
+- Locked pages' pictures are marked in *Clean up unused pictures*, because a locked page may use them.
+- History can now be cleared for one page (it is offered when you lock a page).
+- *Sync* now brings everything across, not just pages, folders and pins:
+  - **Pictures and other uploads**, videos too (up to 50 MB each). Big files travel in pieces, a few at
+    a time, so a first sync with lots of pictures doesn't slow the computer down.
+  - **History**: every page's older versions are on all your devices. When both devices kept the same
+    text (after a conflict), you see it once, not twice.
+  - **The Bin**: a page deleted on one device is in the Bin on the others, once (not a second copy).
+    *Restore*, *Delete forever* and *Empty Bin* on one device do the same on the others, and a restored
+    page goes back into its folder there too. Pictures cleaned up on one device go to the Bin on the others.
+  - A picture changed on two devices at once: the newer one is kept and the other goes to the Bin.
+  - A Bin item or an older version that is different on two devices (say two libraries that each had a
+    binned *image.png* before they were paired) is kept twice, the second under a new name, instead of
+    one being lost.
+  - One odd entry in the Bin (for example an upload called *con.png*) no longer stops the whole Bin list
+    from syncing.
+  - A page restored from the Bin on one device is no longer reported on the other as *deleted for good*.
+- Sync no longer sends what a device already has: after a rename, a restore from the Bin or a moved
+  History, the other device copies the file it already holds instead of downloading it again.
+- The Sync window shows what is in this library (pages, pictures, History versions, Bin) and how many
+  files are still on their way.
+- When a device has sent as much as the relay allows in a day, the Sync window now says so on both
+  devices and when sync carries on, instead of quietly trying again every minute.
+- Running your own relay: every limit is now a setting (speed, data per day, connections per address,
+  devices online, links per device), `0` means no limit, and a setting that isn't a number stops the
+  relay with a clear message instead of being ignored. Owner device IDs can be pasted with their dashes.
+  See docs/relay.md, *Changing the limits*.
+- New *AI > Write…*: say what you want, e.g. "a guide on how to upgrade an Ubuntu server", and the
+  AI writes it. It works on a blank page too. The new text goes in at the cursor, and as always you
+  see it first and nothing is saved until you press *Accept*. It has its own tick box in *AI settings*.
+- On a blank page, *AI > Your own instruction…* now opens *Write* (there was nothing to rewrite before,
+  so it only said *There is no text to work on*).
+- Fixed: if you kept typing while the AI worked on a *Diagram*, *Accept* could put it in the wrong spot,
+  even in the middle of a word. New text now finds its place again, and if you switched to another page
+  in the meantime, nothing goes in and the AI text is on the clipboard instead.
+- To get the new option, run `ai/install.sh` again (the desktop app brings it along on its next update).
+
+### Sync between your devices (first built 2026-12-19)
+
+- New *Sync* add-on (in *Extensions*, for the web app and the desktop app): your pages, folders and
+  pins stay the same on all your devices, at home or away, like Syncthing.
+- Pair two devices once with a code: *Sync > Show a code* on one, type it on the other. A code works
+  once, for 10 minutes.
+- Devices meet through a relay on the internet and talk encrypted end to end: the relay passes the data
+  on but can't read it. You can run your own relay instead (see docs/relay.md).
+- When a page was changed on two devices at once, the newer text is kept and the other is saved in the
+  page's *History*. Folders and pins changed on both are merged. A page deleted on one device goes to
+  the *Bin* on the others, and a renamed page keeps its *History*.
+- The *Sync* button in the top bar shows with a coloured dot whether you're connected, and the dialog
+  lists your devices, when they were last in step, and what synced lately.
+- *History* now names text replaced by a sync (*Before a change from another device*), and the conflict
+  messages mention other devices as well as other windows.
+- Fixed: pairing (and syncing) two devices far apart over the internet could fail with *The other
+  device did not answer*. The relay now holds what the first device sends until the second one arrives.
+  If you run your own relay, update its `relay.js`.
+
+### Also in this version
+
+- Desktop app: *File > Change library folder…* keeps your pages in a folder of your choice, for
+  example on another drive. Open a folder that already has Verso pages, or move your notes to an empty
+  one (they are copied and checked, and the old folder stays as a backup), or start a new library
+  there. If the folder is missing when Verso starts (say, a drive that isn't plugged in), it asks what
+  to do instead of starting an empty library. A folder that only looks like a library (say, a project
+  with its own *docs* folder) is not mistaken for one, and a move waits until the Verso web app on the
+  same computer isn't running Sync for those notes.
+- Desktop app: *Help > Check for updates…* tells you when a newer Verso is out, with what's new and a
+  link to download it. *Check for updates when Verso starts* does it once a day; it is off until you
+  turn it on.
+
 ## 2.1.0 - 2026-12-19
 
 New license, new home on GitHub.

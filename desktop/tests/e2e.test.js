@@ -37,17 +37,17 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
 
     await t.test('Ctrl+P finds a page by part of its name; no match creates one', async () => {
       await app.key('p', { ctrl: true });
-      await app.until('!document.querySelector(".dt-backdrop").hidden');
+      await app.until('!document.querySelector(".pick-backdrop").hidden');
       await app.type('brd');
       await app.key('Enter');
       await app.until('VersoApp.state.current === "Bread"');
       await app.key('p', { ctrl: true });
       await app.type('fresh idea');
-      await app.until('document.querySelector(".dt-pick-item.on")');
+      await app.until('document.querySelector(".pick-item.on")');
       await app.key('ArrowDown');   // past any fuzzy hits to "Create page"
-      const label = await app.eval('[...document.querySelectorAll(".dt-pick-item")].pop().textContent');
+      const label = await app.eval('[...document.querySelectorAll(".pick-item")].pop().textContent');
       assert.match(label, /Create page “fresh idea”/);
-      await app.eval('[...document.querySelectorAll(".dt-pick-item")].pop().click()');
+      await app.eval('[...document.querySelectorAll(".pick-item")].pop().click()');
       await app.until('VersoApp.state.current === "fresh idea"');
       assert.ok(fs.existsSync(path.join(app.data, 'docs', 'fresh idea.verso')));
     });
@@ -146,7 +146,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       for (let i = 0; i < 80 && !fs.existsSync(pdf); i++) await sleep(100);
       assert.strictEqual(fs.readFileSync(pdf).subarray(0, 5).toString(), '%PDF-');
       await app.eval('Desktop.run("export-site")');
-      await app.until('document.querySelector(".dt-pick-item.on")');
+      await app.until('document.querySelector(".pick-item.on")');
       await app.key('Enter');   // "All pages"
       const index = path.join(app.saveTo, 'Verso pages', 'index.html');
       for (let i = 0; i < 50 && !fs.existsSync(index); i++) await sleep(100);
@@ -165,6 +165,27 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       assert.match(await app.eval('desktop.openExported("/etc/passwd")'), /not a file Verso exported/);
       await app.eval('document.getElementById("toast").click()');
       await app.until('document.getElementById("toast").hidden');
+    });
+
+    await t.test('Markdown export: a .md file, or a .zip with the pictures when the page has some', async () => {
+      await app.eval('VersoApp.openDoc("Recipes")');
+      await app.eval('VersoApp.doExport("md")');
+      const md = path.join(app.saveTo, 'Recipes.md');
+      for (let i = 0; i < 50 && !fs.existsSync(md); i++) await sleep(100);
+      assert.strictEqual(fs.readFileSync(md, 'utf8'), await app.eval('Verso.toMarkdown(VersoApp.src.value)'));
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+      fs.writeFileSync(path.join(app.data, 'media', 'dot one.png'), png);
+      fs.writeFileSync(path.join(app.data, 'docs', 'Picture page.verso'), '# Pictures\n\nnote: *Look*\n\nimage: dot one.png | A dot\nimage: gone.png\n');
+      await app.until('VersoApp.openDoc("Picture page").then(() => true, () => false)');
+      await app.until('VersoApp.src.value.includes("dot one.png")');
+      await app.eval('VersoApp.doExport("md")');
+      const zip = path.join(app.saveTo, 'Picture page.zip');
+      for (let i = 0; i < 50 && !fs.existsSync(zip); i++) await sleep(100);
+      const files = Object.fromEntries(require('../../static/zip.js').unzip(new Uint8Array(fs.readFileSync(zip))).map(f => [f.name, Buffer.from(f.data)]));
+      assert.deepStrictEqual(Object.keys(files).sort(), ['Picture page.md', 'media/dot one.png']);   // gone.png is not in the library
+      assert.ok(files['media/dot one.png'].equals(png));
+      assert.match(files['Picture page.md'].toString(), /^# Pictures\n\n> \[!NOTE\]\n> \*\*Look\*\*\n\n!\[A dot\]\(media\/dot%20one\.png\)/);
+      await app.until('/left out of the \\.zip/.test(document.getElementById("toast").textContent)');
     });
 
     await t.test('popups close on a click outside them, also in the preview', async () => {
@@ -187,7 +208,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.until(`!!${row('Fresh notes')}`);
       assert.ok(fs.existsSync(path.join(app.data, 'docs', 'Fresh notes.verso')));
       assert.ok(!fs.existsSync(path.join(app.data, 'docs', 'fresh idea.verso')));
-      assert.ok(await app.eval('Desktop.tabs.tabs.includes("Fresh notes") && !Desktop.tabs.tabs.includes("fresh idea")'));
+      await app.until('Desktop.tabs.tabs.includes("Fresh notes") && !Desktop.tabs.tabs.includes("fresh idea")');   // the tab follows a moment later
       await app.eval('VersoApp.openDoc("Fresh notes")');
       assert.ok(await app.eval('!document.getElementById("renameBtn").hidden'));
       await app.eval('VersoApp.src.focus()');
@@ -298,7 +319,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       assert.deepStrictEqual(await app.eval('Verso.THEMES'), ['notebook']);
       assert.strictEqual(await app.eval('document.querySelectorAll("#lookList [data-theme-pick]").length'), 1);
       await app.eval('document.getElementById("storeBtn").click()');
-      await app.until('document.querySelectorAll("#storeList [data-sid]").length === 3');
+      await app.until('document.querySelectorAll("#storeList [data-sid]").length === 4');   // manuscript, letterpress, ai, sync
       assert.strictEqual(await app.eval('document.querySelectorAll("#storeList .store-chip").length'), 0);
       await app.eval('document.querySelector(\'[data-sid="manuscript"]\').click()');
       await app.until('document.getElementById("storeInstall")');
@@ -327,7 +348,8 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
     await t.test('the Store installs the AI add-on: its button appears without a reload', async () => {
       assert.ok(await app.eval('!document.getElementById("aiBtn")'));
       await app.eval('VersoStore.open("tool")');
-      await app.until('document.querySelectorAll("#storeList [data-sid]").length === 1');
+      // the desktop's tools: AI and Sync (Sign in is web-only)
+      await app.until('document.querySelectorAll("#storeList [data-sid]").length === 2 && !document.querySelector(\'[data-sid="signin"]\')');
       await app.eval('document.querySelector(\'[data-sid="ai"]\').click()');
       await app.until('document.getElementById("storeInstall")');
       assert.match(await app.eval('document.getElementById("storeDetail").textContent'), /can never change, rename or delete/);
@@ -392,7 +414,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
 
     await t.test('right-click menus: page rows, folders, tabs and bars; keys work in them', async () => {
       const rightClick = async sel => {
-        const [x, y] = await app.eval(`(r => [r.left + Math.min(r.width / 2, 40), r.top + r.height / 2])(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`);
+        const [x, y] = await app.eval(`(e => { e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 40), r.top + r.height / 2]; })(document.querySelector(${JSON.stringify(sel)}))`);
         for (const type of ['mousePressed', 'mouseReleased']) await app.cmd('Input.dispatchMouseEvent', { type, x, y, button: 'right', buttons: 2, clickCount: 1 });
       };
       const items = 'Array.from(document.querySelectorAll("#ctxMenu > button")).map(b => b.querySelector(".ctx-label").textContent)';
@@ -516,6 +538,58 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       assert.strictEqual(read(app, 'Prices'), dashes);
       await app.until(`${doc}.querySelectorAll("tbody tr").length === 2`);
       assert.strictEqual(await app.eval(`${doc}.querySelectorAll("tbody tr")[1].textContent`), '----');
+    });
+
+    await t.test('typing / opens the insert menu; Enter puts the block in', async () => {
+      await app.eval('VersoApp.openDoc("Recipes")');
+      await app.eval(caretToEnd);
+      await app.key('Enter'); await app.key('Enter');
+      await app.type('/tab');
+      await app.until('!document.getElementById("suggest").hidden');
+      assert.match(await app.eval('document.querySelector("#suggest li").textContent'), /^.?Tabs/);
+      await app.key('Enter');
+      await app.until('VersoApp.src.value.includes("tabs:") && !VersoApp.src.value.includes("/tab")');
+    });
+
+    await t.test('a locked page is saved locked, and opens again only with its password', async () => {
+      const PW = 'four words are better';
+      await app.eval('VersoApp.newDoc("Diary", "title: Diary\\n\\nmy secret\\n")');
+      await app.until('VersoApp.state.current === "Diary"');
+      await app.eval('document.getElementById("lockBtn").click()');
+      await app.until('!document.getElementById("lockModal").hidden');
+      await app.eval(`document.getElementById("lockPw").value = ${JSON.stringify(PW)}, document.getElementById("lockPw2").value = ${JSON.stringify(PW)}, document.getElementById("lockGo").click()`);
+      for (let i = 0; i < 100 && !read(app, 'Diary').startsWith('locked: verso 1\n'); i++) await sleep(100);
+      assert.ok(read(app, 'Diary').startsWith('locked: verso 1\n') && !read(app, 'Diary').includes('secret'));
+      const hist = path.join(app.data, 'history', 'Diary');
+      if (fs.existsSync(hist)) assert.deepStrictEqual(fs.readdirSync(hist).filter(f => f.endsWith('.verso')).map(f => fs.readFileSync(path.join(hist, f), 'utf8')).filter(x => x.includes('secret')), []);
+      await app.eval('document.getElementById("lockBtn").click()');
+      await app.eval('[...document.querySelectorAll("button, [role=menuitem]")].find(x => /Lock now/.test(x.textContent)).click()');
+      await app.until('VersoApp.state.current !== "Diary"');
+      app.eval('VersoApp.openDoc("Diary")');
+      await app.until('!document.getElementById("lockModal").hidden');
+      await app.eval('document.getElementById("lockPw").value = "not the password", document.getElementById("lockGo").click()');
+      await app.until('/not right/.test(document.getElementById("lockErr").textContent)', 15000);
+      await app.eval(`document.getElementById("lockPw").value = ${JSON.stringify(PW)}, document.getElementById("lockGo").click()`);
+      await app.until('VersoApp.state.current === "Diary" && VersoApp.src.value.includes("my secret")', 15000);
+    });
+
+    await t.test('import: Obsidian notes keep folders, tags, links and pictures; Evernote keeps to-dos', async () => {
+      await app.eval(`(async () => {
+        const f = (p, body, type = 'text/plain') => { const x = new File([body], p.split('/').pop(), { type }); Object.defineProperty(x, 'webkitRelativePath', { value: p }); return x; };
+        const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+        const enex = '<en-export><note><title>Shop</title><content><![CDATA[<en-note><div><en-todo checked="true"/>milk</div><div><en-todo/>bread</div><en-media type="image/png" hash="' + VersoImport.md5(png) + '"/></en-note>]]></content><resource><data encoding="base64">' + btoa(String.fromCharCode(...png)) + '</data><mime>image/png</mime></resource></note></en-export>';
+        await VersoImport.files([
+          f('Vault/Work/Alpha.md', '---\\ntags: [work]\\n---\\n# Alpha\\n\\nSee [[Beta]] ![[dot.png]]\\n\\n\`\`\`\\n[[not a link]]\\n\`\`\`\\n'),
+          f('Vault/Beta.md', 'Hello'), f('Vault/files/dot.png', png, 'image/png'), f('notes.enex', enex)]);
+      })()`);
+      for (let i = 0; i < 60 && !fs.existsSync(path.join(app.data, 'docs', 'Shop.verso')); i++) await sleep(100);
+      const alpha = read(app, 'Alpha');
+      assert.match(alpha, /^title: Alpha\ntags: work\n/);
+      assert.match(alpha, /See \[\[Beta\]\] \[image: dot(-\d+)?\.png\]/);
+      assert.match(alpha, /```\n\[\[not a link\]\]\n```/);
+      assert.match(read(app, 'Shop'), /\[x\] milk\n\n\[ \] bread\n\nimage: /);
+      const groups = JSON.parse(fs.readFileSync(path.join(app.data, 'groups.json'), 'utf8'));
+      assert.strictEqual(groups.docs.Alpha, 'Vault/Work');
     });
 
     await t.test('closing the window saves typing that was not saved yet', async () => {

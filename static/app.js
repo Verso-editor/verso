@@ -270,6 +270,7 @@
       openDoc(d.name);
     };
     const nameEl = el('span', { className: 'dname', textContent: d.name, title: d.pinned ? `${d.name} (pinned)` : d.name });
+    if (d.locked) { nameEl.prepend(el('span', { className: 'dlock', textContent: '🔒 ', ariaHidden: 'true' })); nameEl.title += ' (locked with a password)'; }
     nameEl.ondblclick = e => { if (!state.selecting) { e.stopPropagation(); renameDocInline(li, d.name); } };
     li.append(box, nameEl, el('span', { className: 'dfill' }),
       el('span', { className: 'dtime', textContent: ago(d.modified) }), ren, copy);
@@ -635,6 +636,13 @@
   }
 
   // ----------------------------------------------------------- open / save
+  // What a page holds on disk vs what the editor shows. Plain pages: the same. Locked pages (static/lock.js
+  // replaces these two): read() asks for the password and decrypts (null = not opened), write() encrypts.
+  const docCodec = {
+    read: async (name, raw) => raw,
+    write: async (name, text) => text,
+    plain: name => true,      // false = write() must encrypt, so a page can't be saved synchronously (closing the tab)
+  };
   function setText(text) {
     src.value = text; state.saved = text;
     paint(); renderPreview(true); updateFoot();
@@ -645,6 +653,8 @@
     await flushSave();
     let text, version;
     try { const r = await api('GET', docUrl(name)); text = await r.text(); version = r.headers.get('X-Version'); } catch (e) { toast(e.message); return; }
+    text = await docCodec.read(name, text);
+    if (text == null) return;          // a locked page, and no password given
     clearConflict();
     state.current = name; state.version = version;
     $('historyBtn').hidden = false;
@@ -689,7 +699,7 @@
     setStatus('Saving…');
     const headers = { 'X-Base-Version': state.version || '0' };
     if (state.snap) { headers['X-Snapshot'] = state.snap; state.snap = null; }
-    const p = api('PUT', docUrl(name), text, headers).then(r => r.json()).then(r => {
+    const p = docCodec.write(name, text).then(body => api('PUT', docUrl(name), body, headers)).then(r => r.json()).then(r => {
       if (state.current === name) { state.saved = text; state.version = r.version; }
       setStatus(src.value === text ? 'Saved' : 'Editing…');
       const d = state.docs.find(x => x.name === name);
@@ -1210,12 +1220,14 @@
   //   kw    - a lowercase word alone at the start of a line: block keywords (ta -> table:, tabs:, tab:);
   //           right after `[`: inline keywords ([ba -> [badge:)
   //   words - 3+ letters of a word: longer words already used on this page, most used first
+  //   slash - `/` at the start of a line or after a space: everything in the Insert list (/tab -> Tabs),
+  //           so nobody has to learn the keywords first
   // Up/Down choose, Tab accepts, Esc closes (and it stays closed for that word), Ctrl+Space opens it by hand.
   // Enter accepts in the lang and kw lists, but in the words list only after choosing with the arrows:
   // Enter at the end of a sentence must still start a new line. With nothing typed after a fence no
   // language is preselected, so Enter on a bare ``` still just starts a new line.
   const sg = { el: $('suggest'), items: [], sel: -1, from: 0, open: false, kind: '', moved: false, dismissed: -1 };
-  const suggestOn = { kw: true, words: true, lang: true };
+  const suggestOn = { kw: true, words: true, lang: true, slash: true };
   try { Object.assign(suggestOn, JSON.parse(localStorage.getItem('verso.suggest'))); } catch { /* defaults */ }
   const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   src.setAttribute('aria-autocomplete', 'list'); src.setAttribute('aria-controls', 'suggest');
@@ -1283,6 +1295,35 @@
     }
     return out.sort((x, y) => y.n - x.n || x.name.length - y.name.length || x.name.localeCompare(y.name)).slice(0, 8);
   }
+  /** Is `pos` inside code, raw HTML/CSS or a diagram (a ``` fence or an indented code:/html:/css:/diagram: body)?
+   *  There a / is a path or a tag, not a request for the Insert list. */
+  function inRawBlock(pos) {
+    const lines = src.value.slice(0, pos).split('\n');
+    let fence = null, raw = -1;
+    for (let i = 0; i < lines.length - 1; i++) {
+      const line = lines[i], ind = /^[ \t]*/.exec(line)[0].length, body = line.slice(ind);
+      if (fence) { if (body.startsWith(fence)) fence = null; continue; }
+      if (raw >= 0 && (!body || ind > raw)) continue;
+      raw = -1;
+      const f = /^(```|~~~)/.exec(body);
+      if (f) { fence = f[1]; continue; }
+      if (/^(?:code|html|css|diagram):/.test(body)) raw = ind;
+    }
+    const last = lines[lines.length - 1], ind = /^[ \t]*/.exec(last)[0].length;
+    return !!fence || (raw >= 0 && ind > raw);
+  }
+  /** The Insert list for `/word`: names that start with it first, then any word of the name, then the rest. */
+  function matchSlash(q) {
+    const p = q.toLowerCase(), out = [];
+    SNIPPETS.forEach((s, k) => {
+      const label = s[2].toLowerCase(), words = label.split(/[^\p{L}\p{N}]+/u);
+      const score = !p ? 1 : label === p || s[3] === p ? 6 : label.startsWith(p) ? 5 : words.some(w => w.startsWith(p)) ? 4 : s[3].startsWith(p) ? 3
+        : s[0].toLowerCase().startsWith(p) ? 2 : label.includes(p) ? 1 : 0;
+      if (score) out.push({ name: s[2], label: s[0], icon: s[1], key: s[3], score, k });
+    });
+    // best match first; among equals the shortest name (/tab -> Tabs before Table), then the Insert menu order
+    return out.sort((x, y) => y.score - x.score || (p ? x.name.length - y.name.length : 0) || x.k - y.k);
+  }
   /** What to suggest at the caret, or null. `force` = Ctrl+Space: words from the first letter. */
   function suggestContext(force = false) {
     const v = src.value, a = src.selectionStart, b = src.selectionEnd;
@@ -1294,6 +1335,11 @@
       if (m) return { kind: 'lang', prefix: m[1], from: a - m[1].length, selected, items: matchLangs(m[1]) };
     }
     if (a !== b || /^[\p{L}\p{N}_'’-]/u.test(v.slice(a, a + 1))) return null;   // only at the end of a word
+    if (suggestOn.slash) {
+      const m = /(?:^|[ \t])\/([\p{L}\p{N}-]{0,24})$/u.exec(before);
+      const items = m && !inRawBlock(a) && matchSlash(m[1]);
+      if (items?.length) return { kind: 'slash', prefix: m[1], from: a - m[1].length - 1, items };
+    }
     if (suggestOn.kw) {
       for (const [re, set, help] of [[/^[ \t]*([a-z]{2,12})$/, Verso.BLOCK_KW, BLOCK_HELP], [/(?:^|[^[\\])\[([a-z]{1,12})$/, Verso.INLINE_KW, INLINE_HELP]]) {
         const m = re.exec(before), items = m && matchKw(m[1], set, help);
@@ -1332,17 +1378,22 @@
     if (ctx.from !== sg.dismissed) sg.dismissed = -1;
     else if (!force) { closeSuggest(); return; }   // Esc'd (or already completed) for this word
     const typed = ctx.prefix.toLowerCase();
-    if (!ctx.items.length || (ctx.items.length === 1 && ctx.items[0].name.toLowerCase().replace(/:$/, '') === typed)) { closeSuggest(); return; }
+    if (!ctx.items.length || (ctx.kind !== 'slash' && (ctx.items.length === 1 && ctx.items[0].name.toLowerCase().replace(/:$/, '') === typed))) { closeSuggest(); return; }
     Object.assign(sg, { items: ctx.items, from: ctx.from, kind: ctx.kind, moved: false });
-    sg.sel = ctx.kind !== 'lang' || ctx.prefix ? 0
+    // a bare / selects nothing yet, so "cd /" + Enter still starts a new line
+    sg.sel = (ctx.kind !== 'lang' && ctx.kind !== 'slash') || ctx.prefix ? 0
+      : ctx.kind === 'slash' ? -1
       : ctx.selected ? Math.max(0, sg.items.findIndex(it => it.name === ctx.selected.toLowerCase())) : -1;
     const n = ctx.prefix.length;
     sg.el.innerHTML = sg.items.map((it, k) => {
       const name = n && it.name.toLowerCase().startsWith(typed) ? `<b>${esc(it.name.slice(0, n))}</b>${esc(it.name.slice(n))}` : esc(it.name);
-      return `<li role="option" id="sg-${k}" data-k="${k}"><span>${name}</span><small>${esc(it.label)}</small></li>`;
+      const icon = it.icon ? `<i class="sg-icon" aria-hidden="true">${esc(it.icon)}</i>` : '';
+      return `<li role="option" id="sg-${k}" data-k="${k}"><span>${icon}${name}</span><small>${esc(it.label)}</small></li>`;
     }).join('');
-    sg.el.setAttribute('aria-label', { lang: 'Code languages', kw: 'Verso keywords', words: 'Words from this page' }[ctx.kind]);
-    if (ctx.kind === 'words') sg.el.dataset.hint = 'Tab puts it in · Esc closes'; else delete sg.el.dataset.hint;
+    sg.el.setAttribute('aria-label', { lang: 'Code languages', kw: 'Verso keywords', words: 'Words from this page', slash: 'Insert' }[ctx.kind]);
+    if (ctx.kind === 'words') sg.el.dataset.hint = 'Tab puts it in · Esc closes';
+    else if (ctx.kind === 'slash') sg.el.dataset.hint = 'Type to narrow it down · Enter puts it in · Esc closes';
+    else delete sg.el.dataset.hint;
     sg.open = true; sg.el.hidden = false; src.setAttribute('aria-expanded', 'true');
     placeSuggest();
     markSuggest();
@@ -1370,6 +1421,11 @@
     if (!it) return;
     const a = src.selectionStart, rest = kind === 'lang' ? /^[\w+#.-]*/.exec(src.value.slice(a))[0] : '';
     if (kind === 'words') sg.dismissed = from;   // do not offer even longer words for the word just completed
+    if (kind === 'slash') {                      // take the /word out, then insert as the Insert menu does
+      replaceRange(from, a, '', from);
+      runSnippet(it.key);
+      return;
+    }
     replaceRange(from, a + rest.length, it.insert, from + it.insert.length);
     if (kind === 'kw') updateSuggest(true);      // `code: ` goes straight on to the language list
   }
@@ -1708,6 +1764,24 @@
     };
     return VersoConvert.docx(article, { title: r.title || $('docName').value, image });
   }
+  /** The page as Markdown (Verso.toMarkdown: what Markdown can't say keeps its words, loses its styling).
+   *  A page that shows pictures or videos from the library becomes a .zip: the .md file and a media/ folder
+   *  with them, so the links in the file keep working. */
+  async function exportMarkdown(name) {
+    const media = new Set();
+    const md = Verso.toMarkdown(src.value, { media });
+    const base = name.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'document';
+    // only plain names inside media/: a name with .. or an absolute path would land outside it when unpacked
+    const files = [...media].filter(m => !m.includes('\\') && !m.split('/').some(p => !p || p === '.' || p === '..'));
+    if (!files.length) return { filename: `${base}.md`, data: md, type: 'text/markdown', missing: 0 };
+    const entries = [{ name: `${base}.md`, data: md }];
+    let missing = 0;
+    for (const m of files) {
+      try { entries.push({ name: 'media/' + m, data: new Uint8Array(await (await api('GET', '/media/' + m.split('/').map(encodeURIComponent).join('/'))).arrayBuffer()) }); }
+      catch { missing++; }
+    }
+    return { filename: `${base}.zip`, data: VersoZip.zip(entries), type: 'application/zip', missing, pictures: files.length - missing };
+  }
   function download(filename, text, type) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type }));
@@ -1747,6 +1821,14 @@
       toast('HTML copied');
     }
     if (kind === 'source') await exportHooks.saveFile(`${name}.verso`, src.value, 'text/plain');
+    if (kind === 'md') {
+      try {
+        const r = await exportMarkdown(name);
+        await exportHooks.saveFile(r.filename, r.data, r.type);
+        // (a .zip because of pictures is explained in the menu's hover help; the saved-file toast stays, with its Open)
+        if (r.missing) toast(`${r.missing === 1 ? 'One picture' : `${r.missing} pictures`} could not be found and ${r.missing === 1 ? 'was' : 'were'} left out of the .zip.`, 8000);
+      } catch (e) { toast('Markdown export failed: ' + e.message, 6000); }
+    }
     if (kind === 'docx') {
       try { await exportHooks.saveFile(`${name}.docx`, await exportDocx(), DOCX_TYPE); } catch (e) { toast('Word export failed: ' + e.message, 6000); }
     }
@@ -2125,7 +2207,10 @@
 
   window.addEventListener('beforeunload', e => {
     if (state.current !== GUIDE && state.current && src.value !== state.saved) {
-      if (!state.conflict) fetch(docUrl(state.current), { method: 'PUT', body: src.value, keepalive: true, headers: { 'X-Verso': '1', 'X-Base-Version': state.version || '0' } });
+      // a locked page is never sent as typed: start the normal (encrypting) save, and the browser asks
+      // "leave the page?" so there is time for it to finish
+      if (state.conflict) { /* the conflict bar decides */ } else if (!docCodec.plain(state.current)) save();
+      else fetch(docUrl(state.current), { method: 'PUT', body: src.value, keepalive: true, headers: { 'X-Verso': '1', 'X-Base-Version': state.version || '0' } });
       e.preventDefault();
     }
   });
@@ -2142,8 +2227,8 @@
     state.conflict = { deleted };
     clearTimeout(state.saveTimer);
     $('conflictText').textContent = deleted
-      ? 'This page was deleted in another window. What you type here is not saved.'
-      : 'This page was changed in another window, so your latest typing here is not saved yet.';
+      ? 'This page was deleted in another window or on another device. What you type here is not saved.'
+      : 'This page was changed in another window or on another device, so your latest typing here is not saved yet.';
     $('cfTheirs').textContent = deleted ? 'Leave it deleted' : 'Use the other version';
     $('cfMine').textContent = deleted ? 'Save it again' : 'Keep mine';
     $('conflictBar').hidden = false;
@@ -2153,12 +2238,13 @@
 
   /** Keep the editor's text as a "conflict" version: a save based on a version that cannot match. */
   async function keepMineInHistory() {
-    try { await api('PUT', docUrl(state.current), src.value, { 'X-Base-Version': 'stale' }); } catch { /* the 409 is the point */ }
+    try { await api('PUT', docUrl(state.current), await docCodec.write(state.current, src.value), { 'X-Base-Version': 'stale' }); } catch { /* the 409 is the point */ }
   }
 
   async function reloadCurrent(keepView = true) {
     const r = await api('GET', docUrl(state.current));
-    const text = await r.text();
+    const text = await docCodec.read(state.current, await r.text());
+    if (text == null) return;
     const [a, b, top] = [src.selectionStart, src.selectionEnd, src.scrollTop];
     state.version = r.headers.get('X-Version');
     setText(text);
@@ -2189,7 +2275,7 @@
     if (!c) return;
     const text = src.value;
     try {
-      const r = await (await api('PUT', docUrl(state.current), text, { 'X-Snapshot': 'overwrite' })).json();
+      const r = await (await api('PUT', docUrl(state.current), await docCodec.write(state.current, text), { 'X-Snapshot': 'overwrite' })).json();
       clearConflict(); state.saved = text; state.version = r.version; setStatus('Saved');
       toast(c.deleted ? 'Saved again' : 'Kept yours. The other version is in History.', 4500);
       loadList();
@@ -2198,7 +2284,8 @@
   $('cfCopy').onclick = async () => {
     if (!state.conflict) return;
     const text = src.value, name = uniqueName(`${state.current.slice(0, 90).trim()} (mine)`);
-    try { await api('PUT', docUrl(name), text, { 'X-Base-Version': '0' }); } catch (e) { toast(e.message); return; }
+    // (a copy of a locked page stays locked, with the same password)
+    try { await api('PUT', docUrl(name), await docCodec.write(state.current, text), { 'X-Base-Version': '0' }); } catch (e) { toast(e.message); return; }
     clearConflict();
     state.saved = text;           // the old page keeps the other version: nothing to save there
     await loadList();
@@ -2220,7 +2307,7 @@
     if (src.value === state.saved) {
       await reloadCurrent();
       setStatus('Saved');
-      toast('This page was changed in another window: showing the new text');
+      toast('This page was changed in another window or on another device: showing the new text');
       loadBacklinks();
     } else showConflict({ error: 'changed' });
   }
@@ -2497,8 +2584,8 @@
   // ----------------------------------------------------------------- history
   const REASONS = {
     auto: 'Earlier text', restore: 'Before a restore', replace: 'Before “Replace all” in all pages',
-    conflict: 'Not saved: typed while another window changed the page', overwrite: 'From another window, replaced by “Keep mine”',
-    ai: 'Before an AI edit you accepted', backup: 'From a backup you restored',
+    conflict: 'Not kept: changed at the same time in another window or on another device', overwrite: 'From another window, replaced by “Keep mine”',
+    ai: 'Before an AI edit you accepted', backup: 'From a backup you restored', sync: 'Before a change from another device',
   };
   const hs = { versions: [], sel: -1, text: '', view: 'diff', name: '' };
 
@@ -2533,8 +2620,13 @@
     hs.sel = k;
     [...$('versionList').children].forEach((li, i) => { li.classList.toggle('on', i === k); li.setAttribute('aria-selected', i === k); });
     const v = hs.versions[k];
-    try { hs.text = await (await api('GET', `/api/history/${encodeURIComponent(hs.name)}/${v.id}`)).text(); } catch (e) { toast(e.message); return; }
-    $('versionRestore').disabled = $('versionCopy').disabled = false;
+    let raw;
+    try { raw = await (await api('GET', `/api/history/${encodeURIComponent(hs.name)}/${v.id}`)).text(); hs.text = await docCodec.read(hs.name, raw, { quiet: true }); } catch (e) { toast(e.message); return; }
+    hs.wasLocked = raw.startsWith('locked: verso 1\n');
+    // a version that can't be unlocked now is only shown as a note: never restored or copied as that note
+    const closed = hs.text == null;
+    if (closed) hs.text = 'title: Locked version\n\nThis version is locked with a password that is not unlocked right now. Open the page itself to unlock it.\n';
+    $('versionRestore').disabled = $('versionCopy').disabled = closed;
     showVersion();
   }
   async function showVersion() {
@@ -2588,7 +2680,7 @@
   }
   $('historyBtn').onclick = openHistory;
   $('versionRestore').onclick = async () => {
-    if (hs.name !== state.current) return;
+    if (hs.name !== state.current || $('versionRestore').disabled) return;
     const text = hs.text;
     closeModal('historyModal');
     state.snap = 'restore';                 // the page as it is now becomes a version first
@@ -2598,10 +2690,15 @@
     toast('Restored. The text from just before is in History too, and Ctrl+Z undoes it.', 5000);
   };
   $('versionCopy').onclick = async () => {
-    const text = hs.text;
+    if ($('versionCopy').disabled) return;
+    const text = hs.text, locked = !docCodec.plain(hs.name);
     closeModal('historyModal');
-    await newDoc(`${hs.name.slice(0, 85).trim()} (earlier)`, text);
-    toast('Opened the earlier version as a new page');
+    // a copy of a locked page stays locked with the same password (as the conflict bar's copy does)
+    let body = text;
+    if (locked) { try { body = await docCodec.write(hs.name, text); } catch (e) { toast(e.message, 5000); return; } }
+    await newDoc(`${hs.name.slice(0, 85).trim()} (earlier)`, body);
+    toast(locked ? 'Opened the earlier version as a new page, locked with the same password'
+      : hs.wasLocked ? 'Opened the earlier version as a new page. It is not locked: lock it if it should be.' : 'Opened the earlier version as a new page', 5000);
   };
 
   // --------------------------------------------------------------------- bin
@@ -2697,12 +2794,13 @@
     ul.textContent = '';
     if (!files.length) { ul.append(el('li', { className: 'empty', textContent: 'Every upload is used by a page.' })); $('unusedActions').hidden = true; return; }
     for (const f of files) {
-      const box = el('input', { type: 'checkbox', checked: !f.old, className: 'unused-pick' });
+      const box = el('input', { type: 'checkbox', checked: !f.old && !f.locked, className: 'unused-pick' });
       box.dataset.name = f.name; box.dataset.size = f.size;
       box.onchange = updateCleanBtn;
       const thumb = IMG_EXT.test(f.name) ? el('img', { className: 'bin-thumb', src: '/media/' + encodeURIComponent(f.name), alt: '', loading: 'lazy' })
         : el('span', { className: 'bin-icon', textContent: '🎞', ariaHidden: 'true' });
-      const note = f.old ? 'an earlier version or a page in the bin still uses it' : 'no page uses it';
+      const note = f.old ? 'an earlier version or a page in the bin still uses it'
+        : f.locked ? 'no page shows it, but a locked page might (its text can’t be checked)' : 'no page uses it';
       ul.append(el('li', {}, el('label', { className: 'unused-row' }, box, thumb,
         el('span', { className: 'bin-name' }, el('b', { textContent: f.name }), el('small', { textContent: `${fmtSize(f.size)} · ${note}` })))));
     }
@@ -2727,34 +2825,12 @@
   };
 
   // ------------------------------------------------------------------ import
-  // Markdown (.md) is converted to Verso; .verso (or old .plume) and .txt come in as they are. Also by dropping
-  // files on the editor or the page list.
-  const TEXT_EXT = /\.(md|markdown|mdown|txt|verso|plume)$/i;   // .plume: files from before the rename
-  function nameFromFile(fname) {
-    let n = fname.replace(TEXT_EXT, '').replace(/[^\p{L}\p{N}_ .,()&'+-]+/gu, ' ').replace(/\.{2,}/g, '.').replace(/\s+/g, ' ').trim();
-    n = n.replace(/^[^\p{L}\p{N}_]+/u, '').slice(0, 90).replace(/[ .]+$/, '');
-    return n || 'Imported page';
+  // static/importer.js does the work (Markdown, Obsidian, Notion, Evernote, .zip and folders) and wires the
+  // Import window. Files dropped on the editor or the page list come here.
+  const TEXT_EXT = /\.(md|markdown|mdown|txt|verso|plume|html?|csv|enex|zip)$/i;   // .plume: files from before the rename
+  function importFiles(files) {
+    if (window.VersoImport) window.VersoImport.files(files);
   }
-  async function importFiles(files) {
-    await flushSave();
-    const made = [];
-    for (const f of files) {
-      try {
-        const raw = await f.text();
-        const text = /\.(verso|txt)$/i.test(f.name) ? raw : Verso.fromMarkdown(raw);
-        const name = uniqueName(nameFromFile(f.name));
-        await api('PUT', docUrl(name), text, { 'X-Base-Version': '0' });
-        made.push(name);
-        state.docs.push({ name, modified: Date.now() / 1000, group: '' });   // so the next name is unique too
-      } catch (e) { toast(`${f.name}: ${e.message}`); }
-    }
-    if (!made.length) return;
-    await loadList();
-    await openDoc(made[0]);
-    toast(made.length === 1 ? `Imported “${made[0]}”` : `Imported ${made.length} pages (opened “${made[0]}”)`, 4500);
-  }
-  $('importBtn').onclick = () => $('importInput').click();
-  $('importInput').addEventListener('change', e => { importFiles([...e.target.files]); e.target.value = ''; });
   const side = $('sidebar');
   side.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); side.classList.add('drop-hint'); } });
   side.addEventListener('dragleave', e => { if (!side.contains(e.relatedTarget)) side.classList.remove('drop-hint'); });
@@ -2762,7 +2838,7 @@
     side.classList.remove('drop-hint');
     const files = [...e.dataTransfer.files].filter(f => TEXT_EXT.test(f.name));
     if (e.dataTransfer.files.length) e.preventDefault();
-    if (files.length) importFiles(files); else if (e.dataTransfer.files.length) toast('Drop .md, .txt or .verso files here to import them');
+    if (files.length) importFiles(files); else if (e.dataTransfer.files.length) toast('Drop .md, .txt, .verso, .html, .enex or .zip files here to import them');
   });
 
   // ------------------------------------------------- text size and bars
@@ -3122,7 +3198,7 @@
     jumpTo, checkExternal, loadBacklinks, uniqueName, renameDoc, startRename, titleName, preview: () => previewReady,
     lineDiff, esc, plural,     // lineDiff/esc/plural: also used by extensions/ai/ai.js
     renderStandalone, extensions: () => exts.slice(), activateExtension, deactivateExtension,   // static/store.js
-    openModal, closeModal, confirmClick, extHooks,
+    openModal, closeModal, confirmClick, extHooks, docCodec, setStatus, setText,
     // View menu and right-click menus (desktop/renderer/desktop.js adds bars, menu items and the menu bar)
     startChangeAll, CHANGE_ALL, wrapSelection, runSnippet, registerBar, toggleBar, showAllBars, hideAllBars, setTextSize, setScrollSync, viewState, TEXT_SIZES, SHOW_ALL, HIDE_ALL,
     openContextMenu, contextMenu, menuExtras, editorMenu, exportHooks };

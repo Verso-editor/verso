@@ -34,6 +34,12 @@ you send goes to the engine you chose: your own [Claude Code](https://claude.com
 under [Anthropic's privacy policy](https://www.anthropic.com/legal/privacy), or a local
 OpenAI-compatible model at an address you set.
 
+The optional Sync add-on does nothing until you install it from *Extensions*. Once installed, it
+connects to a relay (relay.versoeditor.co.za unless you set your own) so your paired devices can reach
+each other. Pages, folders and pins are encrypted end to end between your devices; the relay cannot
+read them. It sees your device's internet address, a random device ID and how much is sent, and keeps
+no logs of them. How the relay works: [docs/relay.md](docs/relay.md).
+
 ## How Verso is written
 
 The code, tests and docs are written with AI ([Claude Code](https://claude.com/claude-code)),

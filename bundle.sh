@@ -1,10 +1,21 @@
 #!/usr/bin/env bash
 # Copy what runs into ~/Podman/verso (disposable bundle - never edit it there), then rebuild + restart.
+# `bundle.sh --copy-only DIR` only copies the files the container needs into DIR (for other deploy scripts).
 set -euo pipefail
 src=$(cd "$(dirname "$0")" && pwd)
 dst="$HOME/Podman/verso"
-mkdir -p "$dst" "$HOME/Appdata/verso"
+copy_only=
+if [ "${1:-}" = --copy-only ]; then
+  dst="${2:?usage: bundle.sh --copy-only DIR}"
+  copy_only=1
+fi
+mkdir -p "$dst"
 rsync -a --delete --exclude '__pycache__' "$src/server.py" "$src/auth.py" "$src/requirements.txt" "$src/static" "$src/extensions" "$src/Containerfile" "$src/compose.yaml" "$dst/"
+# the core shared with the desktop app, and the Sync add-on's engine
+rsync -a --delete "$src/core/" "$dst/core/"
+rsync -a --delete "$src/sync/" "$dst/sync/"
+[ -n "$copy_only" ] && exit 0
+mkdir -p "$HOME/Appdata/verso"
 cd "$dst"
 podman compose build
 podman compose up -d --force-recreate

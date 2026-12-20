@@ -49,8 +49,9 @@ const ITEMS = {
 const accel = keys => (keys ? keys.replace(/^Ctrl\b/, 'CmdOrCtrl') : undefined);
 const SIZES = { small: 'Small', medium: 'Medium', large: 'Large' };
 
-/** view: the page's View state ({ textSize, scrollSync, bars: [{ id, label, keys, shown }] }, from preload setViewState). */
-function buildMenu(send, view = { textSize: 'medium', bars: [] }) {
+/** view: the page's View state ({ textSize, scrollSync, bars: [{ id, label, keys, shown }] }, from preload setViewState).
+ *  actions: jobs main.js does itself ({ changeLibrary, checkUpdates, autoUpdates, setAutoUpdates }); missing ones are greyed out. */
+function buildMenu(send, view = { textSize: 'medium', bars: [] }, actions = {}) {
   const item = id => ({ label: ITEMS[id][0], accelerator: ITEMS[id][1] || undefined, registerAccelerator: false, click: () => send(id) });
   const sep = { type: 'separator' };
   const textSize = { label: 'Text size', submenu: Object.entries(SIZES).map(([id, label]) =>
@@ -64,7 +65,8 @@ function buildMenu(send, view = { textSize: 'medium', bars: [] }) {
   return Menu.buildFromTemplate([
     { label: '&File', submenu: [item('new-page'), item('new-daily'), item('new-template'), sep, item('quick-open'),
       item('close-tab'), item('reopen-tab'), sep, item('export-html'), item('export-pdf'), item('export-site'), item('print'), sep,
-      item('import'), item('show-library'), sep, { role: 'quit', label: 'Quit', accelerator: 'CmdOrCtrl+Q' }] },
+      item('import'), item('show-library'),
+      { label: 'Change library folder…', enabled: !!actions.changeLibrary, click: () => actions.changeLibrary() }, sep, { role: 'quit', label: 'Quit', accelerator: 'CmdOrCtrl+Q' }] },
     { label: '&Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, sep, { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
       { role: 'selectAll' }, sep, item('find'), item('replace'), item('change-all'), item('insert'), sep, item('palette')] },
     { label: '&View', submenu: [item('view-write'), item('view-split'), item('view-read'), scrollSync, sep, textSize, show, sep,
@@ -73,6 +75,9 @@ function buildMenu(send, view = { textSize: 'medium', bars: [] }) {
     { label: '&Page', submenu: [item('rename'), item('history'), sep, item('bin')] },
     { label: '&Tools', submenu: [item('store')] },
     { label: '&Help', submenu: [item('guide'), item('shortcuts'), sep,
+      { label: 'Check for updates…', enabled: !!actions.checkUpdates, click: () => actions.checkUpdates() },
+      { label: 'Check for updates when Verso starts', type: 'checkbox', checked: !!actions.autoUpdates,
+        enabled: !!actions.setAutoUpdates, click: m => actions.setAutoUpdates(m.checked) }, sep,
       { label: 'Source code (AGPL v3)', click: () => shell.openExternal(SOURCE_URL) }, sep, { role: 'toggleDevTools' }] },
   ]);
 }

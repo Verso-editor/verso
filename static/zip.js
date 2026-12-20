@@ -1,6 +1,6 @@
 /*
  * Verso zip - a small .zip writer and reader, for Word (.docx) export in the editor and for library
- * backups in the desktop app (desktop/api.js). Runs in the browser (window.VersoZip) and in Node.
+ * Word exports (core/zipfile.js writes and reads backups on disk). Runs in the browser (window.VersoZip) and in Node.
  *
  *   VersoZip.zip([{ name, data, date }], { deflate })   -> Uint8Array (a .zip file)
  *       data: Uint8Array or string (UTF-8). deflate(bytes) -> raw-deflated bytes, optional: without it

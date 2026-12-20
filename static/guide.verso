@@ -438,6 +438,8 @@ Pages can live in folders in the sidebar. *+ New folder* (under *+ New page*) ma
 
 *Drag and drop* works too: drag a page onto a folder (or onto any page in it) to move it there, and drag a folder's name onto another folder to put it inside. To take a page out of its folder, drop it on *Not in a folder*.
 
+*From a template…* (under *+ New page*) starts a page from meeting notes, a project plan, a weekly review, a how-to, a server or service page or reading notes. Pages you put in a folder called *Templates* are offered too, and `{{title}}` and `{{date}}` in them are filled in. *Today* opens today's page in the *Daily* folder (it makes it the first time).
+
 Hover a page and press its copy button to make a copy: "Recipe" becomes "Recipe (copy)", in the same folder, and opens.
 
 To move, copy or delete several pages at once, press *Select* next to the search box, or [kbd: Ctrl]-click a page, then tick pages ([kbd: Shift]-click ticks a whole run, a folder's tick box ticks all its pages). The bar at the bottom moves them to a folder (or a new one), copies them, or deletes them (deleted pages go to the Bin). [kbd: Esc] ends selecting.
@@ -489,6 +491,20 @@ If the same page is open in two windows and both change it, Verso does not let o
 
 *Backup…* (bottom of the sidebar) saves all your pages, folders, pins and pictures in one `.zip` file; tick *Page history* to include every earlier version too. Keep the file somewhere else. *Restore from a backup* brings back what is missing and never overwrites a page you still have: if the backup has other text for it, that text goes into the page's History. Earlier versions in the backup go back into History too.
 
+# Locked pages
+
+*Lock* (next to *History*) puts a password on one page, for things like a diary or account notes. The page is locked in the editor before it is saved, so the library folder, backups, History and Sync only ever hold the locked text. Its name stays visible, and search, to-dos and links skip it.
+
+Once you type the password, the page stays open in this window until you choose *Lock now* (from the *Lock* button) or close the window. The same button changes the password or removes the lock.
+
+warning: Write the password down somewhere safe. If it is forgotten, nobody can open the page again, not even with a backup.
+
+# Sharing a page
+
+In the web app, *Share* (next to *Lock*) makes a secret link that shows the page, read-only, to anyone you send it to. They don't need to sign in, and they only see that page and its own pictures, nothing else from your library. Renaming the page keeps the link; deleting or locking it ends the link, and *Stop* ends it at any time. The same window lists every page you have shared.
+
+The link only works for others when your Verso can be reached from the internet. The desktop app has no Share button.
+
 # Your Verso, your way
 
 - *Theme* at the top picks the look, the typeface and light or dark.
@@ -499,13 +515,21 @@ If the same page is open in two windows and both change it, Verso does not let o
 
 # Importing
 
-*Import…* at the bottom of the sidebar turns Markdown files (`.md`) into Verso pages: headings, lists, tables, links, pictures, code, quotes and GitHub notes (`> [!NOTE]`) all come across, and links to other `.md` files become `[[page links]]`. `.verso` and `.txt` files come in as they are. You can also drop the files on the page list or the editor.
+*Import* in the sidebar brings in notes from other apps. Pick files, a whole folder, or a `.zip`:
+
+- **Obsidian**: the vault folder (or a `.zip` of it). Folders, `[[links]]`, pictures (`![[photo.png]]`) and tags come across.
+- **Notion**: *Export* > *Markdown & CSV* gives a `.zip`. Pages, sub-pages, links and pictures come across; databases become tables, and Notion's long ID numbers are taken off the names.
+- **Evernote**: *Export notebook* gives an `.enex` file. Notes, their pictures, tags and tick boxes come across.
+- **Markdown** (`.md`), `.html`, `.txt` and `.verso` files: headings, lists, tables, links, pictures, code, quotes and GitHub notes (`> [!NOTE]`) all come across.
+
+Everything goes into a folder named after what you imported, with its own folders inside. Nothing you already have is overwritten: a name that is taken gets a number. You can also drop files on the page list or the editor.
 
 # Keyboard
 
 table: Shortcuts | compact
   Keys | Does
   [kbd: Ctrl+/] | Insert menu: every block, searchable
+  [kbd: /] at the start of a line | The same, while you type: `/tab` → Tabs, `/note` → Note ([kbd: Enter] puts it in)
   [kbd: Ctrl+B] / [kbd: Ctrl+I] / [kbd: Ctrl+U] | Bold / italic / underline
   [kbd: Ctrl+K] | Link
   [kbd: Tab] / [kbd: Shift+Tab] | Indent / outdent
@@ -529,4 +553,5 @@ table: Shortcuts | compact
 - *Print / save as PDF* prints the preview.
 - *Copy HTML to clipboard*, to paste into a website editor or an email.
 - *Download Word file*: a `.docx` for people who don't use Verso, with headings, lists, tables, boxes, links and your pictures.
+- *Download Markdown*: a `.md` file for Obsidian, GitHub and other Markdown apps. Everything Markdown can show comes across as Markdown (boxes become notes, diagrams become Mermaid); colours, sizes, columns, cards and tabs keep their words but lose their look. A page with pictures comes as a `.zip` with the pictures in a `media` folder.
 - *Download .verso source*: the text you write, to keep or to import into another Verso.

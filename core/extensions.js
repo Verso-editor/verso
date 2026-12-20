@@ -1,8 +1,8 @@
 'use strict';
 /*
- * Store add-ons in the desktop app - a port of the "Store add-ons" part of server.py (same rules,
- * same files): the catalog is a folder of extensions/<id>/manifest.json, "installed" is the library's
- * extensions.json, so the web app and the desktop app always agree. Keep the two in step.
+ * Store add-ons ("Extensions"), for the web app and the desktop app: the catalog is a folder of
+ * extensions/<id>/manifest.json, "installed" is the library's extensions.json, so both apps always agree.
+ * A manifest's "platforms" (default both) says where an add-on works: Sign in is web-only.
  */
 const fs = require('fs');
 const path = require('path');
@@ -13,13 +13,13 @@ const EXT_KINDS = new Set(['look', 'tool']);
 const EXT_HEAD = '<!-- verso:extensions -->';
 const EXT_BODY = '<!-- verso:extension-scripts -->';
 
-/** The add-on in `folder`, or null if its manifest is missing or malformed. */
-function readManifest(folder) {
+/** The add-on in `folder` for `platform` ('web' | 'desktop'), or null if its manifest is missing or malformed. */
+function readManifest(folder, platform = 'desktop') {
   let m;
   try { m = JSON.parse(fs.readFileSync(path.join(folder, 'manifest.json'), 'utf8')); } catch { return null; }
   if (!m || typeof m !== 'object' || m.id !== path.basename(folder) || !EXT_KINDS.has(m.kind)) return null;
-  // "platforms" (default both): Sign in is web-only - this app reads the files directly, on the user's own account
-  if (!(Array.isArray(m.platforms) ? m.platforms : ['web', 'desktop']).includes('desktop')) return null;
+  // Sign in is web-only: the desktop app reads the files directly, on the user's own account
+  if (!(Array.isArray(m.platforms) ? m.platforms : ['web', 'desktop']).includes(platform)) return null;
   const files = [...(m.editorCss || []), ...(m.scripts || []), ...['documentCss', 'fontsCss'].filter(k => m[k]).map(k => m[k])];
   if (!files.every(f => typeof f === 'string' && EXT_FILE_RE.test(f))) return null;
   if (m.kind === 'look') {
@@ -29,8 +29,8 @@ function readManifest(folder) {
   return m;
 }
 
-/** dir: the catalog folder. store: the library (Store), for extensions.json. */
-function makeExtensions(dir, store) {
+/** dir: the catalog folder. store: the library (Store), for extensions.json. platform: 'web' | 'desktop'. */
+function makeExtensions(dir, store, platform = 'desktop') {
   const stateFile = () => store.p('extensions.json');
 
   function catalog() {
@@ -39,7 +39,7 @@ function makeExtensions(dir, store) {
     try { names = fs.readdirSync(dir).sort(); } catch { return out; }
     for (const n of names) {
       if (!EXT_ID_RE.test(n)) continue;
-      const m = readManifest(path.join(dir, n));
+      const m = readManifest(path.join(dir, n), platform);
       if (m) out[n] = m;
     }
     return out;
@@ -90,6 +90,18 @@ function makeExtensions(dir, store) {
     }
     return html.replace(EXT_HEAD, () => head.join('\n')).replace(EXT_BODY, () => body.join('\n'));
   }
+  /** The sign-in page (extensions/signin/login.html) in the saved look: the installed looks' manifests and
+   *  stylesheets, so theme-boot.js shows it. No other add-on's scripts. Web only (null elsewhere). */
+  function loginHtml() {
+    let html;
+    try { html = fs.readFileSync(path.join(dir, 'signin', 'login.html'), 'utf8'); } catch { return null; }
+    const looks = installed().filter(m => m.kind === 'look');
+    const head = [`<script type="application/json" id="versoExtensions">${JSON.stringify(looks).replace(/</g, '\\u003c')}</script>`];
+    for (const m of looks) {
+      for (const f of [...(m.fontsCss ? [m.fontsCss] : []), ...(m.editorCss || [])]) head.push(`<link rel="stylesheet" href="/ext/${m.id}/${f}" data-ext="${m.id}">`);
+    }
+    return html.replace(EXT_HEAD, () => head.join('\n'));
+  }
   /** The installed looks with their stylesheets read in (for the website export). */
   function looks() {
     const read = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
@@ -100,7 +112,7 @@ function makeExtensions(dir, store) {
       fontsDir: m.fontsCss ? path.dirname(path.join(dir, m.id, m.fontsCss)) : '',
     }));
   }
-  return { dir, catalog, installed, isInstalled, list, post, indexHtml, looks };
+  return { dir, platform, catalog, installed, isInstalled, list, post, indexHtml, loginHtml, looks };
 }
 
 module.exports = { makeExtensions, readManifest, EXT_ID_RE };

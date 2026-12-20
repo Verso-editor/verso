@@ -5,8 +5,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { Store } = require('../store');
-const { makeApi } = require('../api');
+const { Store } = require('../../core/store');
+const { makeApi } = require('../../core/api');
 const { makeHandler } = require('../protocol');
 const { exportSite } = require('../site');
 
@@ -200,7 +200,7 @@ test('nested folders: paths, parents, moving a folder with its contents, removin
 });
 
 test('web-only add-ons (Sign in) are not offered here, and an install made by the web app is left alone', () => {
-  const { makeExtensions } = require('../extensions');
+  const { makeExtensions } = require('../../core/extensions');
   const ext = makeExtensions(path.join(__dirname, '..', '..', 'extensions'), store);
   const ids = ext.list().map(x => x.id);
   assert.ok(ids.includes('manuscript') && ids.includes('ai'));
@@ -226,16 +226,18 @@ test('pins, tags, to-dos and backup/restore (as server.py; a server-made backup 
   fs.writeFileSync(path.join(dir, 'media', 'p.png'), 'png');
   const r = api({ method: 'POST', path: '/api/backup', query: new URLSearchParams(), header: n => ({ 'x-verso': '1' })[n] ?? null, body: Buffer.from('{}') });
   assert.strictEqual(r.type, 'application/zip');
+  const zipBytes = fs.readFileSync(r.file);         // made on disk (a library with videos can be GBs)
+  fs.rmSync(r.file);
   // restore into an empty library
   const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'verso-api-'));
   const api2 = makeApi(new Store(dir2));
-  const res = api2({ method: 'POST', path: '/api/backup/restore', query: new URLSearchParams(), header: n => ({ 'x-verso': '1' })[n] ?? null, body: r.body });
+  const res = api2({ method: 'POST', path: '/api/backup/restore', query: new URLSearchParams(), header: n => ({ 'x-verso': '1' })[n] ?? null, body: zipBytes });
   const out = JSON.parse(res.body);
   assert.deepStrictEqual([res.status, out.added.sort(), out.media], [200, ['Alpha 2', 'Beta'], 1]);
   assert.ok(JSON.parse(fs.readFileSync(path.join(dir2, 'pins.json'), 'utf8')).pinned.includes('Alpha 2'));
   // Python's zipfile reads the desktop's backup, and a Python-made (deflated) backup restores here
   const zipFile = path.join(dir2, 'b.zip');
-  fs.writeFileSync(zipFile, r.body);
+  fs.writeFileSync(zipFile, zipBytes);
   const python = process.platform === 'win32' ? 'python' : 'python3';   // no real python3 on Windows
   const py = require('child_process').execFileSync(python, ['-c', `
 import sys, zipfile, io
@@ -256,7 +258,7 @@ sys.stdout.buffer.write(out.getvalue())`, zipFile]);
   const hb = api({ method: 'POST', path: '/api/backup', query: new URLSearchParams(), header: n => ({ 'x-verso': '1' })[n] ?? null, body: Buffer.from('{"history":true}') });
   const dir3 = fs.mkdtempSync(path.join(os.tmpdir(), 'verso-api-'));
   const api3 = makeApi(new Store(dir3));
-  const res3 = JSON.parse(api3({ method: 'POST', path: '/api/backup/restore', query: new URLSearchParams(), header: n => ({ 'x-verso': '1' })[n] ?? null, body: hb.body }).body);
+  const res3 = JSON.parse(api3({ method: 'POST', path: '/api/backup/restore', query: new URLSearchParams(), header: n => ({ 'x-verso': '1' })[n] ?? null, body: fs.readFileSync(hb.file) }).body);
   assert.deepStrictEqual([res3.history, res3.skipped], [ids.length, []]);
   assert.deepStrictEqual(new Store(dir3).listVersions('Beta').map(v => v.id), ids);
 });

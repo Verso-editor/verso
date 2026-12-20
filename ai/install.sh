@@ -36,7 +36,7 @@ After=network.target
 [Service]
 ExecStart=$py -I $app/helper.py
 Environment=VERSO_AI_DATA=$data
-Environment=VERSO_DATA=$HOME/Appdata/verso
+Environment="VERSO_DATA=${VERSO_DATA:-$HOME/Appdata/verso}"
 Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin
 NoNewPrivileges=yes
 Restart=on-failure

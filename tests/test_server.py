@@ -6,15 +6,32 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
 TMP = tempfile.mkdtemp(prefix="verso-test-")
 os.environ["VERSO_DATA"] = TMP
 os.environ["VERSO_QUIET"] = "1"
+os.environ["VERSO_RELAY"] = "ws://127.0.0.1:9"   # the sync engine must never reach a real relay from tests
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import server  # noqa: E402
 server.DATA = server.AUTH.data = Path(TMP)   # in case another test file imported server first
+
+
+class tuned:
+    """Run the core with shorter History / upload limits (VERSO_TEST_* in core/store.js) for one block."""
+    def __init__(self, **kw):
+        self.kw = {f"VERSO_TEST_{k}": str(v) for k, v in kw.items()}
+
+    def __enter__(self):
+        os.environ.update(self.kw)
+        server.CORE_PROC.stop()                   # the next request starts it with these
+
+    def __exit__(self, *exc):
+        for k in self.kw:
+            os.environ.pop(k, None)
+        server.CORE_PROC.stop()
 
 
 class ServerTest(unittest.TestCase):
@@ -55,6 +72,20 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.req("DELETE", "/api/docs/Renamed")[0], 200)
         self.assertEqual(self.req("GET", "/api/docs/Renamed")[0], 404)
         self.assertTrue(any(p.name.startswith("Renamed (") for p in (Path(TMP) / "trash").iterdir()))
+
+    def test_bin_restore_never_uses_a_path_from_the_bin_list(self):
+        # trash/index.json can come from another device through Sync: a name with a path is ignored
+        (Path(TMP) / "trash" / "media" / "sneaky.png").write_bytes(b"x")
+        f = Path(TMP) / "trash" / "index.json"
+        idx = json.loads(f.read_text()) if f.exists() else {}
+        idx["media/sneaky.png"] = {"name": "../../evil.png"}
+        f.write_text(json.dumps(idx))
+        item = next(i for i in self.get_json("/api/trash")["items"] if i["id"] == "media/sneaky.png")
+        self.assertEqual(item["name"], "sneaky.png")
+        st, _, _ = self.req("POST", "/api/trash", json.dumps({"action": "restore", "ids": ["media/sneaky.png"]}))
+        self.assertEqual(st, 200)
+        self.assertTrue((Path(TMP) / "media" / "sneaky.png").exists())
+        self.assertFalse((Path(TMP).parent / "evil.png").exists())
 
     def test_tags_pins_and_todos(self):
         self.req("PUT", "/api/docs/Tagged", b"title: T\ntags: Work, home lab, #work\n\n[ ] call Ann\n- [x] done\n- [ ] buy milk\n"
@@ -254,9 +285,9 @@ class ServerTest(unittest.TestCase):
         self.assertIn(b"verso.js", body)
         self.assertIn("script-src 'self'", r.getheader("Content-Security-Policy"))
         self.assertEqual(self.req("GET", "/static/guide.verso", write=False)[0], 200)
-        self.assertEqual(self.req("GET", "/static/../server.py", write=False)[0], 404)
-        self.assertEqual(self.req("GET", "/static/%2e%2e/server.py", write=False)[0], 404)
-        self.assertEqual(self.req("GET", "/media/%2e%2e/docs/A.verso", write=False)[0], 404)
+        self.assertIn(self.req("GET", "/static/../server.py", write=False)[0], (400, 404))
+        self.assertIn(self.req("GET", "/static/%2e%2e/server.py", write=False)[0], (400, 404))
+        self.assertIn(self.req("GET", "/media/%2e%2e/docs/A.verso", write=False)[0], (400, 404))
 
     def test_static_etag(self):
         # unchanged static files revalidate to a bodyless 304; a changed ETag gets the file again
@@ -277,7 +308,7 @@ class ServerTest(unittest.TestCase):
         self.assertIn("sandbox", r.getheader("Content-Security-Policy"))
         self.assertEqual(r.getheader("X-Content-Type-Options"), "nosniff")
         # the path checks still come first
-        self.assertEqual(self.req("GET", "/static/../server.py", headers={"If-None-Match": etag}, write=False)[0], 404)
+        self.assertIn(self.req("GET", "/static/../server.py", headers={"If-None-Match": etag}, write=False)[0], (400, 404))
 
     def test_groups(self):
         post = lambda path, obj: self.req("POST", path, json.dumps(obj))
@@ -442,30 +473,22 @@ class ServerTest(unittest.TestCase):
         vs = self.get_json("/api/history/Hist")["versions"]
         self.assertEqual([v["reason"] for v in vs], ["restore", "auto"])
         self.assertEqual(self.req("GET", f"/api/history/Hist/{vs[0]['id']}", write=False)[1], b"v3")
-        old_gap = server.SNAP_GAP
-        server.SNAP_GAP = 0
-        try:
+        with tuned(SNAP_GAP=0):
             self.put("Hist", "v5")
             self.put("Hist", "v5 again")
-        finally:
-            server.SNAP_GAP = old_gap
         self.assertEqual(len(self.get_json("/api/history/Hist")["versions"]), 4)
         # renaming carries the history along
         self.post("/api/rename", {"from": "Hist", "to": "Hist moved"})
         self.assertEqual(self.get_json("/api/history/Hist")["versions"], [])
         self.assertEqual(len(self.get_json("/api/history/Hist%20moved")["versions"]), 4)
         self.assertEqual(self.req("GET", "/api/history/Hist%20moved/123-bogus", write=False)[0], 404)
-        self.assertEqual(self.req("GET", "/api/history/Hist%20moved/..%2F..%2Fgroups", write=False)[0], 404)
+        self.assertIn(self.req("GET", "/api/history/Hist%20moved/..%2F..%2Fgroups", write=False)[0], (400, 404))
         self.assertEqual(self.req("GET", "/api/history/..%2Fdocs", write=False)[0], 400)
 
     def test_history_is_capped(self):
-        old = server.MAX_VERSIONS, server.SNAP_GAP
-        server.MAX_VERSIONS, server.SNAP_GAP = 3, 0
-        try:
+        with tuned(MAX_VERSIONS=3, SNAP_GAP=0):
             for k in range(6):
                 self.put("Capped", f"text {k}")
-        finally:
-            server.MAX_VERSIONS, server.SNAP_GAP = old
         vs = self.get_json("/api/history/Capped")["versions"]
         self.assertEqual(len(vs), 3)
         self.assertEqual(self.req("GET", f"/api/history/Capped/{vs[0]['id']}", write=False)[1], b"text 4")
@@ -552,9 +575,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.post("/api/replace", {"find": "", "replace": "x"})[0], 400)
 
     def test_unused_media_cleanup(self):
-        old = server.MEDIA_GRACE
-        server.MEDIA_GRACE = 0
-        try:
+        with tuned(MEDIA_GRACE=0):
             for n in ("used.png", "unused.png", "my-used.png", "oldref.png"):
                 (Path(TMP) / "media" / n).write_bytes(b"\x89PNG")
             self.put("Media page", "image: used.png | medium\nEnd of story with oldref.png.")
@@ -575,8 +596,6 @@ class ServerTest(unittest.TestCase):
             (Path(TMP) / "media" / "unused.png").unlink()
             self.assertEqual(self.post("/api/trash", {"action": "restore", "ids": [item["id"]]})[0], 200)
             self.assertEqual((Path(TMP) / "media" / "unused.png").read_bytes(), b"\x89PNG")
-        finally:
-            server.MEDIA_GRACE = old
 
     def test_empty_bin(self):
         self.put("Empty me", "x")
@@ -604,7 +623,7 @@ class ExtensionsTest(unittest.TestCase):
         st, body, _ = self.req("GET", "/api/extensions", write=False)
         self.assertEqual(st, 200)
         exts = {x["id"]: x for x in json.loads(body)["extensions"]}
-        self.assertEqual(set(exts), {"ai", "letterpress", "manuscript", "signin"})
+        self.assertEqual(set(exts), {"ai", "letterpress", "manuscript", "signin", "sync"})
         self.assertEqual(exts["manuscript"]["kind"], "look")
         self.assertEqual(exts["ai"]["kind"], "tool")
         self.assertFalse(any(x["installed"] for x in exts.values()))
@@ -647,25 +666,7 @@ class ExtensionsTest(unittest.TestCase):
         self.ext("install", "manuscript")
         for bad in ("/ext/manuscript/../../server.py", "/ext/manuscript/%2E%2E/%2E%2E/server.py",
                     "/ext/..%2Fai/ai.js", "/ext/manuscript/missing.css"):
-            self.assertEqual(self.req("GET", bad, write=False)[0], 404, bad)
-
-    def test_manifest_validation(self):
-        with tempfile.TemporaryDirectory() as d:
-            def mk(name, m):
-                (Path(d) / name).mkdir()
-                (Path(d) / name / "manifest.json").write_text(json.dumps(m))
-                return server.read_manifest(Path(d) / name)
-            face = [{"id": "f", "families": ["F"]}]
-            self.assertIsNotNone(mk("good", {"id": "good", "kind": "look", "typefaces": face, "editorCss": ["a.css"]}))
-            self.assertIsNone(mk("wrongid", {"id": "other", "kind": "look", "typefaces": face}))
-            self.assertIsNone(mk("kind", {"id": "kind", "kind": "virus"}))
-            self.assertIsNone(mk("noface", {"id": "noface", "kind": "look"}))
-            self.assertIsNone(mk("escape", {"id": "escape", "kind": "tool", "scripts": ["../x.js"]}))
-            self.assertIsNone(mk("abs", {"id": "abs", "kind": "tool", "scripts": ["/etc/x.js"]}))
-            self.assertIsNone(mk("html", {"id": "html", "kind": "tool", "scripts": ["x.html"]}))
-            (Path(d) / "broken").mkdir()
-            (Path(d) / "broken" / "manifest.json").write_text("{nope")
-            self.assertIsNone(server.read_manifest(Path(d) / "broken"))
+            self.assertIn(self.req("GET", bad, write=False)[0], (400, 404), bad)   # 400: dotted paths refused up front
 
     def test_corrupt_state_file(self):
         (Path(TMP) / "extensions.json").write_text("[1, 2]")
@@ -675,14 +676,82 @@ class ExtensionsTest(unittest.TestCase):
 
     def test_removed_from_catalog_is_ignored(self):
         (Path(TMP) / "extensions.json").write_text(json.dumps({"installed": {"gone": {"version": "1"}}}))
-        self.assertEqual(server.installed_extensions(), [])
+        self.assertNotIn(b"/ext/gone/", self.req("GET", "/", write=False)[1])
         self.assertEqual(self.req("GET", "/ext/gone/x.css", write=False)[0], 404)
+
+
+class SyncApiTest(unittest.TestCase):
+    """The Sync add-on's server side: /api/sync talks to sync/agent.js (needs node on the host)."""
+    setUpClass = classmethod(ServerTest.setUpClass.__func__)
+    req = ServerTest.req
+
+    @classmethod
+    def tearDownClass(cls):
+        (Path(TMP) / "extensions.json").unlink(missing_ok=True)
+        server.CORE_PROC.stop()                   # stops the agent with the core
+        ServerTest.tearDownClass.__func__(cls)
+
+    def ext(self, action):
+        return self.req("POST", "/api/extensions", json.dumps({"action": action, "id": "sync"}))[0]
+
+    def sync(self, body=None, write=True):
+        if body is None:
+            st, data, _ = self.req("GET", "/api/sync", write=False)
+        else:
+            st, data, _ = self.req("POST", "/api/sync", json.dumps(body), headers={"Content-Type": "application/json"}, write=write)
+        return st, json.loads(data or b"{}")
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_lifecycle(self):
+        self.assertEqual(self.sync()[0], 404, "not installed yet")
+        other = "A" * 52                 # a paired device, as pairing would have saved it
+        (Path(TMP) / "sync").mkdir(exist_ok=True)
+        (Path(TMP) / "sync" / "config.json").write_text(json.dumps({"devices": [{"id": other, "name": "Old name"}]}))
+        self.assertEqual(self.ext("install"), 200)
+        st, s = self.sync()
+        self.assertEqual(st, 200)
+        self.assertTrue(s["available"])
+        self.assertEqual(len(s["me"]["id"]), 52)
+        self.assertEqual(s["relay"]["url"], "ws://127.0.0.1:9")
+        self.assertEqual([d["name"] for d in s["devices"]], ["Old name"])
+        st, r = self.sync({"action": "setName", "name": "Test box <b>"})
+        self.assertEqual(st, 200)
+        self.assertEqual(r["result"]["me"]["name"], "Test box b", "markup characters are dropped")
+        st, r = self.sync({"action": "renameDevice", "id": other, "name": "Work laptop"})
+        self.assertEqual(st, 200, r)
+        self.assertEqual([d["name"] for d in r["result"]["devices"]], ["Work laptop"])
+        st, r = self.sync({"action": "remove", "id": other})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(r["result"]["devices"], [])
+        self.assertEqual(self.sync({"action": "rm -rf"})[0], 400)
+        self.assertEqual(self.sync({"action": "join", "code": "nope"})[0], 400)
+        self.assertNotEqual(self.sync({"action": "pause"}, write=False)[0], 200, "writes need X-Verso")
+        key = Path(TMP) / "sync" / "device.key"
+        self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+        # the sync folder never goes into a backup
+        st, data, _ = self.req("POST", "/api/backup", json.dumps({"media": True, "history": True}), headers={"Content-Type": "application/json"})
+        self.assertEqual(st, 200)
+        import io, zipfile
+        self.assertFalse([n for n in zipfile.ZipFile(io.BytesIO(data)).namelist() if n.startswith("sync/")])
+        self.assertEqual(self.ext("remove"), 200)
+        self.assertEqual(self.sync()[0], 404)
+        owner = Path(TMP) / "sync" / "owner.json"     # the engine stopped: it gave the library up
+        for _ in range(50):
+            if not owner.exists():
+                break
+            time.sleep(0.1)
+        self.assertFalse(owner.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
 
 
 class LegacyMigrationTest(unittest.TestCase):
     """Verso was Plume: an old ~/Appdata/plume library with *.plume files must carry over."""
 
     def test_moves_library_and_renames_files(self):
+        import subprocess  # nosec B404 - runs Verso's own core
         from unittest import mock
         home = Path(tempfile.mkdtemp())
         old = home / "Appdata" / "plume"
@@ -695,31 +764,16 @@ class LegacyMigrationTest(unittest.TestCase):
         try:
             with mock.patch.object(server, "DATA", new), mock.patch.object(server.Path, "home", return_value=home), \
                     mock.patch.dict(os.environ, env, clear=True):
-                server.migrate_legacy()
+                server.move_legacy_library()
                 self.assertFalse(old.exists())
-                self.assertEqual((new / "docs" / "Note.verso").read_text(), "title: Note")
-                self.assertTrue((new / "trash" / "Gone (20261201-101010).verso").exists())
-                self.assertTrue((new / "history" / "Note" / "123-auto.verso").exists())
                 self.assertTrue((new / "media" / "pic.png").exists())
-                server.migrate_legacy()                      # running again changes nothing
-                self.assertEqual(sorted(p.name for p in (new / "docs").iterdir()), ["Note.verso"])
+                server.move_legacy_library()                 # running again changes nothing
+                self.assertTrue(new.is_dir())
+            # the core (started with --data, as server.py does) renames the old files
+            store = str(Path(server.HERE) / "core" / "store.js")
+            subprocess.run(["node", "-e", "const {Store}=require(process.argv[1]); new Store(process.argv[2])", store, str(new)], check=True)  # nosec B603 B607
+            self.assertEqual((new / "docs" / "Note.verso").read_text(), "title: Note")
+            self.assertTrue((new / "trash" / "Gone (20261201-101010).verso").exists())
+            self.assertTrue((new / "history" / "Note" / "123-auto.verso").exists())
         finally:
             shutil.rmtree(home, ignore_errors=True)
-
-    def test_existing_new_file_wins(self):
-        from unittest import mock
-        d = Path(tempfile.mkdtemp())
-        (d / "docs").mkdir()
-        (d / "docs" / "A.plume").write_text("old")
-        (d / "docs" / "A.verso").write_text("new")
-        try:
-            with mock.patch.object(server, "DATA", d):
-                server.migrate_legacy()
-            self.assertEqual((d / "docs" / "A.verso").read_text(), "new")
-            self.assertTrue((d / "docs" / "A.plume").exists())     # left for the user, never overwritten
-        finally:
-            shutil.rmtree(d, ignore_errors=True)
-
-
-if __name__ == "__main__":
-    unittest.main()

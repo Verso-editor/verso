@@ -1,18 +1,22 @@
 'use strict';
 /*
- * The /api routes of server.py, answered inside the desktop app (main.js serves them on verso://app/).
- * handle({method, path, query, header(name), body}) -> {status, body, type, headers}
- * Extra desktop routes: GET /api/graph (pages + [[links]] between them), GET /api/names (for [[ autocomplete).
+ * The /api routes: ONE copy for the web app (core/serve.js, behind server.py's sign-in) and the desktop app.
+ * handle({method, path, query, header(name), body, bodyFile?}) -> {status, body, type, headers} or
+ * {status, type, headers, file, remove} for a file on disk (a backup).
+ * GET /api/graph (pages + [[links]] between them), GET /api/names (for [[ autocomplete) are used by the desktop.
  * ext: the Store add-ons (extensions.js) for /api/extensions; optional.
+ * Locked pages (static/lock.js) are encrypted text: search finds them by name only, and to-dos, links,
+ * replace-in-all-pages and tags leave them out.
  */
 const fs = require('fs');
 const path = require('path');
-const zlib = require('zlib');
 const { Store, snippet, REASONS, MAX_VERSIONS, VERSION_RE } = require('./store');
 // static/zip.js: beside the app when installed (shared/), in the source tree otherwise
-const ZIP = require(fs.existsSync(path.join(__dirname, 'shared', 'zip.js')) ? './shared/zip.js' : '../static/zip.js');
+const os = require('os');
+const crypto = require('crypto');
+const { writeZip, readZip } = require('./zipfile');
 const MAX_TODOS = 2000;
-const MAX_BACKUP = 1024 * 1024 * 1024;
+const MAX_BACKUP = 4 * 1024 ** 3 - 1;      // no zip64: one backup file is at most 4 GB
 const MEDIA_FILE_RE = /^[\p{L}\p{N}\p{M}_-]{1,100}\.[A-Za-z0-9]{2,5}$/u;
 const MEDIA_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif', '.mp4', '.webm', '.ogg', '.mp3']);
 
@@ -37,7 +41,7 @@ function makeApi(store, ext = null) {
       return json(200, S.liveNames().map(n => {
         const st = fs.statSync(S.docPath(n));
         return { name: n, modified: st.mtimeMs / 1000, size: st.size, group: groups[n] || '',
-          tags: Store.pageTags(headText(S.docPath(n))), pinned: pins.has(n) };
+          tags: Store.pageTags(headText(S.docPath(n))), pinned: pins.has(n), locked: Store.isLocked(headText(S.docPath(n), 16)) };
       }).sort((a, b) => b.modified - a.modified));
     }
     if (path === '/api/groups') return json(200, { groups: [...S.loadGroups().groups].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())) });
@@ -60,17 +64,19 @@ function makeApi(store, ext = null) {
     return err(404, 'not found');
   }
 
-  function headText(f) {
+  function headText(f, size = 65536) {
     const fd = fs.openSync(f, 'r');
-    try { const b = Buffer.alloc(65536), n = fs.readSync(fd, b, 0, b.length, 0); return b.subarray(0, n).toString('utf8'); } finally { fs.closeSync(fd); }
+    try { const b = Buffer.alloc(size), n = fs.readSync(fd, b, 0, b.length, 0); return b.subarray(0, n).toString('utf8'); } finally { fs.closeSync(fd); }
   }
+  /** A page's text, or null for a locked page (nothing in it can be searched or linked). */
+  const openText = n => { const t = S.read(n); return Store.isLocked(t) ? null : t; };
 
   function todos() {
     const groups = S.loadGroups().docs, pins = S.loadPins(), out = [];
     const order = new Map(pins.map((n, k) => [n, k]));
     const names = S.liveNames().sort((a, b) => (order.get(a) ?? order.size) - (order.get(b) ?? order.size) || a.toLowerCase().localeCompare(b.toLowerCase()));
     for (const n of names) {
-      for (const [line, text] of Store.openTodos(S.read(n))) {
+      for (const [line, text] of Store.openTodos(openText(n) || '')) {
         out.push({ name: n, group: groups[n] || '', line, text });
         if (out.length >= MAX_TODOS) return json(200, { items: out, more: true });
       }
@@ -92,7 +98,7 @@ function makeApi(store, ext = null) {
     try { return makeBackup(req); } catch (e) {
       if (e.message !== 'too large') throw e;
       // a bigger one could be made but not read back in here (restore takes at most MAX_BACKUP)
-      return err(413, 'The library is too big for one backup file here (over 1 GB or 65,535 files). Untick History, or pictures and videos, and try again.');
+      return err(413, 'The library is too big for one backup file (over 4 GB or 65,535 files). Untick History, or pictures and videos, and try again.');
     }
   }
 
@@ -103,7 +109,7 @@ function makeApi(store, ext = null) {
       const st = fs.statSync(f);
       total += st.size;
       if (total > MAX_BACKUP || files.length >= 0xFFFF) throw new Error('too large');
-      files.push({ name, data: fs.readFileSync(f), date: st.mtime });
+      files.push({ name, file: f, date: st.mtime });
     };
     const names = S.liveNames();
     for (const n of names) add(`docs/${n}.verso`, S.docPath(n));
@@ -122,30 +128,46 @@ function makeApi(store, ext = null) {
       }
     }
     files.push({ name: 'verso-backup.json', data: JSON.stringify({ verso_backup: 1, made: new Date().toISOString(), pages: names.length }) });
-    const body = Buffer.from(ZIP.zip(files, { deflate: b => zlib.deflateRawSync(b) }));
+    // written to a temp file one entry at a time (a library with videos can be GBs), sent, then deleted
+    const out = path.join(os.tmpdir(), `verso-backup-${process.pid}-${crypto.randomBytes(6).toString('hex')}.zip`);
+    try { writeZip(out, files); } catch (e) { fs.rmSync(out, { force: true }); throw e; }
     const day = new Date().toISOString().slice(0, 10);
-    return { status: 200, body, type: 'application/zip', headers: { 'Content-Disposition': `attachment; filename="verso-backup-${day}.zip"` } };
+    return { status: 200, file: out, remove: true, type: 'application/zip', headers: { 'Content-Disposition': `attachment; filename="verso-backup-${day}.zip"` } };
   }
 
-  /** Bring a backup back, as server.py restore(): never overwrites or deletes anything. */
-  function restore(body) {
-    if (body.length > MAX_BACKUP) return err(413, 'This backup is over 1 GB, too large to restore in the desktop app. Restore it in the web app instead.');
-    let entries;
-    try { entries = ZIP.unzip(body, { inflate: (b, size) => zlib.inflateRawSync(b, { maxOutputLength: Math.max(size, 1) }), maxTotal: MAX_BACKUP, maxFile: MAX_MEDIA }); } catch (e) {
-      return err(400, e.message === 'too large' ? 'This backup is too large to restore here.' : 'This is not a Verso backup (.zip) file.');
+  /** Bring a backup back: never overwrites or deletes anything. `body`: the .zip (Buffer), or `file`: its path. */
+  function restore(body, file) {
+    let tmp = null;
+    if (!file) {
+      if (body.length > MAX_BACKUP) return err(413, 'This backup is too large to restore (over 4 GB).');
+      tmp = file = path.join(os.tmpdir(), `verso-restore-${process.pid}-${crypto.randomBytes(6).toString('hex')}.zip`);
+      fs.writeFileSync(file, body, { mode: 0o600 });
     }
-    const by = new Map(entries.map(e => [e.name, e.data]));
+    let entries;
+    try {
+      try { entries = readZip(file, { maxTotal: 8 * 1024 ** 3, maxFile: MAX_MEDIA }); } catch (e) {
+        return err(400, e.message === 'too large' ? 'This backup is too large to restore here.' : 'This is not a Verso backup (.zip) file.');
+      }
+      try { return restoreEntries(entries); } finally { entries.close(); }
+    } finally { if (tmp) fs.rmSync(tmp, { force: true }); }
+  }
+  function restoreEntries(entries) {
+    // an entry is read when it is used (and a damaged one is skipped), so the backup never sits in memory whole
+    const readOk = e => { try { return e.read(); } catch { return null; } };
+    const by = new Map(entries.map(e => [e.name, e]));
     if (!by.has('verso-backup.json')) return err(400, 'This .zip is not a Verso backup: it has no verso-backup.json.');
-    const jsonOf = n => { try { const v = JSON.parse(Buffer.from(by.get(n) || '{}').toString('utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+    const jsonOf = n => { try { const v = JSON.parse(Buffer.from(by.has(n) ? by.get(n).read() : '{}').toString('utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
     const added = [], kept = [], skipped = [];
     let same = 0, media = 0;
     const utf8 = new TextDecoder('utf-8', { fatal: true });
     // one page whatever the case of its name (as copy, rename and the Bin): "lab notes" is the library's "Lab notes"
     const live = new Map(S.liveNames().map(x => [x.toLowerCase(), x]));
-    for (const { name: n, data } of entries) {
+    for (const e of entries) {
+      const n = e.name;
       if (n.startsWith('docs/') && n.endsWith('.verso') && n.split('/').length === 2) {
         let name = n.slice(5, -6);
-        if (!valid(name) || data.length > MAX_DOC) { skipped.push(n); continue; }
+        const data = e.size <= MAX_DOC && valid(name) ? readOk(e) : null;
+        if (!data) { skipped.push(n); continue; }
         try { utf8.decode(data); } catch { skipped.push(n); continue; }
         const buf = Buffer.from(data);
         if (!live.has(name.toLowerCase())) { S.writeAtomic(S.docPath(name), buf); live.set(name.toLowerCase(), name); added.push(name); continue; }
@@ -156,6 +178,8 @@ function makeApi(store, ext = null) {
         const f = n.slice(6);
         if (!MEDIA_FILE_RE.test(f) || !MEDIA_EXT.has(path.extname(f).toLowerCase())) { skipped.push(n); continue; }
         if (fs.existsSync(S.p('media', f))) continue;
+        const data = readOk(e);
+        if (!data) { skipped.push(n); continue; }
         fs.writeFileSync(S.p('media', f), data);
         media++;
       } else if (!(n.startsWith('history/') || ['groups.json', 'pins.json', 'extensions.json', 'verso-backup.json'].includes(n))) skipped.push(n);
@@ -164,7 +188,8 @@ function makeApi(store, ext = null) {
     // library now has; an existing version id is left alone; each page keeps at most MAX_VERSIONS.
     let history = 0;
     const grew = new Set();
-    for (const { name: n, data } of entries) {
+    for (const e of entries) {
+      const n = e.name;
       if (!n.startsWith('history/')) continue;
       const parts = n.split('/');
       if (parts.length !== 3 || !parts[2].endsWith('.verso')) { skipped.push(n); continue; }
@@ -174,7 +199,8 @@ function makeApi(store, ext = null) {
       if (!name) continue;   // history of a page in neither the library nor the backup (e.g. one in the Bin)
       const target = path.join(S.histDir(name), vid + '.verso');
       if (fs.existsSync(target)) continue;
-      if (data.length > MAX_DOC) { skipped.push(n); continue; }
+      const data = e.size <= MAX_DOC ? readOk(e) : null;
+      if (!data) { skipped.push(n); continue; }
       try { utf8.decode(data); } catch { skipped.push(n); continue; }
       fs.mkdirSync(S.histDir(name), { recursive: true });
       S.writeAtomic(target, Buffer.from(data));
@@ -197,7 +223,7 @@ function makeApi(store, ext = null) {
     if (!words.length) return json(200, { results: [] });
     const groups = S.loadGroups().docs, out = [];
     for (const n of S.liveNames()) {
-      const text = S.read(n), low = text.toLowerCase(), nl = n.toLowerCase();
+      const text = openText(n) ?? '', low = text.toLowerCase(), nl = n.toLowerCase();
       const inName = words.every(w => nl.includes(w));
       if (!inName && !words.every(w => low.includes(w) || nl.includes(w))) continue;
       let count = 0;
@@ -219,7 +245,7 @@ function makeApi(store, ext = null) {
     const want = name.toLowerCase(), out = [];
     for (const n of S.liveNames()) {
       if (n === name) continue;
-      const l = Store.links(S.read(n)).find(x => x.target.toLowerCase() === want);
+      const l = Store.links(openText(n) || '').find(x => x.target.toLowerCase() === want);
       if (l) out.push({ name: n, line: l.line, text: snippet(l.text, l.at) });
     }
     return json(200, { links: out });
@@ -230,7 +256,7 @@ function makeApi(store, ext = null) {
     const groups = S.loadGroups().docs, edges = [], missing = new Set();
     for (const n of names) {
       const seen = new Set();
-      for (const l of Store.links(S.read(n))) {
+      for (const l of Store.links(openText(n) || '')) {
         const to = lower.get(l.target.toLowerCase()) || l.target;
         if (!to || seen.has(to) || to === n) continue;
         seen.add(to);
@@ -248,6 +274,16 @@ function makeApi(store, ext = null) {
     const f = S.p('history', name, vid + '.verso');
     if (!/^\d{1,20}-[a-z]+$/.test(vid) || !fs.existsSync(f)) return err(404, 'no such version');
     return { status: 200, body: fs.readFileSync(f), type: 'text/plain; charset=utf-8' };
+  }
+
+  /** POST /api/history/clear {name}: delete every earlier version of a page (after locking it). */
+  function historyClear(req) {
+    const name = req.name;
+    if (!valid(name)) return err(400, 'bad name');
+    if (!S.exists(name)) return err(404, 'no such document');
+    const n = S.listVersions(name).length;
+    fs.rmSync(S.histDir(name), { recursive: true, force: true });
+    return json(200, { ok: true, removed: n });
   }
 
   function put(path, header, body) {
@@ -273,8 +309,8 @@ function makeApi(store, ext = null) {
     return ok();
   }
 
-  function postRoutes(path, header, body) {
-    if (path === '/api/backup/restore') return restore(body);
+  function postRoutes(path, header, body, bodyFile) {
+    if (path === '/api/backup/restore') return restore(body, bodyFile);
     if (path === '/api/media') {
       let name = S.safeMediaName(decodeURIComponent(header('x-filename') || ''));
       if (!name) return err(415, 'unsupported file type');
@@ -287,7 +323,7 @@ function makeApi(store, ext = null) {
     if (!req || typeof req !== 'object' || Array.isArray(req)) return err(400, 'bad json');
     const h = { '/api/rename': rename, '/api/copy': copyDocs, '/api/trash': trashPost, '/api/replace': replace,
       '/api/media/clean': mediaClean, '/api/groups': r => groupsPost(r, false), '/api/move': r => groupsPost(r, true),
-      '/api/pin': pin, '/api/backup': backup,
+      '/api/pin': pin, '/api/backup': backup, '/api/history/clear': historyClear,
       '/api/extensions': r => (ext ? json(...ext.post(r)) : err(404, 'not found')) }[path];
     return h ? h(req) : err(404, 'not found');
   }
@@ -426,7 +462,8 @@ function makeApi(store, ext = null) {
     const out = [];
     for (const n of S.liveNames()) {
       if ((only && !only.includes(n)) || skip.has(n)) continue;
-      const text = S.read(n);
+      const text = openText(n);
+      if (text === null) continue;          // a locked page: its text can't be searched or changed here
       let count = 0;
       const next = text.replace(rx, () => { count++; return repl; });
       if (!count) continue;
@@ -458,7 +495,7 @@ function makeApi(store, ext = null) {
     return json(200, { ok: true, moved });
   }
 
-  return function handle({ method, path, query, header, body }) {
+  return function handle({ method, path, query, header, body, bodyFile = null }) {
     try {
       if (method === 'GET' || method === 'HEAD') return getRoutes(path, query || new URLSearchParams());
       if (header('x-verso') !== '1') return err(403, 'missing X-Verso header');
@@ -469,7 +506,7 @@ function makeApi(store, ext = null) {
         S.trashDoc(name);
         return json(200, { ok: true });
       }
-      if (method === 'POST') return postRoutes(path, header, body);
+      if (method === 'POST') return postRoutes(path, header, body, bodyFile);
       return err(405, 'method not allowed');
     } catch (e) {
       return err(500, e.message);
@@ -477,4 +514,4 @@ function makeApi(store, ext = null) {
   };
 }
 
-module.exports = { makeApi };
+module.exports = { makeApi, MAX_BACKUP };

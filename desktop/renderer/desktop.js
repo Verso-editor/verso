@@ -110,7 +110,13 @@
 
   // ----------------------------------------- the main process talks to us
   desktop.onCommand(id => run(id));
-  desktop.onFlush(() => P.save());
+  // true when nothing typed is left unsaved. While the conflict bar shows, autosave is paused: any text
+  // that differs from the last save counts as unsaved until the user picks Keep mine or Use the other version.
+  desktop.onFlush(async () => {
+    await P.save();
+    const s = P.state;
+    return !s.current || s.current === P.GUIDE || P.src.value === s.saved;
+  });
   // The bundled AI helper is up: static/ai.js shows the AI button.
   desktop.onAiReady(() => window.dispatchEvent(new CustomEvent('verso:ai-ready')));
   // Another program (or the web app) changed the library: refresh the list and the open page.
@@ -140,6 +146,8 @@
   if (htmlBtn) htmlBtn.textContent = 'Save as HTML file…';
   const docxBtn = document.querySelector('[data-export="docx"]');
   if (docxBtn) docxBtn.textContent = 'Save as Word file…';
+  const mdBtn = document.querySelector('[data-export="md"]');
+  if (mdBtn) mdBtn.textContent = 'Save as Markdown file…';
   const exportMenu = $('exportMenu');
   exportMenu.prepend(el('button', { textContent: 'Save as PDF…', onclick: () => { exportMenu.hidden = true; run('export-pdf'); } }));
   exportMenu.append(el('button', { textContent: 'Export pages as a website…', onclick: () => { exportMenu.hidden = true; run('export-site'); } }));

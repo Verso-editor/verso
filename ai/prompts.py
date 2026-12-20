@@ -54,6 +54,14 @@ def rewrite(text: str, how: str) -> tuple:
     return _system(task + " The text is Verso; answer in Verso."), f"<text>\n{text}\n</text>"
 
 
+def write(request: str) -> tuple:
+    task = ("Write new Verso content that does what the user's request (in the <request> tag) asks for, "
+            "e.g. a guide, a checklist, a page of notes or a table. Make it complete and correct, and use the "
+            "Verso features that fit: headings, steps, lists, tables, callouts, code blocks. Reply with the new "
+            "content only, without remarks about the request.")
+    return _system(task), f"<request>\n{request.strip()}\n</request>"
+
+
 def convert(text: str) -> tuple:
     task = ("Convert the material (rough notes, Markdown, plain text or pasted web text) into a well-formed "
             "Verso document. Use the Verso features that fit: headings, lists, tables, callouts, code blocks, steps.")

@@ -26,8 +26,12 @@ The app opens the full language guide (`static/guide.verso`) as a read-only play
 - Folders, tags, pinned pages, search, backlinks, and a to-do list gathered from every page
 - Page history, a Bin, and protection against two edits overwriting each other
 - Table editing in a grid, and pasting from web pages or Word that keeps the formatting
-- Export to HTML, PDF and Word; back up the whole library to one `.zip`
-- Optional add-ons: an **AI helper** and **sign-in** with two-step verification
+- Export to HTML, PDF, Word and Markdown (for Obsidian, GitHub and other Markdown apps); back up the whole
+  library to one `.zip`
+- Type `/` to insert a block, start pages from templates, and a *Today* page for daily notes
+- Import from Obsidian, Notion, Evernote and Markdown, with folders, links and pictures
+- Lock a page with a password (it is encrypted before it is saved); share a page with a secret link (web app)
+- Optional add-ons: **Sync** between your devices, an **AI helper**, and **sign-in** with two-step verification
 
 ![The Verso app: pages and folders on the left, the Verso text in the middle, the finished page on the right](docs/screenshots/editor.png)
 
@@ -37,7 +41,7 @@ The app opens the full language guide (`static/guide.verso`) as a read-only play
 
 ## Get started
 
-**Web app** (Python 3.8+, standard library only):
+**Web app** (Python 3.8+, standard library only, and Node.js 18+):
 
 ```bash
 python3 server.py          # then open http://localhost:8470
@@ -56,7 +60,11 @@ mkdir -p ~/Appdata/verso && podman compose up -d --build
 
 **Desktop app** (Electron, in `desktop/`), with tabs, quick open, an outline and templates:
 
-- Linux: `desktop/install.sh`
+- Linux: download the AppImage (runs on most Linux systems), the `.deb` (Debian, Ubuntu, Mint) or the
+  `.rpm` (Fedora, openSUSE) from [Releases](https://github.com/Verso-editor/verso/releases). Or run it
+  from this folder with `desktop/install.sh`, or build the installers yourself: `desktop/build-linux.sh`
+  puts them in `desktop/dist/` (needs Podman or Docker; the build runs in a container, so nothing else
+  has to be installed)
 - Windows 10/11, x64 or ARM64: download the installer, the portable `.exe` or the `.zip` from
   [Releases](https://github.com/Verso-editor/verso/releases), or build it yourself:
 
@@ -76,17 +84,50 @@ then *Run anyway*. See the [code signing policy](CODE_SIGNING.md) for the releas
 | Pages | `~/Appdata/verso` | `Documents\Verso` |
 | Desktop app settings | `~/Appdata/verso-desktop` | `%APPDATA%\Verso` |
 
-Set `VERSO_DATA` to use another folder; start both apps with the same one to share a library. Pages are plain `.verso` text files, so any backup tool or
-`git` works on them.
+In the desktop app, *File > Change library folder…* puts your pages somewhere else, for example on
+another drive. Pick a folder that already has Verso pages to open it, or an empty one and choose
+*Move my notes there* (everything is copied and checked; the old folder keeps it all as a backup,
+except that this device's Sync moves along, so the old folder would pair as a new device) or *Start a
+new library there*. If the folder is missing or empty when the app starts (a drive that isn't plugged
+in), it asks what to do instead of starting an empty library.
+*Ask your notes* (AI) reads the library the AI helper was started with: the helper the desktop app
+starts itself follows the app, but one installed on its own (`ai/install.sh`) keeps its folder until you
+reinstall it with `VERSO_DATA` set to the new one.
+
+Set `VERSO_DATA` to use another folder; it wins over the desktop app's choice. Start both apps with
+the same one to share a library. Pages are plain `.verso` text files, so any backup tool or `git`
+works on them.
+
+## Updates
+
+The desktop app can tell you when a new version is out: *Help > Check for updates…* asks GitHub for
+the newest release and, if it is newer, shows what changed and a *Download* button that opens the
+release page. Tick *Help > Check for updates when Verso starts* to have it look once a day; this is
+off until you turn it on, because the check contacts GitHub (which sees your internet address). Verso
+never downloads or installs anything by itself.
 
 ## AI helper (optional)
 
-Rewrite, convert, draw diagrams and ask questions about your notes. It uses your own Claude Code
+Rewrite, write new text (even on a blank page), convert, draw diagrams and ask questions about your notes. It uses your own Claude Code
 login or a local OpenAI-compatible model, needs no API key, and stays off until you turn it on in
 *AI > AI settings*.
 
 - Windows desktop app: included. It needs Python 3.8+ installed.
 - Otherwise: `ai/install.sh` (Linux) or `ai\install.ps1` (Windows) installs it on its own.
+
+## Sync (optional)
+
+Install **Sync** from *Extensions* to keep your pages, folders and pins the same on all your devices,
+at home or away, like Syncthing. Pair two devices once: on one, open *Sync* and press *Show a code*;
+on the other, type that code. From then on they sync whenever both are on.
+
+- Devices reach each other through a relay, encrypted end to end: the relay passes the data on but
+  cannot read it. The standard relay is `relay.versoeditor.co.za`; you can run your own
+  (`node sync/relay.js`, or `sync/relay.compose.yaml`). See [docs/relay.md](docs/relay.md).
+- If a page was changed on two devices at once, the newer text wins and the other one is kept in the
+  page's *History*. A page deleted on one device goes to the *Bin* on the others.
+- Pictures, *History* and the *Bin* travel too (big pictures in pieces).
+- The web app runs sync on its server, which needs Node.js (the container has it).
 
 ## Sign in (optional, web app)
 
@@ -104,6 +145,10 @@ Passkeys and QR codes need `pip install -r requirements.txt`. If you're locked o
   `VERSO_HOSTS=your.host.name`.
 - The preview runs in a sandboxed frame with scripts turned off.
 - An outdated save is refused and kept as a separate version, so nothing is overwritten silently.
+- Locked pages are encrypted in the editor (PBKDF2-SHA-256, 600,000 rounds, then AES-256-GCM) before
+  they are saved. The password never leaves the editor; a forgotten password can't be recovered.
+- A shared page is served on its own, sandboxed (it can't reach the editor or your sign-in), with only
+  the pictures it shows. Anyone who has the link can read it: stop sharing to end the link.
 
 ## Code signing policy
 
@@ -115,7 +160,9 @@ releases, and what the app sends over the network: [CODE_SIGNING.md](CODE_SIGNIN
 
 ```bash
 node --test tests/verso.test.js           # the language
+node --test tests/core.test.js            # the library core both apps share
 python3 -m unittest discover -s tests     # server, sign-in, AI helper
+node --test tests/sync.test.js            # sync: a real relay and two libraries
 cd desktop && npm test                    # desktop app (the end-to-end test needs Linux)
 ```
 

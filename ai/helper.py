@@ -180,16 +180,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(409, {"error": "AI is off. Turn it on in AI settings."})
         if not cfg["features"].get(feature):
             return self.reply(409, {"error": f"“{config.FEATURES[feature]}” is switched off in AI settings."})
-        text = str(data.get("text") or data.get("question") or data.get("description") or "")
+        text = str(data.get("text") or data.get("question") or data.get("description") or data.get("request") or "")
         if not text.strip():
             return self.reply(400, {"error": "nothing to work on"})
         if feature == "ask" and len(text.strip()) > MAX_QUESTION:
             return self.reply(400, {"error": f"A question can be at most {MAX_QUESTION} characters."})
+        if feature == "write" and len(text.strip()) > MAX_HOW:
+            return self.reply(400, {"error": f"A request can be at most {MAX_HOW} characters."})
         how = str(data.get("how") or "clearer")
         if feature == "rewrite" and len(how.strip()) > MAX_HOW:
             return self.reply(400, {"error": f"An instruction can be at most {MAX_HOW} characters."})
         if feature == "rewrite":
             system, prompt = prompts.rewrite(text, how)
+        elif feature == "write":
+            system, prompt = prompts.write(text)
         elif feature == "convert":
             system, prompt = prompts.convert(text)
         elif feature == "diagram":

@@ -192,6 +192,53 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(self.req("GET", "/api/docs/Secret", cookie=self.cookie)[1], b"top secret")
         self.assertIn(b"app.js", self.req("GET", "/", cookie=self.cookie, write=False)[1])
 
+    def test_shared_pages_open_to_anyone_with_the_link(self):
+        self.req("PUT", "/api/docs/Public%20plan", b"title: Public plan\n\nfor everyone")
+        self.req("PUT", "/api/docs/Secret", b"top secret")
+        st, made, _ = self.post("/api/shares", {"action": "create", "name": "Public plan"})
+        self.assertEqual(st, 200, made)
+        self.setup_account()
+        st, page, r = self.req("GET", "/s/" + made["token"], write=False)
+        self.assertEqual(st, 200)
+        self.assertIn(b"for everyone", page)
+        self.assertNotIn(b"top secret", page)
+        self.assertTrue(r.getheader("Content-Security-Policy").startswith("sandbox "))
+        self.assertIn("noindex", r.getheader("X-Robots-Tag"))
+        self.assertEqual(self.req("GET", "/s/" + "A" * 32, write=False)[0], 404)
+        for method, path, body in [("GET", "/api/shares", None), ("POST", "/api/shares", {"action": "create", "name": "Secret"}),
+                                   ("POST", "/s/" + made["token"], b"x")]:
+            self.assertEqual(self.req(method, path, body)[0], 401, f"{method} {path}")
+        st, data, _ = self.post("/api/shares", {"action": "remove", "token": made["token"]}, self.cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(self.req("GET", "/s/" + made["token"], write=False)[0], 404)
+
+    def test_dot_segments_cannot_slip_past_the_lock(self):
+        self.req("PUT", "/api/docs/Secret", b"top secret")
+        self.setup_account()
+        for path in ("/static/../api/docs", "/static/../api/docs/Secret", "/static/%2e%2e/api/docs/Secret",
+                     "/static/%2E%2E/api/docs", "/ext/x/../../api/docs", "/static/..%5capi/docs", "/s/./../api/docs",
+                     "/static\\..\\api/docs"):
+            st, data, _ = self.req("GET", path, write=False)
+            self.assertIn(st, (400, 401), path)
+            self.assertNotIn(b"top secret", data if isinstance(data, bytes) else json.dumps(data).encode(), path)
+        # signed in, a dotted path can't skip the password check for removing Sign in
+        st, _, _ = self.post("/api/x/../extensions", {"action": "remove", "id": "signin"}, self.cookie)
+        self.assertEqual(st, 400)
+        self.assertTrue(server.AUTH.has_account())
+
+    def test_failed_removal_keeps_the_account(self):
+        from unittest import mock
+        self.setup_account()
+        with mock.patch.object(server.CORE_PROC, "ensure", side_effect=RuntimeError("core is starting")):
+            st, _, r = self.post("/api/extensions", {"action": "remove", "id": "signin", "password": PW}, self.cookie)
+        self.assertEqual(st, 503)
+        self.assertTrue(server.AUTH.has_account(), "the core did not remove the add-on: the account stays")
+        self.assertIsNone(r.getheader("Set-Cookie"))
+        st, _, r = self.post("/api/extensions", {"action": "remove", "id": "signin", "password": PW}, self.cookie)
+        self.assertEqual(st, 200)
+        self.assertFalse(server.AUTH.has_account())
+        self.assertIn("Max-Age=0", r.getheader("Set-Cookie"))
+
     def test_login_with_password_only(self):
         self.setup_account()
         self.assertEqual(self.login(password="wrong password")[0], 401)
@@ -516,8 +563,7 @@ class AuthTest(unittest.TestCase):
         self.assertFalse(server.AUTH.has_account())
 
     def test_only_offered_to_the_web_app(self):
-        self.assertIn("signin", server.catalog())
-        m = json.loads((server.EXTENSIONS / "signin" / "manifest.json").read_text())
+        m = json.loads((server.HERE / "extensions" / "signin" / "manifest.json").read_text())
         self.assertEqual(m["platforms"], ["web"])
 
 

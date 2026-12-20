@@ -14,7 +14,7 @@
   const AI = 'http://127.0.0.1:8472';
   const $ = id => document.getElementById(id);
   const { src, state, toast } = V;
-  const job = { kind: '', body: null, start: 0, end: 0, original: '', result: '', view: 'diff', busy: false, timer: 0 };
+  const job = { kind: '', body: null, start: 0, end: 0, original: '', page: '', doc: '', result: '', view: 'diff', busy: false, timer: 0 };
 
   // --------------------------------------------------------------- the markup
   // The AI button sits just before Theme in the top bar; the dialogs go at the end of the page.
@@ -29,6 +29,7 @@
           <button data-ai="rewrite" data-how="structure"><span><b>Better structure</b><small>Headings, lists, callouts where they help</small></span></button>
           <button data-ai="rewrite" data-how="custom"><span><b>Your own instruction…</b><small>Say how to rewrite it</small></span></button>
           <p class="menu-label">Create</p>
+          <button data-ai="write"><span><b>Write…</b><small>Say what to write; it goes in at the cursor, also on a blank page</small></span></button>
           <button data-ai="convert"><span><b>Convert to Verso</b><small>Notes or Markdown: the selection, or the whole page</small></span></button>
           <button data-ai="diagram"><span><b>Diagram…</b><small>Describe it; a diagram: block goes in at the cursor</small></span></button>
           <p class="menu-label">Your notes</p>
@@ -176,6 +177,10 @@ Example: llama3.1:8b (in Ollama, ollama list shows the names you have).">Model n
     if (f === 'ask') return openAsk();
     if (f === 'diagram') return askFor('Diagram', 'Describe the diagram: the boxes and how they connect.', d => run('diagram', { description: d }), 0,
       'the laptop connects to the router over Wi-Fi, the router to the server, and the server backs up to a NAS');
+    if (f === 'write' || (f === 'rewrite' && b.dataset.how === 'custom' && !src.value.trim() && !$('aiMenu').querySelector('[data-ai="write"]').disabled)) {
+      return askFor('Write', 'What should the AI write?', req => run('write', { request: req }), MAX_HOW,
+        'a guide on how to upgrade an Ubuntu server');
+    }
     if (f === 'rewrite' && b.dataset.how === 'custom') {
       return askFor('Rewrite', 'How should the AI rewrite the text?', how => startEdit('rewrite', how), MAX_HOW,
         'friendlier, for someone new to this, and turn the steps into a numbered list');
@@ -185,7 +190,7 @@ Example: llama3.1:8b (in Ollama, ollama list shows the names you have).">Model n
   document.addEventListener('click', () => { $('aiMenu').hidden = true; });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') $('aiMenu').hidden = true; });
 
-  // Character limits (the helper checks the same): "Ask your notes" 100, "Your own instruction" 1000.
+  // Character limits (the helper checks the same): "Ask your notes" 100, "Your own instruction" and "Write" 1000.
   const MAX_QUESTION = 100, MAX_HOW = 1000;
   /** "37 / 100" by a box with a limit, red at the limit. */
   function counter(input, out) {
@@ -196,7 +201,7 @@ Example: llama3.1:8b (in Ollama, ollama list shows the names you have).">Model n
   }
   $('aiPromptInput').addEventListener('input', () => counter($('aiPromptInput'), $('aiPromptCount')));
   $('aiAskInput').addEventListener('input', () => counter($('aiAskInput'), $('aiAskCount')));
-  /** A one-field question (custom instruction, diagram description), then fn(answer). max: a character limit. */
+  /** A one-field question (custom instruction, write request, diagram description), then fn(answer). max: a character limit. */
   function askFor(title, label, fn, max = 0, example = '') {
     $('aiPromptTitle').textContent = title;
     $('aiPromptLabel').textContent = label + (max ? ` (up to ${max} characters)` : '');
@@ -224,12 +229,12 @@ Example: llama3.1:8b (in Ollama, ollama list shows the names you have).">Model n
   }
 
   // ------------------------------------------------------------ review dialog
-  const TITLES = { rewrite: 'AI rewrite', convert: 'Convert to Verso', diagram: 'Diagram' };
+  const TITLES = { rewrite: 'AI rewrite', write: 'AI write', convert: 'Convert to Verso', diagram: 'Diagram' };
 
   async function run(kind, body) {
     if (job.busy) return toast('The AI is still working on the last request.');
-    if (kind === 'diagram') job.start = job.end;          // a diagram goes in at the cursor, nothing is replaced
-    Object.assign(job, { kind, body, original: src.value.slice(job.start, job.end), result: '', busy: true });
+    if (kind === 'diagram' || kind === 'write') job.start = job.end;   // new text goes in at the cursor, nothing is replaced
+    Object.assign(job, { kind, body, original: src.value.slice(job.start, job.end), page: src.value, doc: state.current, result: '', busy: true });
     $('aiReviewTitle').textContent = TITLES[kind];
     $('aiAccept').disabled = true;
     $('aiRetry').disabled = true;
@@ -241,7 +246,8 @@ Example: llama3.1:8b (in Ollama, ollama list shows the names you have).">Model n
     job.timer = setInterval(() => { $('aiStatus').textContent = `Working… ${Math.round((Date.now() - t0) / 1000)} s`; }, 500);
     try {
       const r = await ai('POST', '/' + kind, body);
-      job.result = kind === 'diagram' ? '\n' + r.text.trim() + '\n' : r.text;
+      job.result = kind === 'diagram' || (kind === 'write' && src.value.trim()) ? '\n' + r.text.trim() + '\n'
+        : kind === 'write' ? r.text.trim() + '\n' : r.text;
       $('aiText').value = job.result;
       $('aiStatus').textContent = `${r.seconds} s` + (r.usage_pct != null ? ` · Pro allowance ${Math.round(r.usage_pct)}% used` : '');
       $('aiAccept').disabled = false;
@@ -293,19 +299,31 @@ Example: llama3.1:8b (in Ollama, ollama list shows the names you have).">Model n
     close('aiReview');
   };
 
+  /** Where the AI text goes now (-1: not safe to put it in). The page may have changed while the AI worked:
+   *  a rewrite looks for its original text again; new text (Write, Diagram), which replaces nothing, keeps
+   *  its spot only while the text before it, or after it, is unchanged. */
+  function acceptAt() {
+    if (state.current !== job.doc) return -1;
+    if (src.value === job.page) return job.start;
+    if (job.original) return src.value.slice(job.start, job.end) === job.original ? job.start : src.value.indexOf(job.original);
+    const before = job.page.slice(0, job.start), after = job.page.slice(job.start);
+    if (src.value.startsWith(before)) return job.start;
+    if (src.value.endsWith(after)) return src.value.length - after.length;
+    return -1;
+  }
+
   /** Put the AI text in place of what it was made from. The page is saved first, so the server's
    *  "ai" version holds exactly the text from before; Ctrl+Z also undoes it. */
   $('aiAccept').onclick = async () => {
     const text = $('aiText').value;
-    let start = job.start, end = job.end;
-    if (src.value.slice(start, end) !== job.original) {            // the page changed while the AI worked
-      const at = job.original ? src.value.indexOf(job.original) : -1;
-      if (at < 0) {
-        await navigator.clipboard.writeText(text).catch(() => {});
-        return toast('The page changed while the AI worked, so nothing was replaced. The AI text is on the clipboard.', 6000);
-      }
-      start = at; end = at + job.original.length;
+    const where = acceptAt();
+    if (where < 0) {
+      await navigator.clipboard.writeText(text).catch(() => {});
+      return toast(state.current === job.doc
+        ? 'The page changed while the AI worked, so nothing was put in. The AI text is on the clipboard.'
+        : 'Another page is open now, so nothing was put in. The AI text is on the clipboard.', 6000);
     }
+    const start = where, end = where + job.original.length;
     close('aiReview');
     await V.save();
     if (state.current && state.current !== V.GUIDE) state.snap = 'ai';   // the guide playground is never saved
@@ -371,6 +389,7 @@ Example: llama3.1:8b (in Ollama, ollama list shows the names you have).">Model n
   const FEATURE_HELP = {
     rewrite: 'AI > Rewrite: makes the selected text clearer or shorter, fixes spelling, or follows your own instruction. You see every change before anything is saved.',
     convert: 'AI > Convert to Verso: turns rough notes or Markdown into Verso, with headings, lists and boxes.',
+    write: 'AI > Write: say what you want, e.g. a guide on how to upgrade an Ubuntu server; the new text goes in at the cursor, also on a blank page. You see it before anything is saved.',
     diagram: 'AI > Diagram: describe the boxes and how they connect; a diagram: block goes in at the cursor.',
     ask: 'AI > Ask your notes: answers a question from your pages. It can read them, never change them. Needs Claude Code.',
   };

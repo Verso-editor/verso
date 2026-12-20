@@ -1244,10 +1244,10 @@
       if ((m = rest.match(/^<(kbd|sup|sub)>([\s\S]*?)<\/\1>/i))) { emit(`[${m[1].toLowerCase()}: ${R(m[2])}]`); i += m[0].length; continue; }
       if ((m = rest.match(/^<(b|strong|i|em|u|s|del|strike|mark)>([\s\S]*?)<\/\1>/i))) { const d = MD_TAGS[m[1].toLowerCase()]; emit(d + R(m[2]) + d); i += m[0].length; continue; }
       if ((m = rest.match(/^&(amp|lt|gt|quot|apos|#39|nbsp);/))) { lit += MD_ENT[m[1]]; i += m[0].length; continue; }
-      if ((m = rest.match(/^(\*\*\*|___)(?=\S)([\s\S]*?\S)\1(?![*_])/))) { emit(`*/${R(m[2])}/*`); i += m[0].length; continue; }
-      if ((m = rest.match(/^(\*\*|__)(?=\S)([\s\S]*?\S)\1(?![*_])/)) && (m[1] === '**' || !/[\p{L}\p{N}]/u.test(prev))) { emit(`*${R(m[2])}*`); i += m[0].length; continue; }
-      if ((m = rest.match(/^(\*|_)(?=[^\s*_])((?:[^*_]|\*\*[^*]+\*\*)*?[^\s*_])\1(?![*_])/)) && (m[1] === '*' || !/[\p{L}\p{N}]/u.test(prev))) { emit(`/${R(m[2])}/`); i += m[0].length; continue; }
-      if ((m = rest.match(/^~~(?=\S)([\s\S]*?\S)~~/))) { emit(`~${R(m[1])}~`); i += m[0].length; continue; }
+      if ((m = rest.match(/^(\*\*\*|___)(?=\S)((?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^\\`])*?(?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^\s\\`]))\1(?![*_])/))) { emit(`*/${R(m[2])}/*`); i += m[0].length; continue; }
+      if ((m = rest.match(/^(\*\*|__)(?=\S)((?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^\\`])*?(?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^\s\\`]))\1(?![*_])/)) && (m[1] === '**' || !/[\p{L}\p{N}]/u.test(prev))) { emit(`*${R(m[2])}*`); i += m[0].length; continue; }
+      if ((m = rest.match(/^(\*|_)(?=[^\s*_])((?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^*_\\`]|\*\*[^*]+\*\*)*?(?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^\s*_\\`]))\1(?![*_])/)) && (m[1] === '*' || !/[\p{L}\p{N}]/u.test(prev))) { emit(`/${R(m[2])}/`); i += m[0].length; continue; }
+      if ((m = rest.match(/^~~(?=\S)((?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^\\`])*?(?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^\s\\`]))~~/))) { emit(`~${R(m[1])}~`); i += m[0].length; continue; }
       lit += s[i]; i++;
     }
     return out + mdEscape(lit, out);
@@ -1268,6 +1268,393 @@
       o += c;
     }
     return o;
+  }
+
+  // ----------------------------------------------------------- Markdown export
+  // toMarkdown(src, opts) -> Markdown: CommonMark plus the GitHub extras most apps read (tables, task
+  // lists, ~~strike~~, footnotes, > [!NOTE] boxes, ```mermaid diagrams). It walks the same parse tree
+  // and the same inline rules as render(), so it reads a page exactly the way the preview does.
+  // What Markdown has no word for (colours, sizes, underline, badges, columns, cards, tabs) loses its
+  // styling but keeps its text. A few HTML tags stay where the meaning would go otherwise: <sup>, <sub>,
+  // <kbd> and <details> for `more:`. Raw `html:` blocks pass through; `css:` and comments are left out.
+  //   opts.mediaBase  prefix for bare picture names (default 'media/')
+  //   opts.media      a Set: bare picture/video names the page uses are added to it (to pack them)
+  //   opts.today      the date `date:` and {today} show (default: today)
+  const MD_BOX = { note: 'NOTE', tip: 'TIP', info: 'IMPORTANT', warning: 'WARNING', danger: 'CAUTION', success: 'TIP', question: 'NOTE' };
+  const MD_FILL = { red: '#ffe3e3', orange: '#ffe8cc', yellow: '#fff3bf', green: '#d3f9d8', blue: '#dbe4ff', purple: '#e5dbff', pink: '#ffdeeb', gray: '#e9ecef' };
+  const htmlEsc = s => String(s).replace(/[&<>"]/g, c => ESC[c]);
+
+  /** GitHub's heading anchors: lower case, punctuation dropped, spaces to dashes, -1 -2 for repeats. */
+  function ghSlug(text, seen) {
+    const base = String(text).trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M} _-]/gu, '').replace(/ /g, '-');
+    let id = base;
+    if (seen[base] !== undefined) id = `${base}-${++seen[base]}`;
+    else seen[base] = 0;
+    return id;
+  }
+
+  /** Plain text as Markdown shows it: escape what Markdown would read as marks. `before` = the output so far. */
+  function mdLit(t, before, ctx, start = true) {
+    if (!t || ctx.textOnly) return t;
+    const pairs = c => t.split(c).length > 2;        // $…$ is maths and ~…~ is strike in some apps: only when paired
+    let o = '';
+    for (let k = 0; k < t.length; k++) {
+      const c = t[k], p = k ? t[k - 1] : before.slice(-1), n = t[k + 1] || '';
+      if ('\\`*[]'.includes(c)) o += '\\' + c;
+      else if (c === '_' && (!/[\p{L}\p{N}]/u.test(p || ' ') || !/[\p{L}\p{N}]/u.test(n || ' '))) o += '\\_';
+      else if (c === '<' && /[A-Za-z/!?]/.test(n)) o += '\\<';
+      else if (c === '&' && /^&(#\d+|#x[\da-f]+|[a-z][a-z\d]*);/i.test(t.slice(k))) o += '\\&';
+      else if (c === '#' && /[\p{L}_]/u.test(n) && !/[\p{L}\p{N}&]/u.test(p || ' ')) o += '\\#';   // #word is a tag in Obsidian
+      else if ((c === '~' && pairs('~')) || (c === '$' && pairs('$'))) o += '\\' + c;
+      else if (c === '|' && ctx.inTable) o += '\\|';
+      else o += c;
+    }
+    if (before ? before.endsWith('\n') : start) {     // a line that would start a heading, list, quote or rule
+      o = o.replace(/^([#>]|[-+=](?=[-+=]*\s*$|\s))/, '\\$1').replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2');
+    }
+    return o;
+  }
+
+  /** `code` with a fence longer than any run of backticks inside it. */
+  function mdCode(s, ctx) {
+    if (ctx.textOnly) return s;
+    if (ctx.inTable) s = s.replace(/\|/g, '\\|');
+    const run = Math.max(0, ...(s.match(/`+/g) || []).map(r => r.length));
+    const f = '`'.repeat(run + 1), pad = /^`|`$|^ .* $/.test(s) ? ' ' : '';
+    return f + pad + s + pad + f;
+  }
+
+  /** A link address Markdown keeps in one piece. */
+  const mdUrl = u => String(u).trim().replace(/[ ()<>|]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+
+  /** Where a Verso link points, in the Markdown file: #Heading -> GitHub's anchor for it. */
+  function mdHref(url, ctx) {
+    url = String(url).trim();
+    if (url.startsWith('#')) {
+      const id = /^#[\w-]+$/.test(url) ? url.slice(1) : slugify(url.slice(1));
+      return '#' + (ctx.gh[id] || ghSlug(url.slice(1), {}));
+    }
+    if (/^www\./i.test(url)) return 'https://' + url;
+    return safeUrl(url);
+  }
+
+  function mdMedia(src, ctx) {
+    src = String(src || '').trim();
+    if (!src || /^([a-z][a-z0-9+.-]*:|\/|\.|#)/i.test(src)) return safeUrl(src);
+    if (ctx.opts.media) ctx.opts.media.add(src);
+    return ctx.opts.mediaBase + mdUrl(src.split('/').map(encodeURIComponent).join('/'));
+  }
+
+  function mdOutLink(text, url, ctx) {
+    return ctx.textOnly || ctx.inLink ? text : `[${text}](${mdUrl(mdHref(url, ctx))})`;
+  }
+
+  /** The text a reader sees, no marks (link texts, summaries, picture descriptions). */
+  const mdText = (s, ctx) => mdIn(s, { ...ctx, textOnly: true });
+
+  /** One inline Verso string -> Markdown. Follows inline() rule by rule. */
+  /** `start`: s begins a Markdown line, so a leading #, -, 1. or > must be escaped. */
+  function mdIn(s, ctx, depth = 0, start = true) {
+    if (depth > 10) return mdLit(s, '', ctx, start);
+    let out = '', buf = '', i = 0;
+    const T = ctx.textOnly, here = () => !buf && (out ? out.endsWith('\n') : start);   // at the start of a Markdown line?
+    const R = (x, st = false) => mdIn(x, ctx, depth + 1, st);
+    const L = x => mdIn(x, { ...ctx, inLink: true }, depth + 1, false);   // a link's own text: no links inside
+    const put = x => {
+      let lit = mdLit(buf, out, ctx, start);
+      if (!T && x[0] === '[' && /(^|[^\\])!$/.test(lit || out)) {   // a ! just before a link would make it a picture
+        if (lit) lit = lit.slice(0, -1) + '\\!'; else out = out.slice(0, -1) + '\\!';
+      }
+      out += lit + x; buf = '';
+    };
+    const n = s.length;
+    outer:
+    while (i < n) {
+      const c = s[i];
+      if (c === '\\' && i + 1 < n) { if (s[i + 1] === '\n') put(T ? '\n' : '  \n'); else buf += s[i + 1]; i += 2; continue; }
+      if (c === '`') {
+        const j = s.indexOf('`', i + 1);
+        if (j > i + 1) { put(mdCode(s.slice(i + 1, j), ctx)); i = j + 1; continue; }
+      }
+      if (c === '[') {
+        if (s[i + 1] === '[') {
+          const j = s.indexOf(']]', i + 2);
+          if (j > i + 2) {
+            const [name, label] = splitPipes(s.slice(i + 2, j));
+            const text = L(label || name);
+            const file = mdUrl(name.trim()) + '.md';     // ./ keeps a name like javascript:x a file name
+            put(T || ctx.inLink ? text : `[${text}](${/^([a-z][a-z0-9+.-]*:|[/#])/i.test(file) ? './' + file : file})`);
+            i = j + 2; continue;
+          }
+        }
+        const j = matchBracket(s, i);
+        if (j > 0) {
+          const body = s.slice(i + 1, j);
+          const km = body.match(/^([a-z]+):\s*([\s\S]*)$/);
+          if (km && INLINE_KW.has(km[1])) { put(mdKw(km[1], km[2], ctx, depth, here())); i = j + 1; continue; }
+          const l = parseLink(body);
+          if (l) { put(mdOutLink(l.text ? L(l.text) : mdLit(l.url, 'x', ctx), l.url, ctx)); i = j + 1; continue; }
+          if (/^(https?:\/\/|www\.)\S+$/i.test(body)) { put(mdBare(body, ctx)); i = j + 1; continue; }
+        }
+      }
+      if ((c === 'h' || c === 'w') && isBound(s[i - 1])) {
+        const m = s.slice(i).match(/^(?:https?:\/\/|www\.)[^\s<>"]*[^\s<>".,;:!?'")\]]/i);
+        if (m) { put(mdBare(m[0], ctx)); i += m[0].length; continue; }
+      }
+      if (c === '{') {
+        const m = s.slice(i).match(/^\{([A-Za-z_][\w-]*)\}/);
+        const v = m && lookupVar(m[1], ctx);
+        if (v !== null && v !== undefined && m) { put(R(v, here())); i += m[0].length; continue; }
+      }
+      for (const [d, tag] of EMPHASIS) {
+        if (s.startsWith(d, i) && isBound(s[i - 1]) && s[i - 1] !== d[0]) {
+          const after = s[i + d.length];
+          if (after && !/\s/.test(after) && after !== d[0]) {
+            const k = findClose(s, i + d.length, d);
+            if (k > 0) {
+              put(mdMark({ strong: '**', em: '*', s: '~~' }[tag], s.slice(i + d.length, k), ctx, depth, here()));   // mark, underline: text only
+              i = k + d.length; continue outer;
+            }
+          }
+        }
+      }
+      if (s.startsWith('<->', i)) { buf += '↔'; i += 3; continue; }
+      if (s.startsWith('->', i)) { buf += '→'; i += 2; continue; }
+      if (s.startsWith('<-', i)) { buf += '←'; i += 2; continue; }
+      if (s.startsWith('--', i)) { buf += '—'; i += 2; continue; }
+      const cm = /^\((c|tm|r)\)/i.exec(s.slice(i, i + 4));
+      if (cm) { buf += { c: '©', tm: '™', r: '®' }[cm[1].toLowerCase()]; i += cm[0].length; continue; }
+      if (c === '\n') { put(T ? '\n' : '  \n'); i++; continue; }
+      buf += c; i++;
+    }
+    return out + mdLit(buf, out, ctx, start);
+  }
+
+  /** Bold / italic / strike around Verso text. A mark already open around it is not opened again
+   *  (bold inside bold would read as ****), and mark/underline (m empty) keep only the text. */
+  function mdMark(m, s, ctx, depth, start) {
+    const marks = ctx.marks || [];
+    if (ctx.textOnly || !m || marks.includes(m)) return mdIn(s, ctx, depth + 1, !m && start);
+    const inner = mdIn(s, { ...ctx, marks: [...marks, m] }, depth + 1, false);
+    if (!inner.trim()) return inner;                // ** around nothing would show as two stars
+    const [, lead, core, trail] = inner.match(/^(\s*)([\s\S]*?)(\s*)$/);   // marks must touch the words
+    return lead + m + core + m + trail;
+  }
+
+  /** A bare web address: <https://…> works in every Markdown; www. gets a proper link with the same text. */
+  function mdBare(url, ctx) {
+    if (ctx.textOnly) return url;
+    if (ctx.inLink) return mdLit(url, 'x', ctx);
+    if (/^www\./i.test(url)) return `[${mdLit(url, 'x', ctx)}](${mdUrl('https://' + url)})`;
+    return /^[a-z][a-z0-9+.-]{1,31}:[^\s<>]*$/i.test(url) ? `<${url}>` : `[${mdLit(url, 'x', ctx)}](${mdUrl(url)})`;
+  }
+
+  function mdKw(kw, body, ctx, depth, start) {
+    const T = ctx.textOnly, R = (x, st = false) => mdIn(x, ctx, depth + 1, st);
+    const o = options(body, ['outline', ...COLORS]);
+    const main = o.main, opt = [...o.flags][0] || o.rest[0] || '';
+    const wrap = (a, x, b = a) => (T ? x : a + x + b);
+    switch (kw) {
+      case 'sup': case 'sub': { const x = R(main); return x ? wrap(`<${kw}>`, x, `</${kw}>`) : ''; }
+      case 'b': return mdMark('**', main, ctx, depth, false);
+      case 'i': return mdMark('*', main, ctx, depth, false);
+      case 's': return mdMark('~~', main, ctx, depth, false);
+      case 'kbd': return main.split('+').map(k => (T ? k.trim() : `<kbd>${htmlEsc(k.trim())}</kbd>`)).join('+');
+      case 'button': {
+        const l = parseLink(main) || { text: main, url: '#' };
+        return mdOutLink(l.text ? mdIn(l.text, { ...ctx, inLink: true }, depth + 1, false) : mdLit(l.url, 'x', ctx), l.url, ctx);
+      }
+      case 'tip': {
+        const more = o.rest.join(' | ') || opt;
+        return R(main, start) + (more && plain(more) ? ` (${mdLit(plain(more), 'x', ctx)})` : '');   // the hover text, as the bubble shows it
+      }
+      case 'footnote': {
+        if (T) { const t = mdIn(body, ctx, depth + 1, false).trim(); return t ? ` (${t})` : ''; }   // plain-text spots (a <summary>) keep it in brackets
+        ctx.footnotes.push(mdIn(body, { ...ctx, inTable: false, inLink: false, marks: [] }, depth + 1, true));
+        return `[^${ctx.footnotes.length}]`;
+      }
+      case 'image': return T ? '' : `![](${mdMedia(main, ctx)})`;
+      case 'progress': return Math.max(0, Math.min(100, parseFloat(main) || 0)) + '%';
+      default: return R(main, start);   // colours, mark, big, small, u, badge: the words stay, the styling goes
+    }
+  }
+
+  const mdIndent = (s, pad) => s.split('\n').map(l => (l ? pad + l : l)).join('\n');
+  const mdQuote = s => s.split('\n').map(l => (l ? '> ' + l : '>')).join('\n');
+  const mdJoinBlocks = parts => parts.filter(p => p && p.trim()).join('\n\n');
+  const mdBlocksOf = (nodes, ctx) => mdJoinBlocks(nodes.map(n => mdNode(n, ctx)));
+  /** Children of a container, or its same-line text as a paragraph (bodyOf). */
+  const mdBody = (node, ctx, text) => (node.children?.length ? mdBlocksOf(node.children, ctx) : text ? mdIn(text, ctx) : '');
+  const mdBold = (s, ctx) => (s ? mdMark('**', s, ctx, -1, false) : '');
+
+  /** One list item: the marker, its first line, then everything under it indented to line up. */
+  function mdItem(marker, head, rest) {
+    const pad = ' '.repeat(marker.replace(/\[[ x]\] $/, '').length);
+    if (!head) {                       // no text on the marker line: the first block moves up onto it
+      const [first, ...more] = rest.split('\n');
+      return (marker + (first || '')).trimEnd() + (more.length ? '\n' + mdIndent(more.join('\n'), pad) : '');
+    }
+    return marker + head + (rest ? (rest.match(/^(?:[-*+] |\d+\. )/) ? '\n' : '\n\n') + mdIndent(rest, pad) : '');
+  }
+
+  function mdList(node, ctx) {
+    const loose = node.items.some(it => it.children.some(c => c.type !== 'list'));
+    return node.items.map((it, k) => {
+      const marker = node.kind === 'ol' ? `${node.start + k}. ` : node.kind === 'check' ? `- [${it.done ? 'x' : ' '}] ` : '- ';
+      const head = mdIn(it.text, ctx);
+      return mdItem(marker, head || (node.kind === 'check' ? ' ' : ''), mdBlocksOf(it.children, ctx));
+    }).join(loose ? '\n\n' : '\n');
+  }
+
+  function mdTable(raw, arg, ctx) {
+    const o = options(arg, ['noheader', 'striped', 'compact', 'full']);
+    const all = raw.split('\n').map(r => r.trim()).filter(Boolean);
+    const alignRow = all.find(r => TABLE_SEP.test(r));
+    const align = alignRow ? tableAlign(alignRow) : [];
+    const rows = all.filter(r => !TABLE_SEP.test(r)).map(r => {
+      if (r.startsWith('|')) r = r.slice(1);
+      if (r.endsWith('|') && !r.endsWith('\\|')) r = r.slice(0, -1);
+      return splitPipes(r);
+    });
+    if (!rows.length) return '';
+    const cctx = { ...ctx, inTable: true };
+    const width = Math.max(...rows.map(r => r.length));
+    const line = cells => '| ' + Array.from({ length: width }, (_, k) => mdIn(cells[k] || '', cctx, 0, false).replace(/\n/g, ' ')).join(' | ') + ' |';
+    const head = o.flags.has('noheader') ? [] : rows.shift();
+    // Verso puts a column of numbers on the right by itself; Markdown needs to be told
+    const num = c => /^[-+]?[$€£¥R]?\s?\d[\d,. ]*%?$/.test(c);
+    const auto = k => (rows.length && rows.every(r => !r[k] || num(r[k])) && rows.some(r => r[k]) ? 'right' : '');
+    const sep = '| ' + Array.from({ length: width }, (_, k) => ({ left: ':--', center: ':-:', right: '--:' })[align[k] || auto(k)] || '---').join(' | ') + ' |';
+    return mdJoinBlocks([mdBold(o.main, ctx), [line(head), sep, ...rows.map(line)].join('\n')]);
+  }
+
+  /** diagram: -> a Mermaid flowchart (GitHub, Obsidian, GitLab and many others draw it). */
+  function mdDiagram(raw, arg, ctx) {
+    const o = options(arg, ['right', 'down']);
+    const d = parseDiagram(raw);
+    if (!d.nodes.length) return mdBold(o.main, ctx);
+    const q = s => '"' + String(s).replace(/#/g, '#35;').replace(/"/g, '#quot;').replace(/[<>]/g, c => (c === '<' ? '#lt;' : '#gt;')) + '"';
+    const shape = { box: ['[', ']'], round: ['(', ')'], circle: ['((', '))'], diamond: ['{', '}'] };
+    const lines = [`flowchart ${o.flags.has('right') ? 'LR' : 'TD'}`];
+    for (const n of d.nodes) { const [a, b] = shape[n.shape] || shape.box; lines.push(`  n${n.id}${a}${q(n.label)}${b}`); }
+    for (const e of d.edges) {
+      const arrow = e.dashed ? { both: '<-.->', fwd: '-.->', none: '-.-' }[e.dir] : { both: '<-->', fwd: '-->', none: '---' }[e.dir];
+      lines.push(`  n${e.from} ${arrow}${e.label ? `|${q(e.label)}|` : ''} n${e.to}`);
+    }
+    for (const n of d.nodes) if (MD_FILL[n.color]) lines.push(`  style n${n.id} fill:${MD_FILL[n.color]},color:#1f2328`);
+    const body = lines.join('\n');
+    return mdJoinBlocks([mdBold(o.main, ctx), '```mermaid\n' + body + '\n```']);
+  }
+
+  function mdNode(node, ctx) {
+    const I = s => mdIn(s, ctx);
+    switch (node.type) {
+      case 'heading': return '#'.repeat(node.level) + ' ' + mdIn(node.text, ctx, 0, false);
+      case 'para': return I(node.text);
+      case 'hr': return '---';
+      case 'quote': return mdQuote(mdJoinBlocks([mdBlocksOf(node.children, { ...ctx, nested: true }), node.cite ? '— ' + I(node.cite) : '']));
+      case 'list': return mdList(node, { ...ctx, nested: true });
+      case 'kw': return mdKwBlock(node, ctx);
+    }
+    return '';
+  }
+
+  function mdKwBlock(node, ctx) {
+    const I = s => mdIn(s, ctx);
+    const { kw, arg } = node;
+    if (CALLOUTS[kw]) {
+      const label = CALLOUTS[kw][1];
+      const typed = kw !== 'success' && kw !== 'question';   // these two have no box of their own: say what it was
+      const title = node.children.length ? arg || (typed ? '' : label) : typed ? '' : label;
+      const inner = { ...ctx, nested: true };
+      if (ctx.nested) {   // GitHub draws a box only at the top level: inside a list, quote or box it is a quote with its icon
+        const head = `${CALLOUTS[kw][0]} ` + mdMark('**', node.children.length ? arg || label : label, ctx, -1, false);
+        return mdQuote(mdJoinBlocks([head, mdBody(node, inner, node.children.length ? '' : arg)]));
+      }
+      return mdQuote([`[!${MD_BOX[kw]}]`, mdJoinBlocks([mdBold(title, ctx), mdBody(node, inner, node.children.length ? '' : arg)])].filter(Boolean).join('\n'));
+    }
+    const group = (kw2, each) => {
+      const items = groupAs(node, kw2);
+      return mdJoinBlocks([...items.map(each), items.extra?.length ? mdBlocksOf(items.extra, ctx) : '']);
+    };
+    switch (kw) {
+      case 'title': return arg ? '# ' + I(arg) : '';
+      case 'subtitle': return arg ? mdMark('*', arg, ctx, -1, false) : '';
+      case 'author': return I(arg);
+      case 'date': return I(arg || ctx.opts.today);
+      case 'tags': return pageTags('tags: ' + arg).map(t => '#' + mdLit(t.replace(/\s+/g, '-'), 'x', ctx)).join(' ');
+      case 'theme': case 'pagebreak': case 'space': case 'css': return '';
+      case 'center': case 'right': case 'column': return mdBody(node, ctx, arg);
+      case 'more': {
+        const o = options(arg, ['open']);
+        const body = mdBody(node, ctx, '');
+        return `<details${o.flags.has('open') ? ' open' : ''}>\n<summary>${htmlEsc(mdText(o.main || 'Show more', ctx))}</summary>\n\n${body ? body + '\n\n' : ''}</details>`;
+      }
+      case 'columns': return group('column', c => mdNode(c, ctx));
+      case 'cards': return group('card', c => mdNode(c, ctx));
+      case 'card': {
+        const o = options(arg, COLORS);
+        const title = o.main ? (o.named.link ? `**${mdOutLink(mdIn(o.main, { ...ctx, inLink: true }, 0, false), o.named.link, ctx)}**` : mdBold(o.main, ctx)) : '';
+        return mdJoinBlocks([o.named.image ? `![](${mdMedia(o.named.image, ctx)})` : '', title, mdBody(node, ctx, '')]);
+      }
+      case 'tabs': return group('tab', (t, k) => mdJoinBlocks([`**${t.arg ? I(t.arg) : `Tab ${k + 1}`}**`, mdBody(t, ctx, '')]));
+      case 'tab': return mdBody(node, ctx, '');
+      case 'steps': return group('step', (s, k) => mdItem(`${k + 1}. `, s.arg ? mdBold(s.arg, ctx) : '', mdBody(s, { ...ctx, nested: true }, '')));
+      case 'step': return mdItem('1. ', arg ? mdBold(arg, ctx) : '', mdBody(node, { ...ctx, nested: true }, ''));
+      case 'table': return mdTable(node.raw, arg, ctx);
+      case 'diagram': return mdDiagram(node.raw || '', arg, ctx);
+      case 'image': {
+        const o = options(arg, IMG_FLAGS);
+        const caption = o.named.caption || o.rest.join(' | ');
+        let img = `![${mdLit(mdText(caption, ctx), 'x', ctx)}](${mdMedia(o.main, ctx)})`;
+        if (o.named.link) img = `[${img}](${mdUrl(mdHref(o.named.link, ctx))})`;
+        return mdJoinBlocks([img, caption ? mdMark('*', caption, ctx, -1, false) : '']);
+      }
+      case 'video': {
+        const o = options(arg);
+        const caption = o.named.caption || o.rest.join(' | ');
+        const url = /^([a-z][a-z0-9+.-]*:|\/|\.|#)/i.test(o.main) ? safeUrl(o.main) : mdMedia(o.main, ctx);
+        return o.main ? `[${caption ? mdIn(caption, { ...ctx, inLink: true }, 0, false) : 'Watch the video'}](${mdUrl(url)})` : '';
+      }
+      case 'embed': { const u = safeUrl(options(arg).main); return u && u !== '#' ? mdBare(u, ctx) : ''; }
+      case 'code': {
+        const o = options(arg, ['numbers', 'nocopy']);
+        const title = o.named.title || o.rest[0] || '';
+        const raw = node.raw || '';
+        const run = Math.max(2, ...(raw.match(/^\s*`+/gm) || []).map(r => r.trim().length));
+        const fence = '`'.repeat(run + 1);
+        return mdJoinBlocks([title ? `**${mdLit(title, '', ctx)}**` : '', `${fence}${cls(o.main)}\n${raw}${raw ? '\n' : ''}${fence}`]);
+      }
+      case 'html': return (node.raw || arg).trim();
+      case 'toc': {
+        const hs = ctx.headings.filter(h => h.level <= 3);
+        if (!hs.length) return '';
+        const top = Math.min(...hs.map(h => h.level));
+        return mdJoinBlocks([mdBold(arg || 'Contents', ctx), hs.map(h => '  '.repeat(h.level - top)
+          + `- [${mdLit(h.text, 'x', ctx)}](#${ctx.gh[h.id]})`).join('\n')]);
+      }
+      case 'quote': {
+        if (node.children.length) return mdQuote(mdJoinBlocks([mdBlocksOf(node.children, { ...ctx, nested: true }), arg ? '— ' + I(arg) : '']));
+        const [text, who] = splitPipes(arg);
+        return mdQuote(mdJoinBlocks([I(text), who ? '— ' + I(who) : '']));
+      }
+      case 'button': return splitPipes(arg).map(b => {
+        const l = parseLink(b) || { text: b, url: '#' };
+        return mdOutLink(l.text ? I(l.text) : mdLit(l.url, 'x', ctx), l.url, ctx);
+      }).join(' · ');
+    }
+    return '';
+  }
+
+  function toMarkdown(src, opts = {}) {
+    const o = { mediaBase: 'media/', today: todayStr(), ...opts };
+    const doc = parse(src);
+    const seen = {}, gh = {};
+    for (const h of doc.headings) gh[h.id] = ghSlug(h.text, seen);
+    const ctx = { opts: o, vars: doc.vars, meta: doc.meta, headings: doc.headings, footnotes: [], gh };
+    let md = mdBlocksOf(doc.nodes, ctx);
+    if (ctx.footnotes.length) md = mdJoinBlocks([md, ctx.footnotes.map((f, k) => `[^${k + 1}]: ${f.replace(/\n/g, '\n    ')}`).join('\n')]);
+    return md ? md + '\n' : '';
   }
 
   // -------------------------------------------------------------------- API
@@ -1432,7 +1819,7 @@
       + `<meta name="generator" content="Verso">\n<title>${esc(r.title || 'Document')}</title>\n<style>\n${fonts}${css}\n</style>\n</head>\n<body class="verso-page ${r.classes}">\n${r.html}\n${script}</body>\n</html>\n`;
   }
 
-  return { LANGUAGES, THEMES, MODES, TYPES, TYPEFACES, TYPE_FAMILIES, COPY_SCRIPT, registerTheme, unregisterTheme, rebaseFonts, fontFamilies, pickFontFaces, render, renderPage, parse, fromMarkdown, parseDiagram, tableAlign, tableAlignRow, inline: (s, o) => inline(s, { opts: { mediaBase: 'media/', today: todayStr(), docLink: n => n, ...o }, vars: {}, meta: {}, headings: [], footnotes: [], seq: 0 }), highlight, highlightVerso, highlightVersoLines, plain, slugify, pageTags, BLOCK_KW, INLINE_KW, CALLOUTS };
+  return { LANGUAGES, THEMES, MODES, TYPES, TYPEFACES, TYPE_FAMILIES, COPY_SCRIPT, registerTheme, unregisterTheme, rebaseFonts, fontFamilies, pickFontFaces, render, renderPage, parse, fromMarkdown, toMarkdown, parseDiagram, tableAlign, tableAlignRow, inline: (s, o) => inline(s, { opts: { mediaBase: 'media/', today: todayStr(), docLink: n => n, ...o }, vars: {}, meta: {}, headings: [], footnotes: [], seq: 0 }), highlight, highlightVerso, highlightVersoLines, plain, slugify, pageTags, BLOCK_KW, INLINE_KW, CALLOUTS };
 });
 
 // ------------------------------------------------------------------------ CLI

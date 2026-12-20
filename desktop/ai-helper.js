@@ -72,9 +72,10 @@ function helperDir(resourcesPath) {
  * Start the helper unless one is running already. Resolves to a handle with stop(), or null when
  * nothing was started. onReady() runs once the helper answers (also for one that was running).
  */
-async function startHelper({ dir, library, logFile, port = PORT, env = process.env, onReady = () => {}, log = console.error }) {
+async function startHelper({ dir, library, logFile, port = PORT, env = process.env, onReady = () => {}, onShared = () => {}, log = console.error }) {
   if (env.VERSO_AI_AUTOSTART === '0') return null;
-  if (await portOpen(port)) { onReady(); return null; }
+  // a helper installed on its own reads the library it was installed with, not necessarily `library`
+  if (await portOpen(port)) { onShared(); onReady(); return null; }
   const helper = path.join(dir, 'helper.py');
   if (!fs.existsSync(helper)) { log(`AI helper: ${helper} not found`); return null; }
   const py = await findPython(env);

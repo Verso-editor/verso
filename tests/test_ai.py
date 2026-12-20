@@ -143,6 +143,22 @@ class Helper(unittest.TestCase):
         self.assertIsNone(call["key"], "API billing must not be used")
         self.assertEqual(data["usage_pct"], 50.0)
 
+    def test_write_makes_new_text_from_a_request(self):
+        self.enable()
+        status, _, data = self.req("POST", "/write", {"request": "a guide on how to upgrade an Ubuntu server"})
+        self.assertEqual(status, 200, data)
+        call = self.call()
+        argv = call["argv"]
+        self.assertEqual(argv[argv.index("--tools") + 1], "")
+        self.assertNotIn("--mcp-config", argv, "only Ask gets the library tools")
+        self.assertIn("<request>\na guide on how to upgrade an Ubuntu server\n</request>", call["stdin"])
+        self.assertEqual(self.req("POST", "/write", {"request": "   "})[0], 400)
+        status, _, data = self.req("POST", "/write", {"request": "w" * 1001})
+        self.assertEqual(status, 400)
+        self.assertIn("1000 characters", data["error"])
+        self.enable(features={"write": False})
+        self.assertEqual(self.req("POST", "/write", {"request": "a guide"})[0], 409)
+
     def test_ask_gets_only_the_read_only_library_server(self):
         self.enable()
         status, _, data = self.req("POST", "/ask", {"question": "where is caddy?"})
@@ -228,6 +244,9 @@ class Prompts(unittest.TestCase):
         self.assertIn("Make it rhyme", system)
         self.assertIn("The Verso guide", system)
         self.assertEqual(user, "<text>\nt\n</text>")
+        system, user = prompts.write("  a checklist  ")
+        self.assertIn("The Verso guide", system)
+        self.assertEqual(user, "<request>\na checklist\n</request>")
 
 
 class Cancel(unittest.TestCase):

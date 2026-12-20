@@ -1,19 +1,21 @@
 {
   "name": "verso-desktop",
   "productName": "Verso",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Verso desktop: write in the Verso language, see HTML as you type",
   "main": "main.js",
   "private": true,
   "license": "AGPL-3.0-only",
+  "homepage": "https://versoeditor.co.za",
   "scripts": {
     "start": "electron .",
-    "test": "node --test tests/api.test.js tests/ai-helper.test.js tests/e2e.test.js",
+    "test": "node --test tests/api.test.js tests/ai-helper.test.js tests/library.test.js tests/updates.test.js tests/sync-tls.test.js tests/e2e.test.js",
     "install-app": "./install.sh",
     "dist:win": "electron-builder --win nsis portable zip --x64 && electron-builder --win nsis portable zip --arm64",
     "dist:win-portable": "electron-builder --win portable zip --x64 && electron-builder --win portable zip --arm64",
     "dist:win-dir": "electron-builder --win dir --x64 --arm64",
-    "dist:win-prepackaged": "electron-builder --win nsis portable zip --x64 --prepackaged dist/win-unpacked && electron-builder --win nsis portable zip --arm64 --prepackaged dist/win-arm64-unpacked"
+    "dist:win-prepackaged": "electron-builder --win nsis portable zip --x64 --prepackaged dist/win-unpacked && electron-builder --win nsis portable zip --arm64 --prepackaged dist/win-arm64-unpacked",
+    "dist:linux": "electron-builder --linux AppImage deb rpm --x64"
   },
   "devDependencies": {
     "electron": "45.7.0",
@@ -31,14 +33,38 @@
       "package.json",
       "main.js",
       "preload.js",
-      "store.js",
-      "api.js",
       "protocol.js",
       "site.js",
       "menu.js",
-      "extensions.js",
       "ai-helper.js",
+      "library.js",
+      "updates.js",
       "renderer/**",
+      {
+        "from": "../core",
+        "to": "core",
+        "filter": [
+          "app.js",
+          "api.js",
+          "extensions.js",
+          "paths.js",
+          "store.js",
+          "sync-host.js",
+          "zipfile.js"
+        ]
+      },
+      {
+        "from": "../sync",
+        "to": "sync",
+        "filter": [
+          "agent.js",
+          "engine.js",
+          "identity.js",
+          "peer.js",
+          "relay.js",
+          "ws.js"
+        ]
+      },
       {
         "from": "../static",
         "to": "shared",
@@ -49,6 +75,11 @@
           "zip.js",
           "convert.js",
           "tools.js",
+          "picker.js",
+          "templates.js",
+          "importer.js",
+          "lock.js",
+          "share.js",
           "app.css",
           "verso.js",
           "verso.css",
@@ -79,6 +110,31 @@
     },
     "portable": {
       "artifactName": "Verso-Portable-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "rpm"
+      ],
+      "icon": "build/icon.png",
+      "category": "Office",
+      "executableName": "verso",
+      "synopsis": "Write in the Verso language, see HTML as you type",
+      "maintainer": "Verso-editor <verso-editor@users.noreply.github.com>",
+      "artifactName": "Verso-${version}-linux-${arch}.${ext}",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "Verso",
+          "Keywords": "notes;editor;markup;writing;"
+        }
+      }
+    },
+    "deb": {
+      "artifactName": "verso_${version}_${arch}.${ext}"
+    },
+    "rpm": {
+      "artifactName": "verso-${version}.${arch}.${ext}"
     },
     "fileAssociations": [
       {

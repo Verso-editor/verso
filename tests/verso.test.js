@@ -456,6 +456,12 @@ test('markdown import: inline marks and escaping', () => {
     assert.equal(out, shown, `${src} -> ${P.fromMarkdown(src)}`);
   }
   assert.equal(md('https://example.com/a_b_/c'), 'https://example.com/a_b_/c');           // URLs are left whole
+  assert.equal(md('*a \\* b* **c \\** d**'), '/a \\* b/ *c \\** d*');                          // an escaped mark never ends one
+  assert.equal(md('*see `a*b` here*'), '/see `a*b` here/');                                // nor does one inside `code`
+  assert.equal(md('**a ` b** c'), '*a \\` b* c');                                        // a lone backtick is just a character
+  const t0 = Date.now();                                                                     // and odd input stays fast (once took 48 s)
+  for (const x of ['**x', '***x', '*x', '_x', '~~x']) P.fromMarkdown(x + '`a`'.repeat(40) + ' end ' + '` '.repeat(40));
+  assert.ok(Date.now() - t0 < 500, `took ${Date.now() - t0} ms`);
 });
 
 test('markdown import: odd input never throws', () => {
@@ -466,6 +472,100 @@ test('markdown import: odd input never throws', () => {
     const src = Array.from({ length: 1 + Math.floor(rnd() * 25) }, () => bits[Math.floor(rnd() * bits.length)]).join('');
     assert.doesNotThrow(() => P.render(P.fromMarkdown(src)), JSON.stringify(src));
   }
+});
+
+test('markdown export: blocks', () => {
+  const md = s => P.toMarkdown(s, { today: '2026-12-20' }).trim();
+  assert.equal(md('title: Report\nsubtitle: Q1\nauthor: Sam\ndate:\ntheme: manuscript dark\ntags: work, big ideas'),
+    '# Report\n\n*Q1*\n\nSam\n\n2026-12-20\n\n#work #big-ideas');
+  assert.equal(md('a\nb\n\n## H'), 'a  \nb\n\n## H');                                     // a Verso line break is a real break
+  assert.equal(md('- a\n  - b\n1. x\n2. y\n[ ] t\n[x] d'), '- a\n  - b\n\n1. x\n2. y\n\n- [ ] t\n- [x] d');
+  assert.equal(md('3. x\n  more text'), '3. x\n\n   more text');
+  assert.equal(md('> q\n> -- Ann\n\nquote: Short. | Bo'), '> q\n>\n> — Ann\n\n> Short.\n>\n> — Bo');
+  assert.equal(md('note: Hi'), '> [!NOTE]\n> Hi');
+  assert.equal(md('warning: Mind\n  body'), '> [!WARNING]\n> **Mind**\n>\n> body');
+  assert.equal(md('success: Done'), '> [!TIP]\n> **Success**\n>\n> Done');               // no GitHub box of its own: says what it was
+  assert.equal(md('- item\n  tip: inside'), '- item\n\n  > 💡 **Tip**\n  >\n  > inside');   // GitHub draws boxes only at the top
+  assert.equal(md('more: Why? | open\n  Because.'), '<details open>\n<summary>Why?</summary>\n\nBecause.\n\n</details>');
+  assert.equal(md('columns:\n  column:\n    L\n  column:\n    R'), 'L\n\nR');
+  assert.equal(md('tabs:\n  tab: Linux\n    a\n  tab: Mac\n    b'), '**Linux**\n\na\n\n**Mac**\n\nb');
+  assert.equal(md('cards:\n  card: Fast | green | image: p.png | link: https://x.y\n    Body'), '![](media/p.png)\n\n**[Fast](https://x.y)**\n\nBody');
+  assert.equal(md('steps:\n  step: One\n    Do it.\n  step: Two'), '1. **One**\n\n   Do it.\n\n2. **Two**');
+  assert.equal(md('center:\n  mid\nspace: 2\npagebreak:\ncss:\n  .a{}\n---'), 'mid\n\n---');
+  assert.equal(md('table: Prices | striped\n  Item | Price\n  :-- | ---\n  Tea | 3.50\n  Cake | 12'),
+    '**Prices**\n\n| Item | Price |\n| :-- | --: |\n| Tea | 3.50 |\n| Cake | 12 |');      // numbers line up right, as in Verso
+  assert.equal(md('| a\\|b | `x|y` |\n| 1 | 2 |'), '| a\\|b | `x\\|y` |\n| --: | --: |\n| 1 | 2 |');
+  assert.equal(md('table: | noheader\n  a | b'), '|  |  |\n| --- | --- |\n| a | b |');
+  assert.equal(md('code: python | hi.py | numbers\n  print("```")\n\n\n  x'), '**hi.py**\n\n```python\nprint("```")\n\n\nx\n```');
+  assert.equal(md('```\na *b*\n```'), '```\na *b*\n```');
+  assert.equal(md('image: p 1.png | small right | A *cat* | link: https://x.y'), '[![A cat](media/p%201.png)](https://x.y)\n\n*A **cat***');
+  assert.equal(md('video: https://youtu.be/dQw4w9WgXcQ | Song\nembed: https://x.y'), '[Song](https://youtu.be/dQw4w9WgXcQ)\n\n<https://x.y>');
+  assert.equal(md('html:\n  <b>raw</b>'), '<b>raw</b>');
+  assert.equal(md('button: Get -> https://x.y | Docs -> #Code\n# Code'), '[Get](https://x.y) · [Docs](#code)\n\n# Code');
+  assert.equal(md('toc: On this page\n# A b\n## C!\n# A b'), '**On this page**\n\n- [A b](#a-b)\n  - [C!](#c)\n- [A b](#a-b-1)\n\n# A b\n\n## C!\n\n# A b');
+  assert.equal(md('diagram: Net | right\n  A -> B: "x"\n  B ..> C\n  C | blue round'),
+    '**Net**\n\n```mermaid\nflowchart LR\n  n0["A"]\n  n1["B"]\n  n2("C")\n  n0 -->|"#quot;x#quot;"| n1\n  n1 -.-> n2\n  style n2 fill:#dbe4ff,color:#1f2328\n```');
+  assert.equal(md('x[footnote: one] y[footnote: *two*]'), 'x[^1] y[^2]\n\n[^1]: one\n[^2]: **two**');
+  assert.equal(md('// a comment\nset v = 2\nv is {v}'), 'v is 2');
+  assert.equal(P.toMarkdown(''), '');
+});
+
+test('markdown export: inline marks and escaping', () => {
+  const md = s => P.toMarkdown(s, { today: '2026-12-20' }).trim();
+  assert.equal(md('*b* /i/ _u_ ~s~ ==m== `c` [b: B] [i: I] [s: S] [u: U]'), '**b** *i* u ~~s~~ m `c` **B** *I* ~~S~~ U');
+  assert.equal(md('*bold [b: again]* `a`b`'), '**bold again** `a`b\\`');                  // no ****, a lone backtick shows as one
+  assert.equal(md('[red: r] [color: c | #f00] [mark: m | green] [big: B] [small: s] [badge: New | red] [progress: 70]'), 'r c m B s New 70%');
+  assert.equal(md('H[sub: 2]O mc[sup: 2] [kbd: Ctrl+K] [tip: Hover | the tip]'), 'H<sub>2</sub>O mc<sup>2</sup> <kbd>Ctrl</kbd>+<kbd>K</kbd> Hover (the tip)');
+  assert.equal(md('[Site -> https://x.y/a(b)] [[My page]] [[P|label]] [jump -> #Big Heading] [button: Go -> www.x.y]'),
+    '[Site](https://x.y/a%28b%29) [My page](My%20page.md) [label](P.md) [jump](#big-heading) [Go](https://www.x.y)');
+  assert.equal(md('see https://x.y/a_b and www.x.y, [https://q.r]'), 'see <https://x.y/a_b> and [www.x.y](https://www.x.y), <https://q.r>');
+  assert.equal(md('[see https://x.y -> https://z.z]'), '[see https://x.y](https://z.z)');   // never a link inside a link
+  assert.equal(md('a -> b <- c <-> d -- e (c) (tm)'), 'a → b ← c ↔ d — e © ™');
+  assert.equal(md('[image: i.png] [link -> javascript:alert(1)]'), '![](media/i.png) [link](#)');
+  assert.equal(md('[[javascript:alert(1)]] [[/etc/x]] image: a#b?.png'), '[javascript:alert(1)](./javascript:alert%281%29.md) [/etc/x](.//etc/x.md) image: a#b?.png');
+  assert.equal(md('image: a#b?.png'), '![](media/a%23b%3F.png)');
+  assert.equal(md('wow![x -> https://x.y]'), 'wow\\![x](https://x.y)');                     // ! before a link is not a picture
+  // plain text that Markdown would read as marks shows exactly as written
+  assert.equal(md('5 * 3 snake_case _lead a<b> &amp; #tag C# x~y~z $5 and $6 [x] back\\\\slash'),
+    '5 \\* 3 snake_case \\_lead a\\<b> \\&amp; \\#tag C# x\\~y\\~z \\$5 and \\$6 \\[x\\] back\\\\slash');
+  assert.equal(md('\\# not a heading\n\\- not a list\n1. still a list'), '\\# not a heading  \n\\- not a list\n\n1. still a list');
+  assert.equal(md('\\2026. A year\n\\+ 1'), '2026\\. A year  \n\\+ 1');
+  assert.equal(md('\\note: plain'), 'note: plain');
+});
+
+test('markdown export: picture names are collected for packing', () => {
+  const media = new Set();
+  const out = P.toMarkdown('image: a b.png\n[image: c.gif]\ncard: T | image: d.jpg\nvideo: clip.mp4\nimage: https://x.y/e.png', { media });
+  assert.deepEqual([...media].sort(), ['a b.png', 'c.gif', 'clip.mp4', 'd.jpg']);
+  has(out, '](media/a%20b.png)', '](media/clip.mp4)', '](https://x.y/e.png)');
+});
+
+test('markdown export: what Markdown shows is what Verso shows (read back with the importer)', () => {
+  // Round trip through Verso's own Markdown importer: the words and marks a reader sees must match.
+  const shown = src => P.render(src, { today: '2026-12-20' }).html.replace(/<sup class="fn">[\s\S]*?<\/sup>|<section class="footnotes">[\s\S]*$/g, '')
+    .replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const bits = ['word', 'snake_case', '/etc/hosts', '5 * 3', '_x', 'a<b', '&amp;', '#tag', 'C#', '$5', '~/x', '[x]', '-', '+', '1.', '2)', '>', '#',
+    '\\*', '\\[red: no]', '*bold*', '/it/', '~gone~', '`co*de`', '[red: col]', '[Lk -> https://x.y]', '==hi==', '_u_', '(c)', '->', '--', 'é', '{v}'];
+  for (let k = 0; k < 3000; k++) {
+    const src = Array.from({ length: 1 + Math.floor(rnd() * 8) }, () => bits[Math.floor(rnd() * bits.length)]).join([' ', ', ', ' ('][Math.floor(rnd() * 3)]);   // (marks glued to letters: the importer can't say that; markdown-it checked)
+    const back = P.fromMarkdown(P.toMarkdown(src));
+    assert.equal(shown(back), shown(src), `${JSON.stringify(src)}\n -> ${JSON.stringify(P.toMarkdown(src))}\n -> ${JSON.stringify(back)}`);
+  }
+});
+
+test('markdown export: odd pages never throw', () => {
+  let seed = 4242;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const bits = ['note:', 'more:', 'columns:', 'column:', 'tabs:', 'tab:', 'steps:', 'step:', 'table:', 'diagram:', 'code:', 'image:', 'toc:', '|', '- ', '1. ',
+    '[ ] ', '> ', '# ', '```', '*', '/', '_', '~', '==', '`', '[', ']', '->', '[[', ']]', '[footnote:', '[kbd:', '[tip:', '{v}', 'set v = x', '\\', 'text', '\n', '\n  ', '\n    '];
+  for (let k = 0; k < 5000; k++) {
+    const src = Array.from({ length: 1 + Math.floor(rnd() * 30) }, () => bits[Math.floor(rnd() * bits.length)]).join(rnd() < 0.5 ? ' ' : '');
+    assert.doesNotThrow(() => P.toMarkdown(src), JSON.stringify(src));
+  }
+  const guide = fs.readFileSync(path.join(__dirname, '..', 'static', 'guide.verso'), 'utf8');
+  assert.ok(P.toMarkdown(guide).length > 10000);
 });
 
 test('callouts: every type has an icon in manuscript + letterpress, tip is not the success green', () => {
@@ -543,7 +643,7 @@ test('tags: a tags: line shows as tags, and the three copies of the rule agree (
   has(h, 'class="doc-tags"', '<span class="tag">#Work</span>', '<span class="tag">#home lab</span>');
   assert.equal(h.match(/class="tag"/g).length, 2);
   lacks(html('tags:'), 'doc-tags');
-  const { Store } = require('../desktop/store.js');
+  const { Store } = require('../core/store.js');
   for (const t of ['tags: a b  #c', 'tags: x, y\ntags: Y, z', 'tags: ' + 'q'.repeat(60), 'tags: <b>x</b>']) {
     assert.deepEqual(P.pageTags(t), Store.pageTags(t), t);
   }
@@ -551,7 +651,7 @@ test('tags: a tags: line shows as tags, and the three copies of the rule agree (
 });
 
 test('open to-dos: unticked lines only, never inside code (desktop store.js; server.py is tested the same way)', () => {
-  const { Store } = require('../desktop/store.js');
+  const { Store } = require('../core/store.js');
   const doc = '[ ] call Ann\n- [x] done\n- [ ] buy milk\n```\n[ ] not this\n```\ncode: text\n  [ ] nor this\n[ ] after code\n  - [ ] nested';
   assert.deepEqual(Store.openTodos(doc), [[1, 'call Ann'], [3, 'buy milk'], [9, 'after code'], [10, 'nested']]);
   // a page saved with Windows line endings (server.py finds these too)

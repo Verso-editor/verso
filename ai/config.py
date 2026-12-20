@@ -16,7 +16,7 @@ from engine import ClaudeCodeEngine, LocalEngine
 
 IS_WIN = os.name == "nt"
 # On Windows ~/Appdata is the hidden AppData folder: settings go to %APPDATA%, and the library
-# is Documents\Verso, the desktop app's default (desktop/store.js defaultLibrary).
+# is Documents\Verso, the desktop app's default (core/store.js defaultLibrary).
 DATA = Path(os.environ.get("VERSO_AI_DATA") or (
     Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "verso-ai" if IS_WIN
     else Path.home() / "Appdata" / "verso-ai"))
@@ -27,6 +27,7 @@ PROFILE_DIR = DATA / "claude"                 # only with "separate_profile"
 
 FEATURES = {
     "rewrite": "Rewrite the selection",
+    "write": "Write new text from your request",
     "convert": "Convert notes or Markdown to Verso",
     "diagram": "Diagram from a description",
     "ask": "Ask your notes (Claude Code only; reads pages, never writes)",

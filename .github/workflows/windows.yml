@@ -12,7 +12,7 @@
 #   variable SIGNPATH_POLICY_SLUG      default: release-signing
 # The artifact configurations (.signpath/artifact-configurations/) must exist in the SignPath
 # project under the slugs "app" and "installers".
-name: Windows desktop
+name: Desktop installers and release
 
 on:
   push:
@@ -133,3 +133,70 @@ jobs:
             desktop/dist/Verso-Portable-*.exe
             desktop/dist/Verso-*-win-*.zip
           if-no-files-found: error
+
+  # Linux installers: an AppImage (most Linux systems), a .deb and an .rpm (the rpm tool builds the last).
+  linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends rpm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Test
+        run: node --test tests/api.test.js tests/ai-helper.test.js
+
+      - name: Build the installers
+        run: npx electron-builder --linux AppImage deb rpm --x64 --publish never
+
+      - name: Upload the release files
+        uses: actions/upload-artifact@v7
+        with:
+          name: verso-linux-${{ github.ref_name }}
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/*.rpm
+          if-no-files-found: error
+
+  # A v* tag publishes the GitHub release with every installer, a checksum list and the changelog's
+  # section for that version as the notes. A manual run only builds (the files stay as artifacts).
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VER="${TAG#v}"
+          grep -q "\"version\": \"$VER\"" desktop/package.json || { echo "desktop/package.json is not version $VER"; exit 1; }
+          awk -v h="## $VER " 'index($0, h) == 1 { p = 1; next } /^## / && p { exit } p' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "CHANGELOG.md has no '## $VER - date' section"; exit 1; }
+          if ls -d artifacts/*-unsigned >/dev/null 2>&1; then
+            printf '\n---\n\nThe Windows files are not code-signed yet, so SmartScreen warns the first time: choose *More info*, then *Run anyway*.\n' >> notes.md
+          fi
+          mkdir files
+          find artifacts -type f -exec mv {} files/ \;
+          (cd files && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          gh release create "$TAG" files/* --title "Verso $VER" --notes-file notes.md --verify-tag

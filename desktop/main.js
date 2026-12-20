@@ -3,21 +3,26 @@
  * Verso desktop - Electron main process.
  * The editor is the same one the web app uses (static/), served on verso://app/ with the API
  * answered in-process (api.js), plus a desktop layer (renderer/desktop.js).
- * Library: $VERSO_DATA or ~/Appdata/verso (shared with the web app). App state: $VERSO_PROFILE or
+ * Library: $VERSO_DATA, else the folder picked in File > Change library folder (library.json in the app
+ * state), else ~/Appdata/verso (shared with the web app). App state: $VERSO_PROFILE or
  * ~/Appdata/verso-desktop (window size, spelling dictionary, the editor's saved settings).
  * On Windows: library in Documents\Verso, app state in %APPDATA%\Verso (Electron's usual place).
  */
-const { app, BrowserWindow, protocol, Menu, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, protocol, Menu, ipcMain, dialog, shell, net } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { Store, defaultLibrary } = require('./store');
-const { makeApi } = require('./api');
-const { makeHandler } = require('./protocol');
+// the library code shared with the web app: app/core when installed, ../core in the source tree
+const { makeHandler, CORE } = require('./protocol');
+const { Store, defaultLibrary } = require(`${CORE}/store`);
+const { makeApi } = require(`${CORE}/api`);
 const { exportSite } = require('./site');
-const { makeExtensions } = require('./extensions');
+const { makeExtensions } = require(`${CORE}/extensions`);
+const { makeSyncHost } = require(`${CORE}/sync-host`);
 const { buildMenu, contextMenu } = require('./menu');
 const { startHelper, helperDir } = require('./ai-helper');
+const lib = require('./library');
+const updates = require('./updates');
 
 const IS_WIN = process.platform === 'win32';
 const PROFILE = process.env.VERSO_PROFILE || (IS_WIN ? path.join(app.getPath('appData'), 'Verso') : path.join(os.homedir(), 'Appdata', 'verso-desktop'));
@@ -35,8 +40,9 @@ const STATIC_DIRS = [path.join(__dirname, 'renderer'), SHARED];
 // the Store's catalog: copied in by install.sh, or ../extensions when run from the source tree
 const EXT_DIR = fs.existsSync(path.join(__dirname, 'extensions')) ? path.join(__dirname, 'extensions') : path.join(__dirname, '..', 'extensions');
 const START = 'verso://app/';
-let store, ext, win = null, watchers = [], aiHelper = null;
+let store, ext, sync = null, win = null, watchers = [], aiHelper = null, aiShared = false;   // aiShared: an AI helper installed on its own was already running
 let view = { textSize: 'medium', bars: [] };   // the page's View state (preload setViewState)
+let upd = { auto: false, last: 0 };            // update-check settings (updates.json)
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
@@ -95,7 +101,7 @@ function createWindow() {
 function watchLibrary() {
   let t = 0;
   const changed = (ev, file) => {
-    if (file && (file.endsWith('.tmp') || file === 'index.json')) return;
+    if (file && (file.endsWith('.tmp') || file === 'index.json' || file === 'sync')) return;   // sync/: the Sync add-on's own state
     clearTimeout(t);
     t = setTimeout(() => send('lib-changed'), 250);
   };
@@ -122,7 +128,7 @@ function folderSignature(dirs) {
     let names = [];
     try { names = fs.readdirSync(d); } catch { continue; }
     for (const n of names.sort()) {
-      if (n.endsWith('.tmp') || n === 'index.json') continue;
+      if (n.endsWith('.tmp') || n === 'index.json' || n === 'sync') continue;
       try { const st = fs.statSync(path.join(d, n)); parts.push(`${n}:${st.size}:${st.mtimeMs}`); } catch { /* removed meanwhile */ }
     }
   }
@@ -140,11 +146,11 @@ ipcMain.handle('show-library', () => shell.openPath(store.dir));
 // Files this window exported, so the "Open" in the notification can open them. Nothing else can be opened
 // from the page: open-exported refuses any path that is not in here.
 const exported = new Set();
-const SAVE_TYPES = { '.html': ['HTML page', 'html'], '.verso': ['Verso source', 'verso'], '.docx': ['Word document', 'docx'], '.zip': ['Verso backup', 'zip'] };
+const SAVE_TYPES = { '.html': ['HTML page', 'html'], '.verso': ['Verso source', 'verso'], '.docx': ['Word document', 'docx'], '.md': ['Markdown file', 'md'], '.zip': ['Zip file', 'zip'] };
 ipcMain.handle('save-file', async (e, { filename, text }) => {
   const ext = path.extname(String(filename)).toLowerCase();
   const type = SAVE_TYPES[ext];
-  // text: a string (HTML, .verso) or bytes (Word, backup .zip)
+  // text: a string (HTML, .verso, .md) or bytes (Word, backup .zip, Markdown with its pictures .zip)
   if (!type || !(typeof text === 'string' || text instanceof Uint8Array)) return { ok: false };
   const base = path.basename(String(filename)).replace(/[/\\]/g, '-');
   const r = await askSave({ title: `Export as ${type[0]}`, defaultPath: path.join(app.getPath('documents'), base), filters: [{ name: type[0], extensions: [type[1]] }] });
@@ -206,7 +212,7 @@ ipcMain.handle('export-site', async (e, { names, title, theme, types }) => {
 ipcMain.on('view-state', (e, state) => {
   if (!state || !Array.isArray(state.bars)) return;
   view = state;
-  Menu.setApplicationMenu(buildMenu(id => send('cmd', id), view));
+  setMenu();
   if (win && !win.isDestroyed()) {
     const hide = view.bars.some(b => b.id === 'menubar' && !b.shown);
     win.setAutoHideMenuBar(hide);
@@ -216,12 +222,191 @@ ipcMain.on('view-state', (e, state) => {
 
 ipcMain.on('flushed', () => {});   // the close handler listens with once(); this keeps a stray reply harmless
 
+// ---------------------------------------------------------------- the menu
+function setMenu() {
+  Menu.setApplicationMenu(buildMenu(id => send('cmd', id), view, {
+    changeLibrary, checkUpdates: () => checkUpdates(true), autoUpdates: upd.auto, setAutoUpdates,
+  }));
+}
+
+/** Ask the page to save what is typed. Resolves true once it says everything is saved; false when the save
+ *  failed or the page did not answer within `ms`. */
+function flushPage(ms = 4000) {
+  return new Promise(resolve => {
+    if (!win || win.isDestroyed()) return resolve(true);
+    const done = (e, ok) => { clearTimeout(t); ipcMain.removeListener('flushed', done); resolve(ok === true); };
+    const t = setTimeout(() => done(null, false), ms);
+    ipcMain.on('flushed', done);
+    send('flush');
+  });
+}
+/** An error message as the start of a sentence. */
+const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : 'Something went wrong');
+
+// ----------------------------------------------------------- library folder
+/** undefined = the standard folder (on Linux the Store then also carries over an old Plume library). */
+const standardLibrary = () => (IS_WIN ? defaultLibrary(app.getPath('documents')) : undefined);
+const standardPath = () => standardLibrary() || defaultLibrary();
+const samePath = (a, b) => { const r = p => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } }; return r(a) === r(b); };
+
+/** The folder to open at start. A chosen folder that is gone - or empty, as the mount point of a drive that
+ *  isn't plugged in is - is never quietly made into a new library: the user decides. false = they chose Quit. */
+function libraryAtStart() {
+  if (process.env.VERSO_DATA) return undefined;   // the Store reads it
+  let dir = lib.savedLibrary(PROFILE);
+  for (;;) {
+    if (!dir) return standardLibrary();
+    const problem = lib.pagesIn(dir) < 0 ? 'missing' : lib.usable(dir) ? 'locked' : '';
+    if (!problem) return dir;
+    const r = dialog.showMessageBoxSync({
+      type: 'warning', title: 'Verso',
+      message: problem === 'missing' ? 'Verso can’t find your library folder' : 'Verso can’t write in your library folder',
+      detail: problem === 'missing'
+        ? `${dir}\n\nIf it is on a drive that isn’t plugged in, plug it in and choose Try again.`
+        : `${dir}\n\n${lib.usable(dir)} Check the drive is not read-only, then choose Try again.`,
+      buttons: ['Try again', 'Choose another folder…', 'Use the standard folder', 'Quit'], defaultId: 0, cancelId: 3, noLink: true,
+    });
+    if (r === 1) {
+      const picked = dialog.showOpenDialogSync({ title: 'Choose the folder that holds your notes', properties: ['openDirectory', 'createDirectory'] });
+      const why = picked && picked[0] ? lib.usable(picked[0]) : 'none';
+      if (why === 'none') continue;
+      if (why) { dialog.showMessageBoxSync({ type: 'warning', title: 'Verso', message: 'Verso can’t use that folder', detail: why }); continue; }
+      try {
+        fs.mkdirSync(path.join(picked[0], 'docs'), { recursive: true });   // an empty folder becomes a new library
+        lib.saveLibrary(PROFILE, picked[0]);
+        dir = picked[0];
+      } catch (e) { dialog.showMessageBoxSync({ type: 'warning', title: 'Verso', message: 'Verso can’t use that folder', detail: cap(e.message) }); }
+    } else if (r === 2) {
+      try { lib.saveLibrary(PROFILE, null); } catch { /* used for this start anyway */ }
+      return standardLibrary();
+    } else if (r === 3) return false;
+  }
+}
+
+function restart() {
+  saveBounds();
+  if (aiHelper) aiHelper.stop();
+  if (sync) sync.stop();
+  watchers.forEach(w => w.close());
+  app.releaseSingleInstanceLock();    // the new copy must not find this one still holding it
+  // the Windows portable .exe runs from a temp folder that is gone once it quits: start the .exe itself
+  const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.env.APPIMAGE;
+  app.relaunch(exe ? { execPath: exe, args: process.argv.slice(1) } : undefined);
+  app.exit(0);
+}
+
+let changing = false;
+/** File > Change library folder…: open a folder that has notes, or move these notes / start a new library there. */
+async function changeLibrary() {
+  if (changing || !win || win.isDestroyed()) return;
+  if (process.env.VERSO_DATA) {
+    return dialog.showMessageBox(win, { type: 'info', message: 'The library folder is set when Verso starts',
+      detail: `Verso was started with VERSO_DATA=${process.env.VERSO_DATA}, which decides the folder. Start Verso without it to choose one here.` });
+  }
+  changing = true;
+  try {
+    const r = await dialog.showOpenDialog(win, { title: 'Choose a folder for your notes', buttonLabel: 'Use this folder',
+      defaultPath: path.dirname(store.dir), properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return;
+    const target = r.filePaths[0];
+    const why = lib.checkTarget(store.dir, target);
+    if (why) return dialog.showMessageBox(win, { type: 'warning', message: 'Verso can’t use that folder', detail: why });
+    const pages = lib.libraryIn(target);
+    const clash = pages < 0 ? lib.oursIn(target) : [];
+    if (clash.length) {
+      return dialog.showMessageBox(win, { type: 'warning', message: 'Verso can’t use that folder',
+        detail: `It already has ${clash.join(', ')} in it, which are not Verso notes, and Verso would mix its own files in with them. Pick an empty folder, or make a new one.` });
+    }
+    // Ask your notes: a separately installed AI helper keeps the folder it was installed with
+    const aiNote = aiShared && !samePath(target, standardPath())
+      ? `\n\nAsk your notes (AI) will still read ${standardPath()}: the AI helper you installed on its own uses the folder it was installed with, not this one.` : '';
+    let move = false;
+    if (pages >= 0) {
+      const a = await dialog.showMessageBox(win, { type: 'question', message: 'That folder already has Verso notes',
+        detail: `It holds ${pages} ${pages === 1 ? 'page' : 'pages'}. Open it as your library?\n\nThe notes you have now stay where they are, in ${store.dir}. To go back to them, change the library folder again.${aiNote}`,
+        buttons: ['Open it', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true });
+      if (a.response !== 0) return;
+    } else {
+      const a = await dialog.showMessageBox(win, { type: 'question', message: 'Move your notes to this folder?',
+        detail: `Move my notes there: your pages, folders, pictures, history, Bin and settings are copied to ${target}, checked, and Verso uses them from there. The old folder keeps them as a backup: delete it yourself once you are happy. (If you use Sync, this device's Sync moves along: the old folder would pair as a new device.)\n\nStart a new library there: Verso starts empty in that folder. Your notes stay in the old one, and you can switch back any time.${aiNote}`,
+        buttons: ['Move my notes there', 'Start a new library there', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true });
+      if (a.response === 2) return;
+      move = a.response === 0;
+    }
+    win.setEnabled(false);        // no typing between the last save and the switch
+    let copied = false, undoSync = null, paused = false;
+    try {
+      if (!(await flushPage())) throw new Error('the page you are writing is not saved yet (if the bar about another window or device shows, choose Keep mine or Use the other version first)');
+      // From here to restart() nothing awaits: no save, scan or Sync message can run in between.
+      if (move) {
+        if (sync) { sync.pause(); paused = true; }
+        const other = lib.syncRunningIn(store.dir);    // ours is paused: this is the other app (the web app)
+        if (other) throw new Error(`the Verso ${other === 'web' ? 'web app' : 'app'} on this computer runs Sync for these notes right now. Stop it (or remove its Sync add-on), then try again`);
+        lib.copyLibrary(store.dir, target);
+        copied = true;
+        undoSync = lib.retireSync(store.dir);
+      } else if (pages < 0) {
+        lib.makeLibrary(target);    // so the next start knows it as a library
+      }
+      lib.saveLibrary(PROFILE, samePath(target, standardPath()) ? null : target);
+    } catch (e) {
+      if (undoSync) { try { undoSync(); } catch (u) { console.error('sync folder:', u.message); } }
+      if (copied) for (const n of lib.ENTRIES) fs.rmSync(path.join(target, n), { recursive: true, force: true });
+      if (paused) sync.resume();
+      win.setEnabled(true);
+      return dialog.showMessageBox(win, { type: 'error', message: move ? 'Your notes were not moved' : 'The library folder was not changed',
+        detail: `${cap(e.message)}. Nothing changed: Verso keeps using ${store.dir}.` });
+    }
+    restart();
+  } finally { changing = false; }
+}
+
+// ------------------------------------------------------------------ updates
+/** manual: from Help > Check for updates (says so either way); else the start-up check (speaks only for news). */
+async function checkUpdates(manual) {
+  let r;
+  try { r = await updates.check({ current: app.getVersion(), fetch: (u, o) => net.fetch(u, o) }); } catch (e) {
+    if (manual && win) dialog.showMessageBox(win, { type: 'warning', message: 'Verso could not check for updates', detail: `${cap(e.message)}.` });
+    else console.error('update check:', e.message);
+    return;
+  }
+  upd.last = Date.now();
+  try { updates.saveSettings(PROFILE, upd); } catch { /* checked again next start */ }
+  if (!win || win.isDestroyed()) return;
+  if (r.status === 'newer') {
+    const a = await dialog.showMessageBox(win, { type: 'info', message: `Verso ${r.latest} is out`,
+      detail: `You have ${app.getVersion()}.${r.notes ? `\n\nWhat’s new:\n${r.notes}` : ''}\n\nDownload opens the release page in your browser.`,
+      buttons: ['Download', 'Later'], defaultId: 0, cancelId: 1, noLink: true });
+    if (a.response === 0) shell.openExternal(r.url);
+  } else if (manual) {
+    dialog.showMessageBox(win, { type: 'info', message: 'You have the newest Verso',
+      detail: r.status === 'none' ? `This is ${app.getVersion()}. No releases have been published yet.` : `This is ${app.getVersion()}, the newest version.` });
+  }
+}
+function setAutoUpdates(on) {
+  upd.auto = !!on;
+  try { updates.saveSettings(PROFILE, upd); } catch (e) { console.error('updates.json:', e.message); }
+  setMenu();
+  if (upd.auto && updates.dueAtStart(upd)) checkUpdates(false);
+}
+
 // ------------------------------------------------------------------- boot
 app.whenReady().then(() => {
-  store = new Store(process.env.VERSO_DATA ? undefined : IS_WIN ? defaultLibrary(app.getPath('documents')) : undefined);
+  const dir = libraryAtStart();
+  if (dir === false) return app.exit(0);
+  upd = updates.loadSettings(PROFILE);
+  try { store = new Store(dir); } catch (e) {
+    // e.g. the folder became read-only: say so, and use the standard folder this time (the choice is kept)
+    if (!dir) throw e;
+    dialog.showMessageBoxSync({ type: 'warning', title: 'Verso', message: 'Verso can’t open your library folder',
+      detail: `${dir}\n\n${cap(e.message)}.\n\nVerso opens the standard folder this time. Change it back with File > Change library folder.` });
+    store = new Store(standardLibrary());
+  }
   ext = makeExtensions(EXT_DIR, store);
-  protocol.handle('verso', makeHandler({ staticDirs: STATIC_DIRS, api: makeApi(store, ext), store, ext }));
-  Menu.setApplicationMenu(buildMenu(id => send('cmd', id)));
+  sync = makeSyncHost({ dir: store.dir, isInstalled: () => ext.isInstalled('sync') });
+  sync.ensure();
+  protocol.handle('verso', makeHandler({ staticDirs: STATIC_DIRS, api: makeApi(store, ext), store, ext, sync }));
+  setMenu();
   createWindow();
   watchLibrary();
   // The AI helper starts alongside the window; the page shows the AI button once it answers.
@@ -229,7 +414,10 @@ app.whenReady().then(() => {
     dir: helperDir(process.resourcesPath), library: store.dir,
     logFile: path.join(app.getPath('userData'), 'ai-helper.log'),
     onReady: () => send('ai-ready'),   // a page that loads later finds it by itself (extensions/ai/ai.js)
+    onShared: () => { aiShared = true; },
   }).then(h => { aiHelper = h; }, e => console.error('AI helper:', e.message));
+  // the start-up update check: only when the user turned it on, at most once a day, never in tests
+  if (updates.dueAtStart(upd) && !process.env.VERSO_SAVE_TO) setTimeout(() => checkUpdates(false), 8000).unref();
 });
 app.on('window-all-closed', () => { watchers.forEach(w => w.close()); app.quit(); });
-app.on('will-quit', () => { if (aiHelper) aiHelper.stop(); });
+app.on('will-quit', () => { if (aiHelper) aiHelper.stop(); if (sync) sync.stop(); });

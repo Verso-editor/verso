@@ -41,11 +41,17 @@ NEW="$DEST.new"
 rm -rf "$NEW"
 mkdir -p "$NEW/app"
 cp -a --reflink=auto "$ELECTRON" "$NEW/electron"
-cp -a "$HERE"/{package.json,main.js,preload.js,store.js,api.js,protocol.js,site.js,menu.js,extensions.js,ai-helper.js} "$NEW/app/"
+cp -a "$HERE"/{package.json,main.js,preload.js,protocol.js,site.js,menu.js,ai-helper.js,library.js,updates.js} "$NEW/app/"
+# the library code shared with the web app
+mkdir -p "$NEW/app/core"
+(cd "$HERE/../core" && cp -a app.js api.js extensions.js paths.js store.js sync-host.js zipfile.js "$NEW/app/core/")
+# the sync engine (shared with the web server); relay.js is only for running a relay, but agent.js uses its constants
+mkdir -p "$NEW/app/sync"
+(cd "$HERE/../sync" && cp -a agent.js engine.js identity.js peer.js relay.js ws.js "$NEW/app/sync/")
 cp -a "$HERE/renderer" "$NEW/app/renderer"
 # the shared editor, minus things only the source tree needs
 mkdir -p "$NEW/app/shared"
-(cd "$HERE/../static" && cp -a --parents index.html app.js store.js zip.js convert.js tools.js app.css verso.js verso.css theme-boot.js guide.verso favicon.svg fonts "$NEW/app/shared/")
+(cd "$HERE/../static" && cp -a --parents index.html app.js store.js zip.js convert.js tools.js picker.js templates.js importer.js lock.js share.js app.css verso.js verso.css theme-boot.js guide.verso favicon.svg fonts "$NEW/app/shared/")
 # the Store's catalog (looks, AI): main.js finds it beside the app
 cp -a "$HERE/../extensions" "$NEW/app/extensions"
 # every /static/ file index.html loads must be in the copy (ai.js was once left out: no AI button)

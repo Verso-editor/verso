@@ -1,0 +1,28 @@
+# Verso sync relay. From the Verso folder:  docker compose -f sync/relay.compose.yaml up -d --build
+# Listens on 127.0.0.1:8490 only: put a TLS proxy in front (Cloudflare to Caddy/nginx, wss:// on 443).
+name: verso-relay
+services:
+  relay:
+    build:
+      context: ..
+      dockerfile: sync/relay.Containerfile
+    image: verso-relay:latest
+    container_name: verso-relay
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      RELAY_TRUST_PROXY: "1"        # only because the port below is reachable solely through the proxy
+      RELAY_OWNER_IDS: ""           # your own devices' IDs (Sync dialog > Device ID), comma-separated: no limits for them
+      # Limits for everyone else. 0 = no limit. Restart the relay after a change (docker compose up -d).
+      RELAY_RATE_KB: "512"          # speed per pair of linked devices, KB/s
+      RELAY_DAILY_MB: "500"         # data each device may send per day (UTC), MB
+      RELAY_MAX_PER_IP: "20"        # connections from one internet address
+      RELAY_MAX_CLIENTS: "5000"     # devices online at once
+      RELAY_MAX_SESSIONS: "8"       # links one device may have open at once
+    ports:
+      - "127.0.0.1:8490:8490"
+    mem_limit: 256m
+    pids_limit: 64
+    restart: unless-stopped

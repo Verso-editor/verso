@@ -47,7 +47,8 @@ function contentsSource(title, names, groups) {
  */
 function exportSite(opts) {
   const { store, Verso, staticDir, outDir, theme, types } = opts;
-  const names = opts.names.filter(n => store.exists(n));
+  // locked pages (static/lock.js) stay out: their text is encrypted, and a website is for reading
+  const names = opts.names.filter(n => store.exists(n) && !store.read(n).startsWith('locked: verso 1\n'));
   const groups = store.loadGroups().docs;
   const css = fs.readFileSync(path.join(staticDir, 'verso.css'), 'utf8');
   const fontsCssFile = path.join(staticDir, 'fonts', 'fonts.css');
@@ -91,7 +92,7 @@ function exportSite(opts) {
   for (const [f, from] of fonts) {
     if (fs.existsSync(from)) fs.copyFileSync(from, path.join(outDir, 'fonts', f));
   }
-  return { pages: names.length, media: media.size, fonts: fonts.size, missing: [...missing] };
+  return { pages: names.length, media: media.size, fonts: fonts.size, missing: [...missing], locked: opts.names.length - names.length };
 }
 
 module.exports = { exportSite, fileNames, contentsSource };

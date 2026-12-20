@@ -16,7 +16,7 @@
   <span class="logo"><span class="logo-mark" aria-hidden="true"></span><span class="logo-word">Verso</span></span>
   <div class="doc-head">
     <input id="docName" class="docname" spellcheck="false" title="Rename page" aria-label="Page name">
-    <span class="doc-sub"><span id="status" class="status"></span><button class="hist-btn" id="renameBtn" title="Rename this page (F2)">Rename</button><button class="hist-btn" id="historyBtn" title="Earlier versions of this page">History</button></span>
+    <span class="doc-sub"><span id="status" class="status"></span><button class="hist-btn" id="renameBtn" title="Rename this page (F2)">Rename</button><button class="hist-btn" id="historyBtn" title="Earlier versions of this page">History</button><button class="hist-btn" id="lockBtn" hidden>Lock</button><button class="hist-btn" id="shareBtn" hidden>Share</button></span>
   </div>
   <span class="spacer"></span>
   <div class="seg" role="group" aria-label="View">
@@ -72,6 +72,7 @@ Ctrl+Shift+V always pastes plain text."><input type="checkbox" id="smartPasteBox
       <button data-export="print" data-help="Opens the print window. To get a PDF, choose “Save as PDF” as the printer.">Print / save as PDF</button>
       <button data-export="copy" data-help="Copies the page as HTML, to paste into a website editor, a blog or an email that takes HTML.">Copy HTML to clipboard</button>
       <button data-export="docx" data-help="A Word document (.docx) for people who don’t use Verso. Headings, lists, tables, boxes, links and your pictures come across; diagrams and videos become a note.">Download Word file</button>
+      <button data-export="md" data-help="A Markdown (.md) file for Obsidian, GitHub, GitLab and other Markdown apps. Headings, lists, tick boxes, tables, links, code, quotes and footnotes become Markdown; boxes become notes (&gt; [!NOTE]) and diagrams become Mermaid. Colours, sizes, columns, cards and tabs keep their words but not their look. A page with pictures comes as a .zip with them in a media folder.">Download Markdown (.md)</button>
       <button data-export="source" data-help="Saves the text you write (a .verso file): a backup, or to import into another Verso.">Download .verso source</button>
     </div>
   </div>
@@ -100,8 +101,9 @@ Ctrl+Shift+V always pastes plain text."><input type="checkbox" id="smartPasteBox
     </div>
     <button class="new-doc" id="newDoc">+ New page</button>
     <button class="new-doc new-folder" id="newFolder">+ New folder</button>
+    <div class="new-row"><button class="side-btn" id="newTemplate" data-help="Start a page from a template: meeting notes, a project plan, a how-to… Put your own pages in a folder called Templates to use them too ({{title}} and {{date}} get filled in.)">From a template…</button><button class="side-btn" id="todayBtn" data-help="Open today's page (named after the date, in the folder Daily), or start it. If you have a page called Daily in your Templates folder, new days start from it.">Today</button></div>
     <div class="side-foot">
-      <button class="side-btn" id="importBtn" title="Make pages from Markdown (.md), text or .verso files. You can also drop them on the editor.">Import…</button>
+      <button class="side-btn" id="importBtn" data-help="Bring in notes from Obsidian, Notion, Evernote or Markdown files, with their folders, links and pictures. You can also drop files on the page list.">Import…</button>
       <button class="side-btn" id="binBtn" title="Deleted pages and files: restore them or delete them for good">Bin <span class="bin-count" id="binCount"></span></button>
       <button class="side-btn" id="todoBtn" data-help="Every unticked [ ] to-do from all your pages in one list. Click one to go to it, or tick it off from there.">To-dos <span class="bin-count" id="todoCount"></span></button>
       <button class="side-btn" id="backupBtn" data-help="Save all your pages, folders and pictures in one .zip file, or bring them back from one.">Backup…</button>
@@ -166,7 +168,7 @@ Leave it empty to delete the matches." spellcheck="false" aria-label="Replace wi
       <textarea id="src" spellcheck="true" autocapitalize="sentences" aria-label="Document source"></textarea>
       <ul class="suggest" id="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
     </div>
-    <div class="editor-foot"><span id="cursorInfo"></span><span class="menu-wrap foot-menu"><button id="suggestBtn" aria-haspopup="true" title="What the editor suggests while you type">Suggestions</button><div class="menu up" id="suggestMenu" hidden><p class="menu-label">While typing, suggest</p><label class="check-row"><input type="checkbox" data-suggest="kw"><span><b>Verso keywords</b><small>At the start of a line (<code>ta</code> → <code>table:</code>) and after <code>[</code> (<code>[ba</code> → <code>[badge:</code>)</small></span></label><label class="check-row"><input type="checkbox" data-suggest="words"><span><b>Words from this page</b><small>After 3 letters, longer words you already used here. Tab puts one in.</small></span></label><label class="check-row"><input type="checkbox" data-suggest="lang"><span><b>Code languages</b><small>After <code>code:</code> or <code>```</code></small></span></label><p class="menu-note">Tab or Enter accepts (for words: Tab, or Enter after choosing with the arrows). Esc closes.</p></div></span><span id="wordCount"></span></div>
+    <div class="editor-foot"><span id="cursorInfo"></span><span class="menu-wrap foot-menu"><button id="suggestBtn" aria-haspopup="true" title="What the editor suggests while you type">Suggestions</button><div class="menu up" id="suggestMenu" hidden><p class="menu-label">While typing, suggest</p><label class="check-row"><input type="checkbox" data-suggest="slash" data-help="Type / at the start of a line (or after a space) to pick something to insert: a table, a box, columns, a picture… Keep typing to narrow it down, for example /tab for Tabs."><span><b>Insert menu after <code>/</code></b><small>At the start of a line or after a space: <code>/tab</code> → Tabs, <code>/note</code> → Note</small></span></label><label class="check-row"><input type="checkbox" data-suggest="kw"><span><b>Verso keywords</b><small>At the start of a line (<code>ta</code> → <code>table:</code>) and after <code>[</code> (<code>[ba</code> → <code>[badge:</code>)</small></span></label><label class="check-row"><input type="checkbox" data-suggest="words"><span><b>Words from this page</b><small>After 3 letters, longer words you already used here. Tab puts one in.</small></span></label><label class="check-row"><input type="checkbox" data-suggest="lang"><span><b>Code languages</b><small>After <code>code:</code> or <code>```</code></small></span></label><p class="menu-note">Tab or Enter accepts (for words: Tab, or Enter after choosing with the arrows). Esc closes.</p></div></span><span id="wordCount"></span></div>
   </section>
 
   <section class="pane preview-pane" id="previewPane">
@@ -254,6 +256,52 @@ Leave it empty to delete the matches." spellcheck="false" aria-label="Replace wi
   </div>
 </div>
 
+<div class="modal-backdrop" id="importModal" hidden>
+  <div class="modal backup-modal" role="dialog" aria-modal="true" aria-labelledby="importTitle">
+    <header class="modal-head"><b id="importTitle">Import notes</b><button class="find-close" data-close aria-label="Close">✕</button></header>
+    <div class="bin-body">
+      <section>
+        <p class="bin-note">Your notes keep their folders, links between pages, pictures and tags. They go into a new folder named after what you import. Nothing you have now is changed: a name that is already taken gets “(2)”.</p>
+        <ul class="import-how">
+          <li><b>Obsidian</b>: choose your vault folder, or a .zip of it.</li>
+          <li><b>Notion</b>: in Notion, <i>Settings › Export all workspace content</i> (or <i>⋯ › Export</i> on a page) as <i>Markdown &amp; CSV</i>, then choose the .zip. Databases become tables.</li>
+          <li><b>Evernote</b>: export a notebook as .enex (<i>Notebook › Export notebook</i>), then choose that file.</li>
+          <li><b>Anything else</b>: Markdown (.md), text, web pages (.html) or Verso files, one by one or a whole folder.</li>
+        </ul>
+        <div class="bin-actions">
+          <button class="pbtn primary" id="importFiles" data-help="Pick one or more files: .md, .txt, .verso, .html, .csv, .enex (Evernote) or .zip (Notion export, a zipped Obsidian vault). Example: Export-2026.zip">Choose files…</button>
+          <button class="pbtn" id="importFolder" data-help="Pick a whole folder, for example your Obsidian vault. Its folders become folders in Verso.">Choose a folder…</button>
+        </div>
+        <p class="bin-note" id="importStatus" role="status"></p>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="modal-backdrop" id="lockModal" hidden>
+  <div class="modal lock-modal" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
+    <header class="modal-head"><b id="lockTitle">Lock this page</b><button class="find-close" data-close aria-label="Close">✕</button></header>
+    <form class="bin-body" id="lockForm" autocomplete="off">
+      <p class="bin-note" id="lockNote"></p>
+      <label class="lock-field"><span>Password</span><input type="password" id="lockPw" spellcheck="false"></label>
+      <label class="lock-field" id="lockPw2Row"><span>The same password again</span><input type="password" id="lockPw2" autocomplete="new-password" spellcheck="false"></label>
+      <label class="check-row" id="lockHistRow" data-help="History keeps the earlier text of this page, and that text is not locked. Leave this ticked to delete it now, so only the locked page is left."><input type="checkbox" id="lockHist" checked><span><b>Delete its earlier versions</b><small>History keeps older text of this page unlocked</small></span></label>
+      <p class="lock-err" id="lockErr" role="alert"></p>
+      <div class="bin-actions"><button class="pbtn primary" id="lockGo" type="submit">Lock</button></div>
+    </form>
+  </div>
+</div>
+<div class="modal-backdrop" id="shareModal" hidden>
+  <div class="modal lock-modal" role="dialog" aria-modal="true" aria-labelledby="shareTitle">
+    <header class="modal-head"><b id="shareTitle">Share this page</b><button class="find-close" data-close aria-label="Close">✕</button></header>
+    <div class="bin-body">
+      <p class="bin-note">A secret link shows this page to anyone who has it, read-only, without signing in: send it to who should read it. The pictures and videos it shows come along; your other pages don’t. You can end the link at any time.</p>
+      <div class="share-row" id="shareHas" hidden><input id="shareUrl" readonly aria-label="Link to this page"><button class="pbtn primary" id="shareCopy">Copy</button></div>
+      <p class="bin-note" id="shareWarn" hidden></p>
+      <div class="bin-actions"><button class="pbtn primary" id="shareMake">Make a link</button><button class="pbtn" id="shareOpen" hidden>Open it</button><button class="pbtn danger" id="shareStop" hidden>Stop sharing</button></div>
+      <section class="cleanup" id="shareAll" hidden><h3>All shared pages</h3><ul class="share-list" id="shareList"></ul></section>
+    </div>
+  </div>
+</div>
 <div class="modal-backdrop" id="backupModal" hidden>
   <div class="modal backup-modal" role="dialog" aria-modal="true" aria-labelledby="backupTitle">
     <header class="modal-head"><b id="backupTitle">Backup</b><button class="find-close" data-close aria-label="Close">✕</button></header>
@@ -304,7 +352,8 @@ Leave it empty to delete the matches." spellcheck="false" aria-label="Replace wi
 
 <input type="file" id="fileInput" accept="image/*,video/*" multiple hidden>
 <input type="file" id="restoreInput" accept=".zip,application/zip" hidden>
-<input type="file" id="importInput" accept=".md,.markdown,.mdown,.txt,.verso,text/markdown,text/plain" multiple hidden>
+<input type="file" id="importInput" accept=".md,.markdown,.mdown,.txt,.verso,.html,.htm,.csv,.enex,.zip,text/markdown,text/plain" multiple hidden>
+<input type="file" id="importDirInput" webkitdirectory multiple hidden>
 <div class="toast" id="toast" hidden></div>
 
 <script src="/static/verso.js"></script>
@@ -313,6 +362,11 @@ Leave it empty to delete the matches." spellcheck="false" aria-label="Replace wi
 <script src="/static/zip.js"></script>
 <script src="/static/convert.js"></script>
 <script src="/static/tools.js"></script>
+<script src="/static/picker.js"></script>
+<script src="/static/templates.js"></script>
+<script src="/static/importer.js"></script>
+<script src="/static/lock.js"></script>
+<script src="/static/share.js"></script>
 <!-- verso:extension-scripts -->
 </body>
 </html>

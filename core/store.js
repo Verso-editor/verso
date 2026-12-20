@@ -8,17 +8,21 @@
  * so 409 conflict checks work across both apps.
  * Everything is synchronous: one main process, so every change is naturally serialised.
  */
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
 const NAME_RE = /^[\p{L}\p{N}\p{M}_][\p{L}\p{N}\p{M}_ .,()&'+-]{0,99}$/u;
 const MEDIA_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif', '.mp4', '.webm', '.ogg', '.mp3']);
-const SNAP_GAP = 10 * 60;
-const MAX_VERSIONS = 200;
+const MEDIA_NAME_RE = /^[\p{L}\p{N}\p{M}_-]{1,100}\.[A-Za-z0-9]{2,5}$/u;   // a plain upload name, never a path
+// Tests can shorten these through VERSO_TEST_* (tests/test_server.py runs the core as a child); unset in normal use.
+const tune = (k, d) => (/^\d{1,9}$/.test(process.env[k] || '') ? Number(process.env[k]) : d);
+const SNAP_GAP = tune('VERSO_TEST_SNAP_GAP', 10 * 60);
+const MAX_VERSIONS = tune('VERSO_TEST_MAX_VERSIONS', 200);
 const VERSION_RE = /^(\d{1,20})-([a-z]+)$/;
-const REASONS = new Set(['auto', 'restore', 'replace', 'conflict', 'overwrite', 'ai', 'backup']);
-const MEDIA_GRACE = 60;
+const REASONS = new Set(['auto', 'restore', 'replace', 'conflict', 'overwrite', 'ai', 'backup', 'sync']);
+const MEDIA_GRACE = tune('VERSO_TEST_MEDIA_GRACE', 60);
 const DOCLINK_RE = /\[\[([^\]\n]*)\]\]/g;
 const TRASH_DOC_RE = /^(.*) \((\d{8}-\d{6})(?:-\d+)?\)\.verso$/;
 // Names Windows keeps for devices: "con.verso" cannot be a file there. Refused everywhere, so a
@@ -77,10 +81,13 @@ class Store {
   p(...parts) { return path.join(this.dir, ...parts); }
   docPath(name) { return this.p('docs', name + '.verso'); }
   exists(name) { return fs.existsSync(this.docPath(name)); }
+  /** A page locked with a password (static/lock.js): its text is encrypted. */
+  static isLocked(text) { return typeof text === 'string' && text.startsWith('locked: verso 1\n'); }
   static validName(n) { return typeof n === 'string' && NAME_RE.test(n) && !/[ .]$/.test(n) && !n.includes('..') && !RESERVED_RE.test(n); }
   versionOf(file) { return fs.statSync(file, { bigint: true }).mtimeNs.toString(); }
   mtime(file) { return fs.statSync(file).mtimeMs / 1000; }
-  writeAtomic(file, data) { const tmp = file + '.tmp'; fs.writeFileSync(tmp, data); renameRetry(tmp, file); }
+  // A temporary name no other writer uses: the web server and the sync engine may write the same library.
+  writeAtomic(file, data) { const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`; fs.writeFileSync(tmp, data); renameRetry(tmp, file); }
   liveNames() {
     return fs.readdirSync(this.p('docs')).filter(f => f.endsWith('.verso')).map(f => f.slice(0, -6))
       .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
@@ -239,7 +246,9 @@ class Store {
       const st = fs.statSync(this.p('trash', 'media', f));
       if (!st.isFile()) continue;
       const meta = idx['media/' + f] || {};
-      out.push({ id: 'media/' + f, kind: 'file', name: meta.name || f, deleted: meta.deleted || st.mtimeMs / 1000, size: st.size });
+      // the name Restore puts it back under: only a plain upload name (trash/index.json may come from another device)
+      const name = typeof meta.name === 'string' && MEDIA_NAME_RE.test(meta.name) && MEDIA_EXT.has(path.extname(meta.name).toLowerCase()) ? meta.name : f;
+      out.push({ id: 'media/' + f, kind: 'file', name, deleted: meta.deleted || st.mtimeMs / 1000, size: st.size });
     }
     return out.sort((a, b) => b.deleted - a.deleted);
   }
@@ -280,6 +289,8 @@ class Store {
   }
   unusedMedia() {
     const live = this.liveNames().map(n => this.read(n));
+    // a locked page's pictures can't be seen in its text: with one, nothing is called surely unused
+    const anyLocked = live.some(t => Store.isLocked(t));
     let old = null;
     const out = [], now = Date.now() / 1000;
     for (const f of fs.readdirSync(this.p('media')).sort()) {
@@ -294,7 +305,7 @@ class Store {
           if (fs.statSync(hd).isDirectory()) for (const x of fs.readdirSync(hd)) if (x.endsWith('.verso')) old.push(fs.readFileSync(path.join(hd, x), 'utf8'));
         }
       }
-      out.push({ name: f, size: st.size, modified: st.mtimeMs / 1000, old: old.some(t => rx.test(t)) });
+      out.push({ name: f, size: st.size, modified: st.mtimeMs / 1000, old: old.some(t => rx.test(t)), locked: anyLocked });
     }
     return out;
   }
