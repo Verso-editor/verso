@@ -83,6 +83,8 @@
   command('link', 'Link', 'Ctrl+K', () => P.runSnippet('link'), 'Edit', false);
   command('change-all', 'Change all occurrences', P.CHANGE_ALL, () => P.startChangeAll(), 'Edit', false);
   command('scroll-sync', 'Scroll Write and Read together (on / off)', '', () => P.setScrollSync(!P.viewState().scrollSync), 'View');
+  command('save', 'Save this page', 'Ctrl+S', () => P.saveNow(), 'File', false);   // the editor's own Ctrl+S
+  command('autosave', 'Save automatically as you type (on / off)', '', () => P.setAutosave(!P.autosave()), 'File');
   const sendView = () => desktop.setViewState(P.viewState());
   addEventListener('verso:view', () => { barCommands(); sendView(); });
   sendView();
@@ -113,6 +115,8 @@
   // true when nothing typed is left unsaved. While the conflict bar shows, autosave is paused: any text
   // that differs from the last save counts as unsaved until the user picks Keep mine or Use the other version.
   desktop.onFlush(async () => {
+    // saving by hand with changes not saved: ask first (the main process waits while we ask)
+    if (!(await P.leavePage({ asking: () => desktop.flushAsking() }))) return 'cancel';
     await P.save();
     const s = P.state;
     return !s.current || s.current === P.GUIDE || P.src.value === s.saved;

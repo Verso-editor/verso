@@ -74,7 +74,7 @@
   const close = serial(async i => {
     const n = t.tabs[i];
     if (n === undefined) return;
-    if (n === P.state.current) await P.save();
+    if (n === P.state.current && !(await P.leavePage())) return;   // saving by hand: Save / Don't save / Cancel
     t.tabs.splice(i, 1);
     t.closed.push(n); if (t.closed.length > 30) t.closed.shift();
     if (n === t.active) {

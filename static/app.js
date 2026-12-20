@@ -623,7 +623,7 @@
   }
 
   async function newDoc(name = 'Untitled', text = null, group = '') {
-    await flushSave();
+    if (!(await leavePage())) return false;
     name = uniqueName(name);
     await api('PUT', docUrl(name), text ?? `title: ${name}\n\n`, { 'X-Base-Version': '0' });
     if (group) {
@@ -645,11 +645,13 @@
   };
   function setText(text) {
     src.value = text; state.saved = text;
-    paint(); renderPreview(true); updateFoot();
+    paint(); renderPreview(true); updateFoot(); showSaveState();
     src.scrollTop = 0; hl.scrollTop = 0;
   }
 
   async function openDoc(name) {
+    if (name !== state.current) { if (!(await leavePage())) return; }
+    else if (!autosaveOn && unsaved()) return;      // already open, with typing not saved yet: keep it as it is
     await flushSave();
     let text, version;
     try { const r = await api('GET', docUrl(name)); text = await r.text(); version = r.headers.get('X-Version'); } catch (e) { toast(e.message); return; }
@@ -668,7 +670,7 @@
   }
 
   async function openGuide() {
-    await flushSave();
+    if (!(await leavePage())) return;
     if (!state.guideText) state.guideText = await (await fetch('/static/guide.verso')).text();
     clearConflict();
     state.current = GUIDE; state.version = null;
@@ -681,9 +683,63 @@
     emit('doc', { name: GUIDE });
   }
 
+  // ------------------------------------------------------------ saving: automatic or by hand
+  // On unless turned off (localStorage verso.autosave = '0'; user asked 2026-12-20). Off: typing never saves;
+  // Ctrl+S / Save does, leaving the page asks (leavePage), closing the tab or window asks. Actions that work on
+  // the stored page (lock, share, export, copy, AI, replace in all pages…) still save first: flushSave().
+  // Read-only lookups (search, find counts, History) use autoFlush(), which saves only while autosave is on.
+  let autosaveOn = localStorage.getItem('verso.autosave') !== '0';
+  const unsaved = () => !!state.current && state.current !== GUIDE && src.value !== state.saved;
+  function showSaveState() {
+    document.documentElement.classList.toggle('manual-save', !autosaveOn);
+    const btn = $('saveBtn');
+    if (btn) { btn.hidden = autosaveOn || !state.current || state.current === GUIDE; btn.classList.toggle('dirty', unsaved()); }
+    if ($('autosaveBox')) $('autosaveBox').checked = autosaveOn;
+    if (!autosaveOn && !state.conflict && !state.saving && state.current && state.current !== GUIDE) setStatus(unsaved() ? 'Not saved yet' : 'Saved');
+  }
+  function setAutosave(on) {
+    autosaveOn = !!on;
+    localStorage.setItem('verso.autosave', on ? '1' : '0');
+    showSaveState();
+    if (autosaveOn && unsaved()) scheduleSave();
+    syncView();
+  }
+  async function autoFlush() { if (autosaveOn) await save(); }
+
+  let saveAsk = null;
+  /** Leaving this page (open another, new page, close its tab or the window). Autosave on: save, go on.
+   *  Off with unsaved typing: ask Save / Don't save / Cancel. True = go on, false = stay here. */
+  async function leavePage({ asking } = {}) {
+    if (state.conflict) {
+      // the page changed somewhere else and the bar asks which text to keep: leaving keeps the typed text in
+      // History (like Keep mine would), so nothing typed is lost; a deleted page's bar keeps nothing
+      if (unsaved() && !state.conflict.deleted && src.value !== state.conflict.kept) {
+        await keepMineInHistory();
+        toast(`Your text from “${state.current}” is kept in its History: the page had changed somewhere else.`, 6000);
+      }
+      return true;
+    }
+    if (autosaveOn || !unsaved()) { await save(); return true; }
+    if (saveAsk) return false;          // already asking (another click while the question shows): stay
+    if (asking) asking();
+    $('saveAskText').textContent = `“${state.current}” has changes that are not saved.`;
+    openModal('saveAskModal');
+    $('saveAskSave').focus();
+    const choice = await new Promise(resolve => { saveAsk = resolve; });
+    if (choice === 'save') { await save(); return !unsaved(); }    // a failed save keeps you on the page
+    if (choice === 'discard') { const top = src.scrollTop; setText(state.saved); src.scrollTop = top; showSaveState(); return true; }
+    return false;
+  }
+  function answerSaveAsk(choice) {
+    const r = saveAsk; saveAsk = null;
+    if (!$('saveAskModal').hidden) closeModal('saveAskModal');
+    if (r) r(choice);
+  }
+
   function scheduleSave() {
     if (state.current === GUIDE || !state.current) return;
     if (state.conflict) { setStatus('Not saved', true); return; }
+    if (!autosaveOn) { clearTimeout(state.saveTimer); showSaveState(); return; }
     setStatus('Editing…');
     clearTimeout(state.saveTimer);
     state.saveTimer = setTimeout(save, 700);
@@ -701,14 +757,14 @@
     if (state.snap) { headers['X-Snapshot'] = state.snap; state.snap = null; }
     const p = docCodec.write(name, text).then(body => api('PUT', docUrl(name), body, headers)).then(r => r.json()).then(r => {
       if (state.current === name) { state.saved = text; state.version = r.version; }
-      setStatus(src.value === text ? 'Saved' : 'Editing…');
+      setStatus(src.value === text ? 'Saved' : autosaveOn ? 'Editing…' : 'Not saved yet');
       const d = state.docs.find(x => x.name === name);
       if (d) { d.modified = Date.now() / 1000; }
       if (state.current === name) setTimeout(followTitle);
     }).catch(e => {
-      if (e.status === 409 && state.current === name) showConflict(e.data);
+      if (e.status === 409 && state.current === name) { showConflict(e.data); state.conflict.kept = text; }   // the server kept it as a version
       else setStatus('Not saved: ' + e.message, true);
-    }).finally(() => { if (state.saving === p) state.saving = null; });
+    }).finally(() => { if (state.saving === p) state.saving = null; if (!autosaveOn) showSaveState(); });
     state.saving = p;
     await p;
   }
@@ -1094,7 +1150,7 @@
     if (a.dataset.doc) {
       const name = a.dataset.doc.trim();
       if (state.docs.some(d => d.name === name)) openDoc(name);
-      else newDoc(name, `title: ${name}\n\n`).then(() => toast(`Created “${name}”`));
+      else newDoc(name, `title: ${name}\n\n`).then(ok => { if (ok !== false) toast(`Created “${name}”`); });
     } else if (href.startsWith('#')) {
       const el = frame.contentDocument.getElementById(decodeURIComponent(href.slice(1)));
       if (el) el.scrollIntoView({ block: 'start' });
@@ -2203,9 +2259,18 @@
   });
   $('docName').addEventListener('change', rename);
   $('renameBtn').onclick = startRename;
+  $('saveBtn').onclick = () => { save(); src.focus(); };
+  $('saveAskSave').onclick = () => answerSaveAsk('save');
+  $('saveAskDiscard').onclick = () => answerSaveAsk('discard');
+  $('saveAskCancel').onclick = () => answerSaveAsk(null);
+  // closed any other way (Esc, ✕, the backdrop): same as Cancel
+  new MutationObserver(() => { if ($('saveAskModal').hidden && saveAsk) answerSaveAsk(null); })
+    .observe($('saveAskModal'), { attributes: true, attributeFilter: ['hidden'] });
+  showSaveState();
   for (const ev of ['blur', 'keyup', 'mouseup']) src.addEventListener(ev, () => { if (state.followTitle && src.value === state.saved) followTitle(); });
 
   window.addEventListener('beforeunload', e => {
+    if (!autosaveOn && unsaved() && !state.conflict) { e.preventDefault(); return; }   // the browser asks "Leave?"
     if (state.current !== GUIDE && state.current && src.value !== state.saved) {
       // a locked page is never sent as typed: start the normal (encrypting) save, and the browser asks
       // "leave the page?" so there is time for it to finish
@@ -2357,7 +2422,7 @@
     if (!q) return;
     fd.allTimer = setTimeout(async () => {
       try {
-        await flushSave();
+        await autoFlush();
         const r = await jpost('/api/replace', { find: q, replace: '', case: fd.case, word: fd.word, dry: true });
         if ($('findInput').value !== q || fd.scope !== 'all') return;
         fd.all = { total: r.total, pages: r.pages.length };
@@ -2445,7 +2510,7 @@
     }
     const btn = $('replaceAll');
     if (!fd.confirm) {        // first click: count and ask
-      await flushSave();
+      await autoFlush();
       let r;
       try { r = await jpost('/api/replace', { find: q, replace: '', case: fd.case, word: fd.word, dry: true }); } catch (e) { toast(e.message); return; }
       if (!r.total) { toast('No matches in any page'); return; }
@@ -2514,7 +2579,7 @@
     if (!q) { state.textHits = null; return; }
     state.searchTimer = setTimeout(async () => {
       try {
-        await flushSave();
+        await autoFlush();
         const r = await (await api('GET', '/api/search?q=' + encodeURIComponent(q))).json();
         if ($('search').value.trim() !== q) return;
         state.textHits = { q, results: r.results.filter(x => x.lines.length) };
@@ -2591,7 +2656,7 @@
 
   async function openHistory() {
     if (!state.current || state.current === GUIDE) return;
-    await flushSave();
+    await autoFlush();
     let r;
     try { r = await (await api('GET', '/api/history/' + encodeURIComponent(state.current))).json(); } catch (e) { toast(e.message); return; }
     hs.versions = r.versions; hs.sel = -1; hs.name = state.current;
@@ -2686,8 +2751,9 @@
     state.snap = 'restore';                 // the page as it is now becomes a version first
     replaceRange(0, src.value.length, text, 0);
     src.scrollTop = 0;
-    await flushSave();
-    toast('Restored. The text from just before is in History too, and Ctrl+Z undoes it.', 5000);
+    await autoFlush();
+    toast(autosaveOn ? 'Restored. The text from just before is in History too, and Ctrl+Z undoes it.'
+      : 'Restored here, not saved yet: Ctrl+S saves it. Ctrl+Z undoes it.', 5000);
   };
   $('versionCopy').onclick = async () => {
     if ($('versionCopy').disabled) return;
@@ -2902,7 +2968,7 @@
   const anyHidden = () => [...bars.values()].some(b => !b.shown());
   const anyShown = () => [...bars.values()].some(b => b.shown());
   function viewState() {
-    return { textSize, scrollSync: scrollSyncOn, bars: [...bars.values()].map(b => ({ id: b.id, label: b.label, keys: b.keys || '', shown: b.shown() })) };
+    return { textSize, scrollSync: scrollSyncOn, autosave: autosaveOn, bars: [...bars.values()].map(b => ({ id: b.id, label: b.label, keys: b.keys || '', shown: b.shown() })) };
   }
   /** Redraw the View menu's checkboxes and tell the desktop app (its menu bar has the same items). */
   function syncView() {
@@ -2918,6 +2984,7 @@
     }
     if ($('showAllBars')) { $('showAllBars').disabled = !anyHidden(); $('hideAllBars').disabled = !anyShown(); }
     if ($('scrollSyncBox')) $('scrollSyncBox').checked = scrollSyncOn;
+    if ($('autosaveBox')) $('autosaveBox').checked = autosaveOn;
     emit('view', viewState());
   }
 
@@ -2944,6 +3011,7 @@
     const b = e.target.closest('[data-text-pick]');
     if (b) setTextSize(b.dataset.textPick);
     if (e.target.id === 'scrollSyncBox') setScrollSync(e.target.checked);
+    if (e.target.id === 'autosaveBox') setAutosave(e.target.checked);
     if (e.target.closest('#showAllBars')) showAllBars();
     if (e.target.closest('#hideAllBars')) { $('viewMenu').hidden = true; hideAllBars(); }
   });
@@ -3194,7 +3262,7 @@
   // The phone version (static/mobile.js) uses them too.
   function emit(type, detail) { window.dispatchEvent(new CustomEvent('verso:' + type, { detail })); }
   window.VersoApp = { state, GUIDE, src, frame, renderOpts, api, jpost, toast, openDoc, openGuide, newDoc, loadList, renderList,
-    save: flushSave, setView, openFind, openPalette, openHistory, doExport, exportHtml, applyTheme, replaceRange, caretXY,
+    save: flushSave, saveNow: save, leavePage, setAutosave, autosave: () => autosaveOn, setView, openFind, openPalette, openHistory, doExport, exportHtml, applyTheme, replaceRange, caretXY,
     jumpTo, checkExternal, loadBacklinks, uniqueName, renameDoc, startRename, titleName, preview: () => previewReady,
     lineDiff, esc, plural,     // lineDiff/esc/plural: also used by extensions/ai/ai.js
     renderStandalone, extensions: () => exts.slice(), activateExtension, deactivateExtension,   // static/store.js

@@ -1,7 +1,7 @@
 {
   "name": "verso-desktop",
   "productName": "Verso",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Verso desktop: write in the Verso language, see HTML as you type",
   "main": "main.js",
   "private": true,

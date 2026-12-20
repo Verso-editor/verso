@@ -3,6 +3,17 @@
 What changed in Verso (called Plume before 2026-12-16), newest first. From 2.1.0 on, entries go by
 version and date; older entries go by the date the change was made (those changes are in v2.0.0).
 
+## 2.2.1 - 2026-12-20
+
+- **Save automatically, or by hand**: *View › Saving › Save automatically as you type* is on as before;
+  turn it off to save only when you choose, with Ctrl+S or the **Save** button next to the page name
+  (desktop: *File › Save* and *File › Save automatically*; phone: *Save* in ⋯). Leaving a page, closing
+  its tab or closing Verso with changes not saved asks first: *Save*, *Don’t save* or *Cancel*. Searching
+  and looking at History don't save behind your back; locking, sharing, exporting and other page actions
+  still save the page first.
+- Fixed: leaving a page while the bar says it was changed in another window or on another device lost what
+  you had typed since. It is now kept in the page's *History*, as *Keep mine* would.
+
 ## 2.2.0 - 2026-12-20
 
 Sync between your devices, a phone version, export to Markdown, locked pages, share links, imports

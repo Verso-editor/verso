@@ -14,9 +14,11 @@ contextBridge.exposeInMainWorld('desktop', {
   onLibraryChanged: fn => ipcRenderer.on('lib-changed', () => fn()),
   // the bundled AI helper is up (it starts with the window, so it can be a moment behind the page)
   onAiReady: fn => ipcRenderer.on('ai-ready', () => fn()),
-  // the window is closing (or the library moving): save, then say whether everything is saved (main waits up to 4 s)
+  // the window is closing (or the library moving): save, then say whether everything is saved (main waits up to 4 s,
+  // or as long as the page asks "Save your changes?" after flushAsking). 'cancel' = the user chose to stay.
   onFlush: fn => ipcRenderer.on('flush', async () => {
     let ok = false;
-    try { ok = (await fn()) !== false; } finally { ipcRenderer.send('flushed', ok); }
+    try { const r = await fn(); ok = r === 'cancel' ? 'cancel' : r !== false; } finally { ipcRenderer.send('flushed', ok); }
   }),
+  flushAsking: () => ipcRenderer.send('flush-asking'),
 });

@@ -27,6 +27,7 @@ const ITEMS = {
   'show-library': ['Show library folder', ''],
   'palette': ['Command palette…', 'CmdOrCtrl+Shift+P'],
   'find': ['Find', 'CmdOrCtrl+F'],
+  'save': ['Save', 'CmdOrCtrl+S'],
   'replace': ['Replace', 'CmdOrCtrl+H'],
   'insert': ['Insert block…', 'CmdOrCtrl+/'],
   'change-all': ['Change all occurrences', 'CmdOrCtrl+Shift+K'],
@@ -62,8 +63,9 @@ function buildMenu(send, view = { textSize: 'medium', bars: [] }, actions = {}) 
     sep, { label: 'Show all bars', accelerator: 'CmdOrCtrl+Shift+A', registerAccelerator: false, enabled: view.bars.some(b => !b.shown), click: () => send('show-all-bars') },
     { label: 'Hide all bars', accelerator: 'CmdOrCtrl+Shift+H', registerAccelerator: false, enabled: view.bars.some(b => b.shown), click: () => send('hide-all-bars') }] };
   const scrollSync = { label: 'Scroll Write and Read together', type: 'checkbox', checked: view.scrollSync !== false, click: () => send('scroll-sync') };
+  const autosave = { label: 'Save automatically', type: 'checkbox', checked: view.autosave !== false, click: () => send('autosave') };
   return Menu.buildFromTemplate([
-    { label: '&File', submenu: [item('new-page'), item('new-daily'), item('new-template'), sep, item('quick-open'),
+    { label: '&File', submenu: [item('new-page'), item('new-daily'), item('new-template'), sep, item('save'), autosave, sep, item('quick-open'),
       item('close-tab'), item('reopen-tab'), sep, item('export-html'), item('export-pdf'), item('export-site'), item('print'), sep,
       item('import'), item('show-library'),
       { label: 'Change library folder…', enabled: !!actions.changeLibrary, click: () => actions.changeLibrary() }, sep, { role: 'quit', label: 'Quit', accelerator: 'CmdOrCtrl+Q' }] },

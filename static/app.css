@@ -633,3 +633,9 @@ html.hide-topbar .main { padding-top: 16px; }
 .grid-table textarea.al-center { text-align: center; }
 .grid-table textarea.al-right { text-align: right; }
 .grid-actions { gap: 8px; padding: 10px 18px 14px; }
+
+/* Saving by hand (View › Saving › off): the Save button beside the page name, and "Save your changes?" */
+.save-btn.dirty { color: var(--accent-fg); background: var(--accent); font-weight: 700; }
+.save-ask-modal { width: min(440px, calc(100vw - 32px)); }
+.save-ask-text { margin: 0; padding: 16px 18px 6px; font-size: calc(14px * var(--ts)); }
+.save-ask-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding: 12px 18px 16px; }

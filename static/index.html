@@ -24,7 +24,7 @@
   <span class="logo"><span class="logo-mark" aria-hidden="true"></span><span class="logo-word">Verso</span></span>
   <div class="doc-head">
     <input id="docName" class="docname" spellcheck="false" title="Rename page" aria-label="Page name">
-    <span class="doc-sub"><span id="status" class="status"></span><button class="hist-btn" id="renameBtn" title="Rename this page (F2)">Rename</button><button class="hist-btn" id="historyBtn" title="Earlier versions of this page">History</button><button class="hist-btn" id="lockBtn" hidden>Lock</button><button class="hist-btn" id="shareBtn" hidden>Share</button></span>
+    <span class="doc-sub"><span id="status" class="status"></span><button class="hist-btn save-btn" id="saveBtn" hidden data-help="Save this page now (Ctrl+S). Saving automatically is off: turn it back on under View › Saving.">Save</button><button class="hist-btn" id="renameBtn" title="Rename this page (F2)">Rename</button><button class="hist-btn" id="historyBtn" title="Earlier versions of this page">History</button><button class="hist-btn" id="lockBtn" hidden>Lock</button><button class="hist-btn" id="shareBtn" hidden>Share</button></span>
   </div>
   <span class="spacer"></span>
   <div class="seg" role="group" aria-label="View">
@@ -60,6 +60,9 @@ The preview has its own zoom in Read view (Ctrl+= and Ctrl+−).">Large</button>
       </div>
       <p class="menu-label">Side by side</p>
       <label class="bar-row" data-help="In Side by side, scrolling one side scrolls the other, so the text you are on and its preview stay level. Headings line up."><input type="checkbox" id="scrollSyncBox"><span>Scroll Write and Read together</span></label>
+      <p class="menu-label">Saving</p>
+      <label class="bar-row" data-help="On: every change is saved a moment after you stop typing.
+Off: you save with Ctrl+S or the Save button next to the page name. Leaving a page or closing Verso with changes not saved asks first: Save, Don’t save or Cancel. Locking, sharing, exporting and other page actions still save first."><input type="checkbox" id="autosaveBox"><span>Save automatically as you type</span></label>
       <p class="menu-label">Pasting</p>
       <label class="bar-row" data-help="Text copied from a web page, Word or Google Docs keeps its headings, lists, bold, italic, links and tables, written as Verso. Off: everything pastes as plain text.
 Ctrl+Shift+V always pastes plain text."><input type="checkbox" id="smartPasteBox"><span>Keep headings, lists, bold and links</span></label>
@@ -190,6 +193,13 @@ Leave it empty to delete the matches." spellcheck="false" aria-label="Replace wi
   <div class="palette" role="dialog" aria-label="Insert">
     <input id="paletteInput" placeholder="Insert… type to search, Enter to insert" spellcheck="false">
     <ul id="paletteList"></ul>
+  </div>
+</div>
+<div class="modal-backdrop" id="saveAskModal" hidden>
+  <div class="modal save-ask-modal" role="alertdialog" aria-modal="true" aria-labelledby="saveAskTitle" aria-describedby="saveAskText">
+    <header class="modal-head"><b id="saveAskTitle">Save your changes?</b><button class="find-close" data-close aria-label="Cancel">✕</button></header>
+    <p class="save-ask-text" id="saveAskText"></p>
+    <div class="save-ask-row"><button class="pbtn primary" id="saveAskSave">Save</button><button class="pbtn" id="saveAskDiscard">Don’t save</button><button class="pbtn" id="saveAskCancel">Cancel</button></div>
   </div>
 </div>
 <div class="modal-backdrop" id="historyModal" hidden>

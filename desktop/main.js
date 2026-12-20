@@ -90,7 +90,13 @@ function createWindow() {
     saveBounds();
     const done = () => { if (!win.isDestroyed()) win.destroy(); };
     const t = setTimeout(done, 4000);
-    ipcMain.once('flushed', () => { clearTimeout(t); done(); });
+    const asking = () => clearTimeout(t);   // the page asks "Save your changes?": no time limit while it does
+    ipcMain.once('flush-asking', asking);
+    ipcMain.once('flushed', (ev, ok) => {
+      clearTimeout(t); ipcMain.removeListener('flush-asking', asking);
+      if (ok === 'cancel') { closing = false; return; }   // the user chose Cancel: the window stays open
+      done();
+    });
     send('flush');
   });
   win.on('closed', () => { win = null; });
@@ -220,7 +226,9 @@ ipcMain.on('view-state', (e, state) => {
   }
 });
 
-ipcMain.on('flushed', () => {});   // the close handler listens with once(); this keeps a stray reply harmless
+// the close handler listens with once(); these keep a stray reply harmless
+ipcMain.on('flushed', () => {});
+ipcMain.on('flush-asking', () => {});
 
 // ---------------------------------------------------------------- the menu
 function setMenu() {
@@ -234,9 +242,11 @@ function setMenu() {
 function flushPage(ms = 4000) {
   return new Promise(resolve => {
     if (!win || win.isDestroyed()) return resolve(true);
-    const done = (e, ok) => { clearTimeout(t); ipcMain.removeListener('flushed', done); resolve(ok === true); };
+    const asking = () => clearTimeout(t);   // the page asks "Save your changes?": wait for the answer
+    const done = (e, ok) => { clearTimeout(t); ipcMain.removeListener('flushed', done); ipcMain.removeListener('flush-asking', asking); resolve(ok === true); };
     const t = setTimeout(() => done(null, false), ms);
     ipcMain.on('flushed', done);
+    ipcMain.on('flush-asking', asking);
     send('flush');
   });
 }

@@ -188,6 +188,56 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.until('/left out of the \\.zip/.test(document.getElementById("toast").textContent)');
     });
 
+    await t.test('saving by hand: View > Saving off, Ctrl+S saves, leaving a page or closing its tab asks', async () => {
+      const disk = n => fs.readFileSync(path.join(app.data, 'docs', n + '.verso'), 'utf8');
+      const typeAtEnd = async s => { await app.eval('(VersoApp.src.focus(), VersoApp.src.setSelectionRange(1e9, 1e9), 0)'); await app.type(s); };
+      const ask = '!document.getElementById("saveAskModal").hidden';
+      await app.until('VersoApp.openDoc("Home").then(() => VersoApp.state.current === "Home")');
+      await app.eval('document.getElementById("autosaveBox").click()');
+      try {
+      assert.strictEqual(await app.eval('localStorage.getItem("verso.autosave")'), '0');
+      assert.ok(await app.eval('!document.getElementById("saveBtn").hidden'));
+      await typeAtEnd('xyz');
+      await sleep(1500);                                         // autosave would have saved by now
+      assert.ok(!disk('Home').includes('xyz'));
+      assert.strictEqual(await app.eval('document.getElementById("status").textContent'), 'Not saved yet');
+      await app.key('s', { ctrl: true });
+      await app.until('VersoApp.state.saved === VersoApp.src.value');
+      assert.ok(disk('Home').includes('xyz'));
+      // leaving with changes not saved: Cancel stays, Don't save throws them away
+      await typeAtEnd('abc');
+      await app.eval('(VersoApp.openDoc("Recipes"), 0)');
+      await app.until(ask);
+      await app.eval('document.getElementById("saveAskCancel").click()');
+      await app.until('document.getElementById("saveAskModal").hidden');
+      assert.strictEqual(await app.eval('VersoApp.state.current'), 'Home');
+      assert.ok(await app.eval('VersoApp.src.value.endsWith("abc")'));
+      await app.eval('(VersoApp.openDoc("Recipes"), 0)');
+      await app.until(ask);
+      await app.eval('document.getElementById("saveAskDiscard").click()');
+      await app.until('VersoApp.state.current === "Recipes"');
+      assert.ok(!disk('Home').includes('abc'));
+      // closing the page's tab asks too; Save keeps the text
+      await app.until('VersoApp.openDoc("Home").then(() => VersoApp.state.current === "Home")');
+      assert.ok(!(await app.eval('VersoApp.src.value')).includes('abc'));
+      await typeAtEnd('def');
+      await app.key('w', { ctrl: true });
+      await app.until(ask);
+      await app.eval('document.getElementById("saveAskSave").click()');
+      await app.until('!Desktop.tabs.tabs.includes("Home")');
+      assert.ok(disk('Home').includes('def'));
+      // back on: typing saves by itself again
+      await app.eval('document.getElementById("autosaveBox").click()');
+      assert.ok(await app.eval('document.getElementById("saveBtn").hidden'));
+      await app.until('VersoApp.openDoc("Home").then(() => VersoApp.state.current === "Home")');
+      await typeAtEnd('ghi');
+      for (let i = 0; i < 40 && !disk('Home').includes('ghi'); i++) await sleep(100);
+      assert.ok(disk('Home').includes('ghi'));
+      } finally {   // never leave the later tests (and closing the app) with saving by hand
+        await app.eval('(document.getElementById("saveAskModal").hidden || document.getElementById("saveAskCancel").click(), VersoApp.setAutosave(true), 0)');
+      }
+    });
+
     await t.test('popups close on a click outside them, also in the preview', async () => {
       await app.eval('document.getElementById("viewBtn").click()');
       assert.ok(await app.eval('!document.getElementById("viewMenu").hidden'));
@@ -560,6 +610,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.eval(`document.getElementById("lockPw").value = ${JSON.stringify(PW)}, document.getElementById("lockPw2").value = ${JSON.stringify(PW)}, document.getElementById("lockGo").click()`);
       for (let i = 0; i < 100 && !read(app, 'Diary').startsWith('locked: verso 1\n'); i++) await sleep(100);
       assert.ok(read(app, 'Diary').startsWith('locked: verso 1\n') && !read(app, 'Diary').includes('secret'));
+      await app.until('document.getElementById("lockModal").hidden');   // closes once the earlier versions are deleted too
       const hist = path.join(app.data, 'history', 'Diary');
       if (fs.existsSync(hist)) assert.deepStrictEqual(fs.readdirSync(hist).filter(f => f.endsWith('.verso')).map(f => fs.readFileSync(path.join(hist, f), 'utf8')).filter(x => x.includes('secret')), []);
       await app.eval('document.getElementById("lockBtn").click()');

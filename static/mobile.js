@@ -39,6 +39,7 @@
     rename: 'M4 20h4L19 9l-4-4L4 16zM14 20h6',
     history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',
     lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
+    save: 'M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7',
     share: 'M12 3v12M7 8l5-5 5 5M5 13v7h14v-7',
     look: 'M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-1.4-1.2-1.6-1.2-2.9 0-1 .8-1.5 1.8-1.5H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8zM7.5 11h.01M10 7.5h.01M15 7.5h.01',
     view: 'M4 7V5h16v2M9 19h6M12 5v14',
@@ -100,6 +101,7 @@
     moreMenu.hidden = !open;
     if (!open) return;
     const items = [
+      !$('saveBtn').hidden && ['save', 'Save', () => P.saveNow()],   // only when saving automatically is off
       ['find', 'Find in this page', () => P.openFind(false)],
       ['insert', 'Insert a block…', () => P.openPalette()],
       '-',
@@ -109,7 +111,7 @@
       !$('shareBtn').hidden && ['share', 'Share', () => $('shareBtn').click()],
       '-',
       ['look', 'Look and dark mode', () => $('themeBtn').click()],
-      ['view', 'Text size', () => $('viewBtn').click()],
+      ['view', 'Text size and saving', () => $('viewBtn').click()],
       ['export', 'Export', () => $('exportBtn').click()],
       ['extensions', 'Extensions', () => $('storeBtn').click()],
       '-',
