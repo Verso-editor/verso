@@ -623,7 +623,7 @@ class ExtensionsTest(unittest.TestCase):
         st, body, _ = self.req("GET", "/api/extensions", write=False)
         self.assertEqual(st, 200)
         exts = {x["id"]: x for x in json.loads(body)["extensions"]}
-        self.assertEqual(set(exts), {"ai", "letterpress", "manuscript", "signin", "sync"})
+        self.assertEqual(set(exts), {"ai", "letterpress", "manuscript", "sync"})
         self.assertEqual(exts["manuscript"]["kind"], "look")
         self.assertEqual(exts["ai"]["kind"], "tool")
         self.assertFalse(any(x["installed"] for x in exts.values()))

@@ -1,0 +1,14 @@
+# Verso mail service (mailer/mailer.py): the web part of smtp.versoeditor.co.za. Standard library only.
+# Build from the Verso folder:  docker build -f mailer/Containerfile -t verso-mailer .
+# It keeps nothing on disk. It hands each email to the Postfix container (mailer/postfix), which signs and sends it.
+FROM docker.io/library/python:3.13-alpine
+WORKDIR /app
+# packages the image already has get their security fixes (busybox, sqlite had some on 2026-12-20)
+RUN apk upgrade --no-cache
+COPY mailer/mailer.py ./
+RUN chmod -R a+rX /app
+USER nobody
+ENV MAILER_PORT=8495 MAILER_HOST=0.0.0.0 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+EXPOSE 8495
+HEALTHCHECK --interval=60s --timeout=5s CMD python3 -c "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8495/health', timeout=4)" || exit 1
+CMD ["python3", "mailer.py"]

@@ -55,7 +55,7 @@ function createRelay(opts = {}) {
     maxPerIp: cap(opts.maxPerIp ?? setting('RELAY_MAX_PER_IP', 20)),
     maxClients: cap(opts.maxClients ?? setting('RELAY_MAX_CLIENTS', 5000)),
     maxSessions: cap(opts.maxSessions ?? setting('RELAY_MAX_SESSIONS', 8)),
-    maxWatch: 200, maxInvites: 3, inviteMs: 10 * 60 * 1000, joinsPerMin: 10,
+    maxWatch: 200, maxInvites: 3, inviteMs: 10 * 60 * 1000, joinsPerMin: opts.joinsPerMin ?? 10,
     helloMs: 10000, sessionWaitMs: 30000, pingMs: opts.pingMs ?? 30000,
   };
   const clients = new Map();     // device id -> client

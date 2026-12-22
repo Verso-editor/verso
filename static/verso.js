@@ -1683,6 +1683,10 @@
   const CORE_FACES = Object.keys(TYPEFACES);
   const HOME = { notebook: ['nunito', 'lexend'] };
   const ADDED = {};                     // look -> faces it brought that the core does not have
+  /** Second colours a look can take instead of its own (hues in verso.css, class color-<id>). */
+  const SECOND = ['red', 'orange', 'yellow', 'lime', 'teal', 'blue', 'purple', 'pink'];
+  // the one of these that a look already comes with: not offered twice there (user, 2026-12-22)
+  const OWN_COLOR = { notebook: 'yellow', manuscript: 'red', letterpress: 'lime' };
   const TYPES = {};                     // look -> every typeface, its own first
   const TYPE_FAMILIES = {};
   const MONO_FAMILY = 'JetBrains Mono';
@@ -1736,7 +1740,8 @@
     const mode = words.find(w => MODES.includes(w)) || (MODES.includes(o.mode) ? o.mode : 'auto');
     const wanted = TYPES[style].includes(typeWord) ? typeWord : (o.types || {})[style];
     const type = TYPES[style].includes(wanted) ? wanted : TYPES[style][0];
-    return `theme-${style} type-${type} mode-${mode}${words.includes('wide') ? ' wide' : ''}`;
+    const color = (o.colors || {})[style];
+    return `theme-${style} type-${type} mode-${mode}${words.includes('wide') ? ' wide' : ''}${SECOND.includes(color) ? ' color-' + color : ''}`;
   }
 
   /** Font families a rendered page needs: its typeface, plus the code font if it shows any code. */
@@ -1757,6 +1762,7 @@
    * opts.theme      notebook or a registered add-on look (default notebook)
    * opts.mode       light | dark | auto (auto follows the reader's system setting)
    * opts.preview    true in the app's script-free live preview (videos become cards that open them)
+   * opts.colors     { theme: second colour } e.g. { notebook: 'red' }; none = the look's own
    * opts.types      { theme: typeface } e.g. { manuscript: 'crimson' }; a document's `theme:` line wins
    * opts.mediaBase  prefix for bare image names (default 'media/')
    * opts.docLink    name -> href for [[Doc links]] (default 'Name.html')
@@ -1819,7 +1825,7 @@
       + `<meta name="generator" content="Verso">\n<title>${esc(r.title || 'Document')}</title>\n<style>\n${fonts}${css}\n</style>\n</head>\n<body class="verso-page ${r.classes}">\n${r.html}\n${script}</body>\n</html>\n`;
   }
 
-  return { LANGUAGES, THEMES, MODES, TYPES, TYPEFACES, TYPE_FAMILIES, COPY_SCRIPT, registerTheme, unregisterTheme, rebaseFonts, fontFamilies, pickFontFaces, render, renderPage, parse, fromMarkdown, toMarkdown, parseDiagram, tableAlign, tableAlignRow, inline: (s, o) => inline(s, { opts: { mediaBase: 'media/', today: todayStr(), docLink: n => n, ...o }, vars: {}, meta: {}, headings: [], footnotes: [], seq: 0 }), highlight, highlightVerso, highlightVersoLines, plain, slugify, pageTags, BLOCK_KW, INLINE_KW, CALLOUTS };
+  return { LANGUAGES, THEMES, MODES, COLORS: SECOND, OWN_COLOR, TYPES, TYPEFACES, TYPE_FAMILIES, COPY_SCRIPT, registerTheme, unregisterTheme, rebaseFonts, fontFamilies, pickFontFaces, render, renderPage, parse, fromMarkdown, toMarkdown, parseDiagram, tableAlign, tableAlignRow, inline: (s, o) => inline(s, { opts: { mediaBase: 'media/', today: todayStr(), docLink: n => n, ...o }, vars: {}, meta: {}, headings: [], footnotes: [], seq: 0 }), highlight, highlightVerso, highlightVersoLines, plain, slugify, pageTags, BLOCK_KW, INLINE_KW, CALLOUTS };
 });
 
 // ------------------------------------------------------------------------ CLI

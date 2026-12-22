@@ -162,60 +162,91 @@ function readPart(file, at, len) {
 
 /**
  * Keep `lib` (engine.js Library) in step with the other device over `link`.
+ * pick: what the two share (share.js Share); without it everything syncs, as Verso 2.2 did. With it, hello also
+ * carries pick {whole, folders} (what this side shares) and hello/update carry places {page: {g, t}} (the pages'
+ * folders); two more messages: "pick" (the choice changed) and "skip" {k} (offered files this side doesn't take).
+ * An older Verso ignores all of these: it gets only what is chosen here, and what it sends is taken or left.
  * onChange() is called after this side's index changed, so the agent can tell every peer.
  * Files arrive in pieces of CHUNK, IN_FLIGHT files at a time; pieces of a big file go to `tmpDir`.
  */
-function syncOver(link, lib, { myName, onHello, onChange, log, tmpDir }) {
+function syncOver(link, lib, { myName, onHello, onChange, log, tmpDir, pick = null }) {
   const queue = new Map();           // key -> entry still to ask for (in order)
   const inflight = new Map();        // key -> { at, size, e, tmp, restarts }
   let later = [];                    // deletes held back until asked-for content arrived (renames, moves to the Bin)
   const busy = () => queue.size > 0 || inflight.size > 0;
+  const from = pick ? pick.id : null;
+  const wait = new Map();            // pictures offered that no page taken so far shows: looked at again as pages arrive
+  let waitGen = -1;
+  const settle = (k, e) => {         // a delete; of a page: its folder is not news that arrives by itself, unless all of groups.json does
+    const n = pick && !pick.whole() && lib.pageName(k), was = n && lib.live(n);
+    lib.receive(k, e, from);
+    if (was && !lib.live(n)) lib.unplace(n);
+  };
   const want = (k, e) => {
     if (inflight.has(k)) return;     // its reply carries the newest entry anyway
     queue.delete(k);                 // asked again: keep the order of the newest list
     queue.set(k, e);
   };
+  // the choice may have changed since a file was offered: ask again before fetching and before writing it
+  const still = (k, e) => !pick || !e || pick.takes(k, e);
+  const apply = (k, e, buf) => still(k, e) && lib.applyData(k, e, buf, from);
   const pump = () => {
+    const no = [];
+    if (wait.size && pick.gen() !== waitGen) {
+      waitGen = pick.gen();
+      for (const [k, e] of wait) if (pick.takes(k, e)) { wait.delete(k); want(k, e); }
+    }
     for (const [k, e] of queue) {
       if (inflight.size >= IN_FLIGHT) break;
       queue.delete(k);
       if (!link.open) return;
+      if (!still(k, e)) { no.push(k); continue; }
       // the entry may have been settled meanwhile (a later update, a local copy)
       if (lib.receive(k, e) !== 'get') continue;
       const copy = lib.localCopy(k, e);
-      if (copy) { lib.applyData(k, e, copy); continue; }
+      if (copy) { lib.applyData(k, e, copy, from); continue; }
       inflight.set(k, { at: 0, size: -1, e: null, tmp: null, restarts: 0 });
       link.send({ t: 'get', k, at: 0 });
     }
+    if (no.length) link.send({ t: 'skip', k: no });
     runLater();
     onChange();
   };
-  const takeIn = entries => {
+  const takeIn = (entries, places) => {
     if (!entries || typeof entries !== 'object') return;
     const keys = Object.keys(entries).slice(0, 200000);
-    const live = keys.filter(k => !(entries[k] && entries[k].d === true)).sort((a, b) => orderOf(a) - orderOf(b));
-    const dead = keys.filter(k => entries[k] && entries[k].d === true);
+    let live = keys.filter(k => !(entries[k] && entries[k].d === true)).sort((a, b) => orderOf(a) - orderOf(b));
+    let dead = keys.filter(k => entries[k] && entries[k].d === true);
+    if (pick) {
+      const no = [];
+      live = live.filter(k => pick.takes(k, entries[k], places) || (k.startsWith('media/') ? wait.set(k, entries[k]) : no.push(k), false));
+      waitGen = -1;
+      dead = dead.filter(k => pick.takes(k, entries[k], places));
+      for (let i = 0; i < no.length; i += 5000) link.send({ t: 'skip', k: no.slice(i, i + 5000) });
+    }
     for (const k of live) {
       if (lib.receive(k, entries[k]) !== 'get') continue;
       const copy = lib.localCopy(k, entries[k]);     // already here under another name: no need to send it
-      if (copy) lib.applyData(k, entries[k], copy); else want(k, entries[k]);
+      if (copy) lib.applyData(k, entries[k], copy, from); else want(k, entries[k]);
     }
     if (busy()) later.push(...dead.map(k => [k, entries[k]]));
-    else for (const k of dead) lib.receive(k, entries[k]);
+    else for (const k of dead) settle(k, entries[k]);
     pump();
   };
   const runLater = () => {
     if (busy() || !later.length) return;
     const todo = later; later = [];
-    for (const [k, e] of todo) lib.receive(k, e);
+    for (const [k, e] of todo) settle(k, e);
   };
   const drop = st => { if (st && st.tmp) fs.rmSync(st.tmp, { force: true }); };
   const done = k => { drop(inflight.get(k)); inflight.delete(k); pump(); };
 
   const onGet = m => {
     if (!lib.validKey(m.k)) return;
+    if (pick && !pick.offers(m.k)) return link.send({ t: 'file', k: m.k, missing: true });   // not chosen for this device
     lib.refresh(m.k);       // gone? then everything is looked at, so a rename's new name travels with the delete
     if (lib.changed.size) onChange();              // ... right now, not at the next scan
+    if (pick && !pick.offers(m.k)) return link.send({ t: 'file', k: m.k, missing: true });   // it is another page by now
     const e = lib.files[m.k];
     const missing = () => link.send({ t: 'file', k: m.k, missing: true });
     if (!e || e.d || e.x || !lib.present(m.k)) return missing();
@@ -233,7 +264,7 @@ function syncOver(link, lib, { myName, onHello, onChange, log, tmpDir }) {
     const buf = Buffer.from(m.data, 'base64');
     const max = lib.maxSize(m.k);
     if (m.at === undefined && st.at === 0) {                  // an older Verso: the whole file at once
-      if (buf.length <= max) lib.applyData(m.k, m.e, buf);
+      if (buf.length <= max) apply(m.k, m.e, buf);
       return done(m.k);
     }
     if (m.at !== st.at || !Number.isSafeInteger(m.size) || m.size < 0) return done(m.k);
@@ -246,7 +277,7 @@ function syncOver(link, lib, { myName, onHello, onChange, log, tmpDir }) {
       return link.send({ t: 'get', k: m.k, at: 0 });
     }
     if (st.at + buf.length > st.size || (!buf.length && st.at < st.size)) return done(m.k);
-    if (st.at === 0 && buf.length === st.size) { lib.applyData(m.k, st.e, buf); return done(m.k); }
+    if (st.at === 0 && buf.length === st.size) { apply(m.k, st.e, buf); return done(m.k); }
     if (!st.tmp) {
       fs.mkdirSync(tmpDir, { recursive: true });
       st.tmp = path.join(tmpDir, crypto.randomBytes(9).toString('hex') + '.part');
@@ -254,7 +285,7 @@ function syncOver(link, lib, { myName, onHello, onChange, log, tmpDir }) {
     fs.appendFileSync(st.tmp, buf);
     st.at += buf.length;
     if (st.at < st.size) return link.send({ t: 'get', k: m.k, at: st.at });
-    lib.applyData(m.k, st.e, fs.readFileSync(st.tmp));
+    apply(m.k, st.e, fs.readFileSync(st.tmp));
     done(m.k);
   };
 
@@ -262,17 +293,46 @@ function syncOver(link, lib, { myName, onHello, onChange, log, tmpDir }) {
     if (m.t === 'hello') {
       if (m.proto !== PROTO) { log('the other device runs a different Verso sync version: update both'); return link.end(); }
       onHello(cleanName(m.name));
-      takeIn(m.entries);
-    } else if (m.t === 'update') takeIn(m.entries);
+      if (pick) pick.hello(m.pick);
+      takeIn(m.entries, m.places);
+      widen();
+    } else if (m.t === 'update') takeIn(m.entries, m.places);
+    else if (m.t === 'pick' && pick) { pick.hello(m.pick); again(pick.refused); widen(); }
+    else if (m.t === 'skip' && pick) { if (Array.isArray(m.k)) pick.skipped(m.k); }
     else if (m.t === 'get') onGet(m);
     else if (m.t === 'file') onFile(m);
   });
-  link.on('close', () => { for (const st of inflight.values()) drop(st); inflight.clear(); queue.clear(); later = []; });
-  const parts = batches(lib.entries());
-  link.send({ t: 'hello', proto: PROTO, name: myName, entries: parts[0] });
-  for (const p of parts.slice(1)) link.send({ t: 'update', entries: p });
+  link.on('close', () => { for (const st of inflight.values()) drop(st); inflight.clear(); queue.clear(); wait.clear(); later = []; });
+  const told = new Set();            // keys the other device has heard of (with a pick only)
+  const again = keys => { for (const k of keys) told.delete(k); keys.clear(); };
+  const placed = entries => (pick ? { places: pick.places(entries) } : {});
+  const chosen = keys => {
+    if (!pick) return keys;
+    const out = keys.filter(k => pick.offers(k));
+    for (const k of out) told.add(k);
+    return out;
+  };
+  const update = keys => { if (keys.length) for (const p of batches(lib.entries(keys))) link.send({ t: 'update', entries: p, ...placed(p) }); };
+  /** What the other device gets may have changed (a choice, a page moved, a new picture in a page): tell it the rest. */
+  let seenGen = -1;
+  function widen() {
+    if (!pick || !link.open || pick.gen() === seenGen) return;
+    seenGen = pick.gen();
+    if (wait.size) pump();
+    const out = [...told].filter(k => !pick.offers(k)), off = out.filter(k => k.startsWith('docs/'));
+    for (const k of out) told.delete(k);
+    if (off.length) link.send({ t: 'skip', k: off });
+    update(chosen(Object.keys(lib.files).filter(k => !told.has(k))));
+  }
+  if (pick) seenGen = pick.gen();
+  const parts = batches(lib.entries(chosen(Object.keys(lib.files))));
+  link.send({ t: 'hello', proto: PROTO, name: myName, entries: parts[0], ...(pick ? { pick: pick.mine() } : {}), ...placed(parts[0]) });
+  for (const p of parts.slice(1)) link.send({ t: 'update', entries: p, ...placed(p) });
   return {
-    update: keys => { if (keys.length) for (const p of batches(lib.entries(keys))) link.send({ t: 'update', entries: p }); },
+    update: keys => update(chosen(keys)),
+    widen,
+    /** The choice changed here: tell the other side, then what it now gets. */
+    picked: () => { link.send({ t: 'pick', pick: pick.mine() }); again(pick.refused); widen(); },
     left: () => queue.size + inflight.size,
   };
 }

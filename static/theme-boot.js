@@ -26,6 +26,8 @@
   document.documentElement.dataset.theme = t;
   document.documentElement.dataset.dark = dark ? '1' : '0';
   if (types[t]) document.documentElement.dataset.type = types[t];
+  var colors = {}; try { colors = JSON.parse(localStorage.getItem('verso.colors')) || {}; } catch (e) { /* the look's own */ }
+  if (/^[a-z]+$/.test(colors[t] || '')) document.documentElement.dataset.color = colors[t];
   // View menu: text size and hidden bars (app.js setTextSize / registerBar), before paint so nothing jumps
   var ts = localStorage.getItem('verso.textSize');
   if (ts === 'small' || ts === 'large') document.documentElement.dataset.text = ts;

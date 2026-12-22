@@ -12,3 +12,6 @@ certs/
 
 # built GitHub Pages playground (node playground/build.js)
 playground/dist/
+
+# the mail service's DKIM private key (mailer/compose.yaml makes it on first start)
+mailer/dkim/

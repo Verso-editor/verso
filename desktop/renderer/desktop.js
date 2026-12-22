@@ -42,7 +42,7 @@
   command('history', 'Page history (earlier versions)', '', () => P.openHistory(), 'Page');
   command('bin', 'Bin (deleted pages and files)', '', click('binBtn'), 'Page');
   command('import', 'Import Markdown or text files', '', click('importBtn'), 'File');
-  command('store', 'Extensions: add looks and tools', 'Ctrl+Shift+X', click('storeBtn'), 'Tools');
+  command('store', 'Extensions: add looks and tools', 'Ctrl+Shift+X', click('storeBtn'), 'Extensions');
   command('guide', 'How to write in Verso', 'F1', () => P.openGuide(), 'Help');
   command('export-html', 'Export page as an HTML file', '', () => P.doExport('html'), 'File');
   command('print', 'Print the page', '', () => P.doExport('print'), 'File');
@@ -64,9 +64,17 @@
   // ------------------------------------------- View: text size and bars (the shared editor owns the keys)
   // Every bar of the shared editor plus the desktop's own: the tab strip and the window's menu bar.
   // The main process gets the state (preload setViewState) to tick the View menu and to hide the menu bar.
-  P.registerBar({ id: 'tabs', label: 'Tabs and tools', keys: 'Ctrl+Shift+J', help: 'The tabs of the pages you have open, and the tool buttons beside them.' });
-  P.registerBar({ id: 'menubar', label: 'Menu bar (Alt shows it)', keys: '', help: 'The File, Edit, View… menus at the top of the window. When hidden, Alt shows them for a moment.' });
-  P.editorMenu.custom = false;    // the editor keeps Electron's menu: spelling suggestions + our items (menu.js)
+  P.registerBar({ id: 'tabs', label: desktop.titleBar ? 'Tabs' : 'Tabs and tools', keys: 'Ctrl+Shift+J',
+    help: desktop.titleBar ? 'The tabs of the pages you have open, on top of the page. When hidden, the title bar shows the page name.' : 'The tabs of the pages you have open, and the tool buttons beside them.' });
+  P.registerBar(desktop.titleBar
+    ? { id: 'menubar', label: 'Menus and tools', keys: '', help: 'The File, Edit, View… menus and the tool buttons in the title bar. When hidden, one ☰ button there holds everything, and Alt with a menu’s first letter still opens it (Alt+F: File).' }
+    : { id: 'menubar', label: 'Menu bar (Alt shows it)', keys: '', help: 'The File, Edit, View… menus at the top of the window. When hidden, Alt shows them for a moment.' });
+  // Text boxes: main.js says what belongs in the right-click menu (spelling suggestions + our items, menu.js).
+  P.editorMenu.custom = false;
+  /** Menu items from the main process as items of the app's own menus. */
+  const menuItems = (which, list, at = []) => list.map((it, i) => (it === '-' ? it
+    : { ...it, sub: it.sub && menuItems(which, it.sub, [...at, i]), run: () => desktop.pickMenu(which, [...at, i], it.label) }));
+  desktop.onTextMenu((items, x, y) => P.openContextMenu(x, y, menuItems('text', items)));
   const barCommands = () => {
     for (const b of P.viewState().bars) {
       const id = b.id === 'sidebar' ? 'toggle-sidebar' : 'bar-' + b.id;
@@ -77,7 +85,7 @@
   command('show-all-bars', 'Show all bars', P.SHOW_ALL, () => P.showAllBars(), 'View', false);
   command('hide-all-bars', 'Hide all bars', P.HIDE_ALL, () => P.hideAllBars(), 'View', false);
   for (const size of Object.keys(P.TEXT_SIZES)) command('text-' + size, `Text size: ${size}`, '', () => P.setTextSize(size), 'View');
-  // the editor's native right-click menu (menu.js) sends these
+  // the right-click menu of the text (menu.js) sends these
   command('bold', 'Bold', 'Ctrl+B', () => P.wrapSelection('*'), 'Edit', false);
   command('italic', 'Italic', 'Ctrl+I', () => P.wrapSelection('/'), 'Edit', false);
   command('link', 'Link', 'Ctrl+K', () => P.runSnippet('link'), 'Edit', false);
@@ -153,9 +161,9 @@
   const mdBtn = document.querySelector('[data-export="md"]');
   if (mdBtn) mdBtn.textContent = 'Save as Markdown file…';
   const exportMenu = $('exportMenu');
-  exportMenu.prepend(el('button', { textContent: 'Save as PDF…', onclick: () => { exportMenu.hidden = true; run('export-pdf'); } }));
+  $('exportLabel').after(el('button', { textContent: 'Save as PDF…', onclick: () => { exportMenu.hidden = true; run('export-pdf'); } }));
   exportMenu.append(el('button', { textContent: 'Export pages as a website…', onclick: () => { exportMenu.hidden = true; run('export-site'); } }));
 
   document.documentElement.classList.add('is-desktop');
-  window.Desktop = { P, $, el, commands, command, run, matches, pretty, setTitle, savedToast };
+  window.Desktop = { P, $, el, commands, command, run, matches, pretty, setTitle, savedToast, menuItems };
 })();

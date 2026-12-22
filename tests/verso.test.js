@@ -10,6 +10,22 @@ const inl = src => P.inline(src);
 const has = (h, ...parts) => parts.forEach(p => assert.ok(h.includes(p), `expected ${JSON.stringify(p)} in:\n${h}`));
 const lacks = (h, ...parts) => parts.forEach(p => assert.ok(!h.includes(p), `did not expect ${JSON.stringify(p)} in:\n${h}`));
 
+// Fuzz tests: on every push each one uses its fixed seed (the same documents every run). The nightly CI job sets
+// VERSO_FUZZ_SEED=random (or a number) for fresh documents and VERSO_FUZZ_SCALE=5 for more of them; a failure
+// there prints the seed, and VERSO_FUZZ_SEED=<that number> repeats it on any machine.
+const FUZZ_BASE = (() => {
+  const v = process.env.VERSO_FUZZ_SEED;
+  if (!v) return null;
+  const n = v === 'random' ? 1 + Math.floor(Math.random() * 2147483645) : Number(v);
+  if (!Number.isSafeInteger(n) || n < 1) throw new Error('VERSO_FUZZ_SEED must be "random" or a whole number above 0');
+  console.log(`# fuzz seed: ${n} (repeat with VERSO_FUZZ_SEED=${n})`);
+  return n;
+})();
+const FUZZ_SCALE = Math.max(1, Math.min(100, Number(process.env.VERSO_FUZZ_SCALE) || 1));
+/** The seed for one fuzz test: its own fixed number, or mixed with VERSO_FUZZ_SEED (1 .. 2^31-2 for Park-Miller). */
+const fuzzSeed = fixed => FUZZ_BASE === null ? fixed : 1 + ((FUZZ_BASE + fixed * 7919) % 2147483646);
+const fuzzRuns = n => n * FUZZ_SCALE;
+
 // Manuscript and Letterpress are Store add-ons: register them from the catalog, as the app does once installed.
 const EXT = path.join(__dirname, '../extensions');
 const manifest = id => JSON.parse(fs.readFileSync(path.join(EXT, id, 'manifest.json'), 'utf8'));
@@ -338,13 +354,13 @@ test('stray content inside tabs/cards/columns/steps is shown after them, never c
 });
 
 test('fuzz: 20000 random documents render without throwing', () => {
-  let seed = 12345;   // mulberry32: a small seeded generator, so every run tests the same documents
+  let seed = fuzzSeed(12345);   // mulberry32: a small seeded generator, so every run tests the same documents
   const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const pick = a => a[Math.floor(rnd() * a.length)];
   const KW = [...P.BLOCK_KW];
   const bits = ['- item', '1. x', '[ ] t', '# H', '---', 'a | b', '```', 'text [badge: x | grey] *e* [[D]] {v}', '[', '| |', '[x -> y]'];
-  for (let k = 0; k < 20000; k++) {
+  for (let k = 0; k < fuzzRuns(20000); k++) {
     const lines = [];
     for (let i = 0, n = 1 + Math.floor(rnd() * 10); i < n; i++) {
       const body = rnd() < .5 ? pick(KW) + ':' + (rnd() < .5 ? ' ' + pick(['A', 'x | blue', '2:1', 'py | f', '', '| |']) : '') : pick(bits);
@@ -408,10 +424,10 @@ test('diagrams: cycles, long links and big inputs lay out without NaN or crashin
   assert.ok(Date.now() - t < 3000, 'big diagram took too long');
   lacks(out, 'NaN');
   assert.equal((out.match(/class="dg-node[ "]/g) || []).length, 150);   // capped
-  let seed = 7;
+  let seed = fuzzSeed(7);
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const bits = ['A', 'B', 'c d', '->', '<-', '<->', '--', '..>', '..', '-', '|', 'blue', 'round', ':', ': x', '//', ''];
-  for (let k = 0; k < 3000; k++) {
+  for (let k = 0; k < fuzzRuns(3000); k++) {
     const src = 'diagram: ' + (rnd() < .5 ? 'right' : 'x') + '\n' + Array.from({ length: 1 + Math.floor(rnd() * 6) },
       () => '  ' + Array.from({ length: 1 + Math.floor(rnd() * 6) }, () => bits[Math.floor(rnd() * bits.length)]).join(' ')).join('\n');
     assert.doesNotThrow(() => { const r = html(src); assert.ok(!r.includes('NaN'), src); }, src);
@@ -465,10 +481,10 @@ test('markdown import: inline marks and escaping', () => {
 });
 
 test('markdown import: odd input never throws', () => {
-  let seed = 99;
+  let seed = fuzzSeed(99);
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const bits = ['# ', '- ', '1. ', '> ', '[!NOTE]', '```', '    ', '|', '---', '**', '*', '_', '~~', '`', '[', '](', ')', '![', '<b>', '</b>', '<div>', '\\', '&amp;', 'text', ' ', '\n', '[^1]', '[^1]: x', '[r]: http://x', '==', '--'];
-  for (let k = 0; k < 5000; k++) {
+  for (let k = 0; k < fuzzRuns(5000); k++) {
     const src = Array.from({ length: 1 + Math.floor(rnd() * 25) }, () => bits[Math.floor(rnd() * bits.length)]).join('');
     assert.doesNotThrow(() => P.render(P.fromMarkdown(src)), JSON.stringify(src));
   }
@@ -544,7 +560,7 @@ test('markdown export: what Markdown shows is what Verso shows (read back with t
   // Round trip through Verso's own Markdown importer: the words and marks a reader sees must match.
   const shown = src => P.render(src, { today: '2026-12-20' }).html.replace(/<sup class="fn">[\s\S]*?<\/sup>|<section class="footnotes">[\s\S]*$/g, '')
     .replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
-  let seed = 7;
+  let seed = 7;   // fixed even in the nightly run: other seeds find known gaps (marks the importer reads differently)
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const bits = ['word', 'snake_case', '/etc/hosts', '5 * 3', '_x', 'a<b', '&amp;', '#tag', 'C#', '$5', '~/x', '[x]', '-', '+', '1.', '2)', '>', '#',
     '\\*', '\\[red: no]', '*bold*', '/it/', '~gone~', '`co*de`', '[red: col]', '[Lk -> https://x.y]', '==hi==', '_u_', '(c)', '->', '--', 'é', '{v}'];
@@ -556,11 +572,11 @@ test('markdown export: what Markdown shows is what Verso shows (read back with t
 });
 
 test('markdown export: odd pages never throw', () => {
-  let seed = 4242;
+  let seed = fuzzSeed(4242);
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const bits = ['note:', 'more:', 'columns:', 'column:', 'tabs:', 'tab:', 'steps:', 'step:', 'table:', 'diagram:', 'code:', 'image:', 'toc:', '|', '- ', '1. ',
     '[ ] ', '> ', '# ', '```', '*', '/', '_', '~', '==', '`', '[', ']', '->', '[[', ']]', '[footnote:', '[kbd:', '[tip:', '{v}', 'set v = x', '\\', 'text', '\n', '\n  ', '\n    '];
-  for (let k = 0; k < 5000; k++) {
+  for (let k = 0; k < fuzzRuns(5000); k++) {
     const src = Array.from({ length: 1 + Math.floor(rnd() * 30) }, () => bits[Math.floor(rnd() * bits.length)]).join(rnd() < 0.5 ? ' ' : '');
     assert.doesNotThrow(() => P.toMarkdown(src), JSON.stringify(src));
   }
@@ -619,7 +635,7 @@ test('hover help: settings and options carry data-help, shown in one text-only b
   assert.match(index, /<label class="bar-row" data-help="[^"]+"><input type="checkbox" id="scrollSyncBox">/);
   for (const id of ['aiClaudePath', 'aiLocalUrl', 'aiLocalModel', 'aiLogin', 'aiAskInput']) assert.match(ai, new RegExp(`id="${id}"[^>]*data-help="`), id);
   for (const k of ['rewrite', 'convert', 'diagram', 'ask']) assert.match(ai, new RegExp(`\\n\\s+${k}: '`), 'feature help ' + k);
-  assert.match(app, /helpTip\.textContent = t\.dataset\.help;/);           // text only, never innerHTML
+  assert.match(app, /helpTip\.textContent = seen/); assert.ok(!/helpTip\.innerHTML/.test(app));           // text only
   assert.match(css, /\.help-tip \{[^}]*font: calc\(13px \* var\(--ts\)\)/);   // follows View > Text size
   assert.ok(!/Windows: C:\\[A-Za-z]/.test(ai), 'backslashes in the template literal must be doubled');
 });
@@ -696,4 +712,78 @@ test('new tools are shipped to the desktop app and have hover help', () => {
   for (const id of ['id="todoBtn"', 'id="backupBtn"', 'data-export="docx"', 'id="sortBtn"']) {
     assert.match(index, new RegExp(`${id}[^>]*data-help="[^"<>]{20,}"|data-help="[^"<>]{20,}"[^>]*${id}`), id);
   }
+});
+
+// user, 2026-12-22: the white Letterpress page could not be told apart from the bars around it
+test('the frame around the page: seen apart from it in every look, buttons on it seen apart from the frame', () => {
+  const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const lum = h => h.slice(1).match(/../g).map(v => { const n = parseInt(v, 16) / 255; return n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
+  const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  for (const [look, app, doc] of [['notebook', 'static/app.css', 'static/verso.css'], ['manuscript', 'extensions/manuscript/app.css', 'extensions/manuscript/doc.css'], ['letterpress', 'extensions/letterpress/app.css', 'extensions/letterpress/doc.css']]) {
+    for (const dark of [false, true]) {
+      const rule = (f, sel) => { const css = read(f), i = css.indexOf(sel); assert.ok(i >= 0, sel); return css.slice(i, css.indexOf('}', i)); };
+      const tok = (t, n) => new RegExp(`--${n}: (#[0-9a-f]{6});`).exec(t)?.[1];
+      const t = rule(app, `html[data-theme="${look}"]${dark ? '[data-dark="1"]' : ''} {`), d = rule(doc, `.theme-${look}${dark ? '.mode-dark' : ''} {`);
+      const where = look + (dark ? ' dark' : ' light'), frame = tok(t, 'app-bg');
+      assert.ok(contrast(frame, tok(t, 'page')) >= 1.1, `${where}: frame against page ${contrast(frame, tok(t, 'page')).toFixed(2)}`);
+      assert.equal(tok(d, 'surround'), frame, where + ': exported pages sit on the same colour');
+      for (const n of ['app-fg', 'app-muted']) assert.ok(contrast(tok(t, n), frame) >= 4.5, `${where}: ${n} on the frame`);
+      if (tok(t, 'on')) assert.ok(contrast(tok(t, 'on'), frame) >= 1.2 && lum(tok(t, 'on')) < lum(frame), where + ': buttons are darker than the frame');
+    }
+  }
+});
+
+test('second colours: a class on the page, only known ones, each readable and different in every look, light and dark', () => {
+  const V = require('../static/verso.js');
+  assert.match(V.render('hi', { theme: 'notebook', colors: { notebook: 'red' } }).classes, / color-red$/);
+  assert.doesNotMatch(V.render('hi', { theme: 'notebook', colors: { notebook: 'x" onload="' } }).classes, /color-/);
+  assert.doesNotMatch(V.render('hi', { theme: 'notebook' }).classes, /color-/);
+  const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  // oklch -> relative luminance (clipped to sRGB, as browsers do), enough to check contrast
+  const rgb = (L, C, H) => {
+    const a = C * Math.cos(H * Math.PI / 180), b = C * Math.sin(H * Math.PI / 180);
+    const l = (L + .3963377774 * a + .2158037573 * b) ** 3, m = (L - .1055613458 * a - .0638541728 * b) ** 3, s = (L - .0894841775 * a - 1.291485548 * b) ** 3;
+    return [4.0767416621 * l - 3.3077115913 * m + .2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - .3413193965 * s, -.0041960863 * l - .7034186147 * m + 1.707614701 * s]
+      .map(x => Math.min(1, Math.max(0, x)));
+  };
+  const lum = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+  const hex = h => { const x = h.length === 4 ? [...h.slice(1)].map(c => c + c) : h.slice(1).match(/../g); return x.map(v => { const n = parseInt(v, 16) / 255; return n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4; }); };
+  const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  const hues = Object.fromEntries([...read('static/app.css').matchAll(/^\[data-color="(\w+)"\] \{ --h: ([\d.]+); --fl: ([\d.]+); --fc: ([\d.]+); \}/gm)].map(m => [m[1], m.slice(2).map(Number)]));
+  assert.deepEqual(Object.keys(hues), V.COLORS);
+  for (const c of V.COLORS) assert.match(read('static/verso.css'), new RegExp(`\\.color-${c} \\{ --h: ${hues[c][0]}; --fl: ${hues[c][1]}; --fc: ${hues[c][2]}; \\}`), 'the same hue in pages: ' + c);
+  const lab = c => {            // linear sRGB -> OKLab, where the distance is how different two colours look
+    const l = Math.cbrt(.4122214708 * c[0] + .5363325363 * c[1] + .0514459929 * c[2]), m = Math.cbrt(.2119034982 * c[0] + .6806995451 * c[1] + .1073969566 * c[2]), s = Math.cbrt(.0883024619 * c[0] + .2817188376 * c[1] + .6299787005 * c[2]);
+    return [.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s];
+  };
+  const seen = new Set();
+  for (const [look, file] of [['notebook', 'static/app.css'], ['manuscript', 'extensions/manuscript/app.css'], ['letterpress', 'extensions/letterpress/app.css']]) {
+    for (const dark of ['', '[data-dark="1"]']) {
+      const css = read(file), at = sel => { const i = css.indexOf(sel); assert.ok(i >= 0, sel); return css.slice(i, css.indexOf('}', i)); };
+      const base = at(`html[data-theme="${look}"]${dark} {`), body = at(`html[data-theme="${look}"]${dark}[data-color],`), dots = [];
+      const tok = (t, n) => new RegExp(`--${n}: ([^;]+);`).exec(t)?.[1];
+      for (const c of V.COLORS) {
+        const [h, fl, fc] = hues[c];
+        const colour = v => {
+          if (v[0] === '#') return hex(v);
+          if (v.startsWith('var(')) return colour(tok(body, /--([\w-]+)/.exec(v)[1]) || tok(base, /--([\w-]+)/.exec(v)[1]));
+          const nums = v.replace(/var\(--h\)/g, h).replace(/var\(--fl\)/g, fl).replace(/var\(--fc\)/g, fc).replace(/calc\(([\d.*+ -]+)\)/g, (m, e) => Function(`return ${e}`)());
+          return rgb(...nums.slice(6, -1).trim().split(/\s+/).map(Number));
+        };
+        const primary = colour(tok(body, 'primary')), where = `${look}${dark} ${c}`;
+        assert.ok(contrast(primary, colour(tok(body, 'primary-fg'))) >= 4.5, where + ': text on a button ' + contrast(primary, colour(tok(body, 'primary-fg'))).toFixed(2));
+        assert.ok(contrast(colour(tok(body, 'brand')), colour(tok(base, 'app-bg'))) >= 4, where + ': folder names ' + contrast(colour(tok(body, 'brand')), colour(tok(base, 'app-bg'))).toFixed(2));
+        if (tok(body, 'accent')) assert.ok(contrast(colour(tok(body, 'accent')), colour(tok(base, 'page'))) >= 4.5, where + ': accent text ' + contrast(colour(tok(body, 'accent')), colour(tok(base, 'page'))).toFixed(2));
+        if (c !== V.OWN_COLOR[look]) dots.push([c, lab(primary)]);
+        seen.add(primary.map(x => x.toFixed(3)).join());
+      }
+      // regression: Letterpress had the same green twice, Notebook two yellows (its own colour and the one in the list), 2026-12-22
+      dots.push(['own', lab(hex(tok(base, 'own')))]);
+      for (const [i, [a, x]] of dots.entries()) for (const [b, y] of dots.slice(i + 1)) {
+        const d = Math.hypot(...x.map((v, k) => v - y[k]));
+        assert.ok(d >= .065, `${look}${dark}: ${a} and ${b} look the same (${d.toFixed(3)})`);
+      }
+    }
+  }
+  assert.equal(seen.size, 48, 'no look shares a colour with another');
 });

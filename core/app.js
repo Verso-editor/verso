@@ -54,12 +54,13 @@ function fileAnswer(file, header, extra = {}) {
   return { status: 200, headers, file, size: st.size };
 }
 
-function makeApp({ store, api, ext = null, sync = null, shares = null, staticDirs, inject = '' }) {
+function makeApp({ store, api, ext = null, sync = null, shares = null, staticDirs, inject = '', user = '' }) {
   const base = staticDirs[staticDirs.length - 1];
 
   function index() {   // built on every load: the installed add-ons may have changed
     let html = fs.readFileSync(path.join(base, 'index.html'), 'utf8');
     if (ext) html = ext.indexHtml(html);
+    if (user) html = html.replace('</head>', () => `<meta name="verso-user" content="${user}">\n</head>`);   // whose library this is (people.js ids only)
     if (inject) { const at = html.lastIndexOf('</body>'); html = html.slice(0, at) + inject + html.slice(at); }
     return { status: 200, headers: { ...SAFE, 'Content-Type': TYPES['.html'], 'Content-Security-Policy': APP_CSP }, body: html };
   }

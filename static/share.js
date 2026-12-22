@@ -16,11 +16,12 @@
   }
   function paintButton() {
     const name = P.state.current;
-    btn.hidden = !name || name === P.GUIDE;
-    const on = !!mine();
+    btn.hidden = !name || name === P.GUIDE || P.isShared(name);     // someone else's page: theirs to share
+    const link = !!mine(), on = link || !!P.extHooks.sharedWithPeople?.(name);
     btn.textContent = on ? '🔗 Shared' : 'Share';
     btn.classList.toggle('on', on);
-    btn.dataset.help = on ? 'Anyone with this page’s secret link can read it. Click to copy the link or stop sharing.'
+    btn.dataset.help = on && !link ? 'You share this page with people on this Verso. Click to see who, or to make a public link.'
+      : on ? 'Anyone with this page’s secret link can read it. Click to copy the link or stop sharing.'
       : 'Make a secret link that shows this page, read-only, to anyone you send it to. No sign-in needed for them.';
   }
   function paintWindow() {
@@ -59,6 +60,7 @@
     await refresh();
     paintWindow();
     P.openModal('shareModal');
+    P.extHooks.paintSharing?.();           // the people of this Verso (static/signin/people.js)
   });
   $('shareMake').addEventListener('click', async () => {
     await P.save();
@@ -73,5 +75,6 @@
   $('shareStop').addEventListener('click', () => P.confirmClick($('shareStop'), 'Sure? The link stops working', () => { const s = mine(); if (s) end(s.token); }));
   window.addEventListener('verso:doc', paintButton);
   window.addEventListener('verso:rename', async () => { await refresh(); paintButton(); });
+  window.addEventListener('verso:sharing', paintButton);
   refresh().then(paintButton);
 })();

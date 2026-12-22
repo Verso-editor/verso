@@ -1,0 +1,14 @@
+# Postfix + OpenDKIM for the Verso mail service. Accepts mail ONLY from the mailer's private network
+# (MAILER_NET), signs it for versoeditor.co.za (DKIM) and delivers it. It takes no mail from the internet:
+# no port is published. Build from the Verso folder:  docker build -f mailer/postfix/Containerfile -t verso-postfix .
+FROM docker.io/library/debian:trixie-slim
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postfix opendkim opendkim-tools ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY mailer/postfix/main.cf /etc/postfix/main.cf
+COPY mailer/postfix/opendkim.conf /etc/opendkim.conf
+COPY mailer/postfix/start.sh /usr/local/bin/start.sh
+RUN chmod 755 /usr/local/bin/start.sh && chmod 644 /etc/postfix/main.cf /etc/opendkim.conf
+EXPOSE 25
+HEALTHCHECK --interval=60s --timeout=5s CMD postfix status >/dev/null 2>&1 && kill -0 "$(cat /run/opendkim/opendkim.pid)" || exit 1
+CMD ["/usr/local/bin/start.sh"]

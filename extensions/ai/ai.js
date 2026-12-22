@@ -17,11 +17,12 @@
   const job = { kind: '', body: null, start: 0, end: 0, original: '', page: '', doc: '', result: '', view: 'diff', busy: false, timer: 0 };
 
   // --------------------------------------------------------------- the markup
-  // The AI button sits just before Theme in the top bar; the dialogs go at the end of the page.
-  $('themeBtn').closest('.menu-wrap').insertAdjacentHTML('beforebegin', `
+  // The AI button sits just before View in the top bar; the dialogs go at the end of the page.
+  $('viewBtn').closest('.menu-wrap').insertAdjacentHTML('beforebegin', `
       <div class="menu-wrap">
         <button class="btn" id="aiBtn" aria-haspopup="true" title="AI writing help (local Verso AI helper)">AI</button>
         <div class="menu ai-menu" id="aiMenu" hidden>
+          <div class="ai-setup" id="aiSetup" hidden><p id="aiSetupText"></p><button class="pbtn primary" id="aiSetupGo"></button></div>
           <p class="menu-label">Rewrite the selection</p>
           <button data-ai="rewrite" data-how="clearer"><span><b>Clearer</b><small>Easier to read, about the same length</small></span></button>
           <button data-ai="rewrite" data-how="shorter"><span><b>Shorter</b><small>Every fact kept, filler dropped</small></span></button>
@@ -32,10 +33,11 @@
           <button data-ai="write"><span><b>Write…</b><small>Say what to write; it goes in at the cursor, also on a blank page</small></span></button>
           <button data-ai="convert"><span><b>Convert to Verso</b><small>Notes or Markdown: the selection, or the whole page</small></span></button>
           <button data-ai="diagram"><span><b>Diagram…</b><small>Describe it; a diagram: block goes in at the cursor</small></span></button>
-          <p class="menu-label">Your notes</p>
-          <button data-ai="ask"><span><b>Ask your notes…</b><small>Answers from your pages (reads, never writes)</small></span></button>
+          <p class="menu-label" id="aiAskLabel">Your notes</p>
+          <button data-ai="ask"><span><b>Ask your notes…</b><small>${location.protocol === 'verso:' ? 'Answers from your pages' : 'Answers from the Verso library on this computer'} (reads, never writes)</small></span></button>
           <p class="menu-note" id="aiNote"></p>
           <button data-ai="settings"><span><b>AI settings…</b><small>Engine, model, which features are on</small></span></button>
+          <button data-ai="disconnect" hidden><span><b>Disconnect</b><small>This Verso stops using the AI on this computer. Its settings are in the desktop app.</small></span></button>
         </div>
       </div>`);
   document.body.insertAdjacentHTML('beforeend', `
@@ -110,6 +112,7 @@ Example: llama3.1:8b (in Ollama, ollama list shows the names you have).">Model n
             </div>
           </fieldset>
           <fieldset><legend class="help-mark" data-help="Tick what the AI menu may do. A feature that is not ticked is greyed out in the menu, and the AI helper refuses it too.">Features</legend><div id="aiFeatures"></div></fieldset>
+          <fieldset id="aiConnected" hidden><legend class="help-mark" data-help="Verso web apps on other addresses that you allowed to use the AI on this computer. Disconnect one and it has to ask again.">Connected web apps</legend><div id="aiConnectedList"></div></fieldset>
           <div class="ai-row"><span class="spacer"></span><button class="pbtn primary" id="aiSave">Save</button></div>
         </div>
       </div>
@@ -137,25 +140,89 @@ Example: llama3.1:8b (in Ollama, ollama list shows the names you have).">Model n
   function close(id) { $(id).hidden = true; src.focus(); }
 
   // ---------------------------------------------------------------- the menu
+  // Whatever still stands between the user and the AI is one card at the top of the menu, with the button that
+  // solves it. The features show up once it works, never as a list of greyed-out names.
+  const CARDS = {
+    off: ['AI is off. When it is on, the text you choose is sent to your own AI; nothing changes in a page until you press Accept.', 'Turn on AI', turnOn],
+    offweb: ['AI is off on this computer. Press Turn on, then Allow in the window that opens.', 'Turn on…', connect],
+    connect: [`This Verso (${location.host}) may not use the AI on this computer yet. Press Connect, then Allow in the window that opens. Once is enough.`, 'Connect…', connect],
+    login: ['Claude Code is not signed in on this computer. Copy the command, run it in a terminal and follow the steps, then open this menu again.', 'Copy the command', copyLogin],
+    address: [`The AI can only be used when Verso is opened over https:// (or on this computer itself), and this one is at ${location.origin}. Open Verso at its https address, or use the desktop app.`],
+    none: ['The Verso AI helper is not answering on this computer. The desktop app starts it by itself (it needs Python). For the web app, run ai/install.sh in the Verso folder once. If your browser asked about apps or devices on this computer and you said no, allow it in the site’s settings.', 'Check again', () => refreshStatus()],
+  };
+  // the addresses the helper can be asked to allow (ai/connect.py ORIGIN_RE)
+  const canConnect = /^https:|^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(location.origin);
+  let ready = '';       // '' = works, else a key of CARDS
+
+  /** Something answers on the helper's port? An address it does not know gets no readable answer, but it does get one. */
+  const helperRuns = () => fetch(AI + '/', { mode: 'no-cors' }).then(() => true, () => false);
+
   async function refreshStatus() {
-    try {
-      const s = await ai('GET', '/status');
-      const note = !s.enabled ? 'AI is off: turn it on in AI settings.'
-        : s.signIn && s.signIn.error ? 'Engine problem: ' + s.signIn.error
-        : s.engine === 'claude' && s.signIn && !s.signIn.loggedIn ? 'Claude Code is not signed in (see AI settings).'
-        : `Engine: ${s.engine === 'local' ? 'local model' : 'Claude Code' + (s.model ? ' · ' + s.model : '')}`;
-      $('aiNote').textContent = note;
-      document.querySelectorAll('#aiMenu [data-ai]').forEach(b => {
-        const f = b.dataset.ai;
-        b.disabled = f !== 'settings' && (!s.enabled || !s.features[f] || (f === 'ask' && s.engine !== 'claude'));
-      });
-      return s;
-    } catch {
-      // installed, but the helper is not answering: say so, and how to start it
-      $('aiNote').textContent = 'The Verso AI helper is not running on this computer. To set it up, run ai/install.sh in the Verso folder (see Extensions).';
-      document.querySelectorAll('#aiMenu [data-ai]').forEach(b => { b.disabled = true; });
-      return null;
+    let s = null;
+    try { s = await ai('GET', '/status'); } catch { /* not running, or this address is not allowed */ }
+    ready = !s ? (!canConnect ? 'address' : await helperRuns() ? 'connect' : 'none') : !s.enabled ? (s.web ? 'offweb' : 'off')
+      : s.engine === 'claude' && s.signIn && !s.signIn.error && !s.signIn.loggedIn ? 'login' : '';
+    $('aiSetup').hidden = !ready;
+    if (ready) {
+      const [text, label, run] = CARDS[ready];
+      $('aiSetupText').textContent = text;
+      $('aiSetupGo').hidden = !run;
+      $('aiSetupGo').textContent = label || '';
+      $('aiSetupGo').onclick = run || null;
     }
+    $('aiNote').textContent = ready ? '' : s.signIn && s.signIn.error ? 'Engine problem: ' + s.signIn.error
+      : `Engine: ${s.engine === 'local' ? 'local model' : 'Claude Code' + (s.model ? ' · ' + s.model : '')}`;
+    $('aiMenu').classList.toggle('ai-waiting', !!ready);
+    document.querySelectorAll('#aiMenu [data-ai]').forEach(b => {
+      const f = b.dataset.ai;
+      // a web app on another address only works on text it sends: this computer's pages and settings stay here
+      if (f === 'settings') { b.hidden = !s || s.web; return; }
+      if (f === 'disconnect') { b.hidden = !s || !s.web; return; }
+      if (f === 'ask') b.hidden = $('aiAskLabel').hidden = !!(s && s.web);
+      const off = s && !s.features[f], needsClaude = s && f === 'ask' && s.engine !== 'claude';
+      b.disabled = !!ready || off || needsClaude;
+      b.title = ready ? '' : off ? `Switched off in AI settings${s.web ? ' (in the desktop app)' : ''}` : needsClaude ? 'Needs the Claude Code engine (AI settings)' : '';
+    });
+    return s;
+  }
+
+  async function turnOn() {
+    try { await ai('PUT', '/settings', { enabled: true }); } catch (e) { return toast('Could not turn AI on: ' + e.message, 6000); }
+    await refreshStatus();
+    if (!ready) toast('AI is on.');
+  }
+  /** The helper asks in a window of its own: this page can't press Allow for the user. */
+  let look = 0;
+  function connect() {
+    clearInterval(look);
+    const w = window.open(`${AI}/connect?origin=${encodeURIComponent(location.origin)}`, 'versoAiConnect', 'popup,width=520,height=460');
+    if (!w) return toast('Your browser blocked the window: allow pop-ups for Verso, then press Connect again.', 6000);
+    const end = Date.now() + 5 * 60000;
+    const mine = look = setInterval(async () => {
+      if (Date.now() > end) return clearInterval(mine);
+      const s = await ai('GET', '/status').catch(() => null);
+      if (!s || !s.enabled) { if (w.closed) clearInterval(mine); return; }      // Allow connects it and turns the AI on
+      if (mine !== look) return;
+      look = 0;
+      clearInterval(mine);
+      await refreshStatus();
+      toast(ready ? 'Connected. One more step: see the AI menu.' : 'Connected: AI is ready.', 6000);
+    }, 1000);
+  }
+  async function disconnect() {
+    try { await ai('POST', '/disconnect', { origin: location.origin }); } catch { /* the helper's answer can't be read any more */ }
+    await refreshStatus();
+    toast(ready === 'connect' ? 'Disconnected from the AI on this computer.' : 'Could not disconnect: try again.', 5000);
+  }
+  async function copyLogin() {
+    try {
+      const { login } = await ai('GET', '/settings');
+      if (!login) return toast('Sign in from Verso on this computer (the desktop app): AI > AI settings shows the command.', 7000);
+      await navigator.clipboard.writeText(login);
+      toast('Copied: ' + login, 5000);
+    } catch (e) { return toast('Could not copy it: ' + e.message, 6000); }
+    $('aiSetupGo').textContent = 'Check again';
+    $('aiSetupGo').onclick = () => refreshStatus();
   }
 
   $('aiBtn').onclick = async e => {
@@ -174,6 +241,7 @@ Example: llama3.1:8b (in Ollama, ollama list shows the names you have).">Model n
     $('aiMenu').hidden = true;
     const f = b.dataset.ai;
     if (f === 'settings') return openSettings();
+    if (f === 'disconnect') return disconnect();
     if (f === 'ask') return openAsk();
     if (f === 'diagram') return askFor('Diagram', 'Describe the diagram: the boxes and how they connect.', d => run('diagram', { description: d }), 0,
       'the laptop connects to the router over Wi-Fi, the router to the server, and the server backs up to a NAS');
@@ -407,6 +475,7 @@ Example: llama3.1:8b (in Ollama, ollama list shows the names you have).">Model n
     $('aiLogin').value = s.login;
     $('aiFeatures').innerHTML = Object.entries(s.labels).map(([k, label]) =>
       `<label class="ai-check"${FEATURE_HELP[k] ? ` data-help="${V.esc(FEATURE_HELP[k])}"` : ''}><input type="checkbox" data-feature="${k}"${c.features[k] ? ' checked' : ''}> ${V.esc(label)}</label>`).join('');
+    showConnected(s.connected);
     $('aiSignIn').textContent = '';
     open('aiSettings');
     if (c.enabled) {
@@ -417,6 +486,20 @@ Example: llama3.1:8b (in Ollama, ollama list shows the names you have).">Model n
         : c.engine === 'local' ? 'Server answers.' : si.loggedIn ? `Signed in (${si.subscriptionType || si.authMethod || 'ok'}).`
         : 'Not signed in: run the sign-in command in a terminal.';
     }
+  }
+  function showConnected(list = []) {
+    $('aiConnected').hidden = !list.length;
+    $('aiConnectedList').replaceChildren(...list.map(origin => {
+      const row = Object.assign(document.createElement('div'), { className: 'ai-row' });
+      const name = Object.assign(document.createElement('span'), { textContent: origin });
+      const b = Object.assign(document.createElement('button'), { className: 'pbtn', textContent: 'Disconnect' });
+      b.onclick = async () => {
+        try { const r = await ai('POST', '/disconnect', { origin }); showConnected(r.connected); }
+        catch (e) { toast('Could not disconnect it: ' + e.message, 6000); }
+      };
+      row.append(name, Object.assign(document.createElement('span'), { className: 'spacer' }), b);
+      return row;
+    }));
   }
   $('aiSave').onclick = async () => {
     const features = {};
@@ -432,7 +515,14 @@ Example: llama3.1:8b (in Ollama, ollama list shows the names you have).">Model n
     refreshStatus();
   };
 
-  refreshStatus();
+  // Just installed from Extensions: say what is left to do, if anything.
+  const fresh = $('storeModal') && !$('storeModal').hidden;
+  refreshStatus().then(() => {
+    if (!fresh || !ready) return;
+    const [, label, run] = CARDS[ready];
+    toast(ready === 'off' ? 'AI is installed but still off.' : ready === 'connect' ? 'AI is installed. One step left: connect it to the AI on this computer.' : 'AI is installed. The AI menu says what it still needs.',
+      9000, ready === 'off' || ready === 'connect' ? { label, run } : null);
+  });
   // The desktop app starts the helper alongside the window, so it can come up after this page.
   window.addEventListener('verso:ai-ready', () => refreshStatus());
 })();

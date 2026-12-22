@@ -31,9 +31,11 @@ The app opens the full language guide (`static/guide.verso`) as a read-only play
 - Type `/` to insert a block, start pages from templates, and a *Today* page for daily notes
 - Import from Obsidian, Notion, Evernote and Markdown, with folders, links and pictures
 - Lock a page with a password (it is encrypted before it is saved); share a page with a secret link (web app)
+- Several people on one web app, each with their own pages, with permissions, groups and shared pages
 - A phone layout for the web app: read first, a pencil to write, pages slide in from the left, and it can
   be added to the home screen like an app
-- Optional add-ons: **Sync** between your devices, an **AI helper**, and **sign-in** with two-step verification
+- Sign-in for the web app, with two-step verification and *Forgot password?*
+- Optional extensions: **Sync** (you choose what goes to which device) and an **AI helper**
 
 ![The Verso app: pages and folders on the left, the Verso text in the middle, the finished page on the right](docs/screenshots/editor.png)
 
@@ -111,35 +113,65 @@ never downloads or installs anything by itself.
 ## AI helper (optional)
 
 Rewrite, write new text (even on a blank page), convert, draw diagrams and ask questions about your notes. It uses your own Claude Code
-login or a local OpenAI-compatible model, needs no API key, and stays off until you turn it on in
-*AI > AI settings*.
+login or a local OpenAI-compatible model, needs no API key, and stays off until you turn it on: install
+*AI* from *Extensions*, press *AI* in the top bar and follow the one button it shows. A web app on another
+address (e.g. your own server) asks once to be connected to the AI on the computer you are using. It can then rewrite, write, convert and draw, but not
+use *Ask your notes* or change the AI settings: those reach the pages and settings of that computer, so they work only in
+Verso on the computer itself.
 
 - Windows desktop app: included. It needs Python 3.8+ installed.
 - Otherwise: `ai/install.sh` (Linux) or `ai\install.ps1` (Windows) installs it on its own.
 
 ## Sync (optional)
 
-Install **Sync** from *Extensions* to keep your pages, folders and pins the same on all your devices,
-at home or away, like Syncthing. Pair two devices once: on one, open *Sync* and press *Show a code*;
-on the other, type that code. From then on they sync whenever both are on.
+Install **Sync** from *Extensions* to keep pages the same on all your devices, at home or away. Pair two
+devices once: on one, open *Sync* and press *Show a code*; on the other, type that code. Then press *Choose…* and
+tick the folders and pages that sync with that device, or *Everything*. Nothing is sent before you choose.
 
+- Right-click a page or folder for *Sync with …*. A mark in the page list shows what has arrived (✓) and what is on
+  its way. New pages in a synced folder sync too, from both sides.
+- Unticking stops the syncing and deletes nothing: both devices keep their copy.
 - Devices reach each other through a relay, encrypted end to end: the relay passes the data on but
   cannot read it. The standard relay is `relay.versoeditor.co.za`; you can run your own
   (`node sync/relay.js`, or `sync/relay.compose.yaml`). See [docs/relay.md](docs/relay.md).
 - If a page was changed on two devices at once, the newer text wins and the other one is kept in the
   page's *History*. A page deleted on one device goes to the *Bin* on the others.
-- Pictures, *History* and the *Bin* travel too (big pictures in pieces).
+- Pictures and *History* travel with their page (big pictures in pieces). Pins and the *Bin* sync only between two
+  devices that both share everything.
 - The web app runs sync on its server, which needs Node.js (the container has it).
 
-## Sign in (optional, web app)
+## Sign in (web app)
 
-Install **Sign in** from *Extensions* and create your account. Until you sign in, the server shows
+Press the round 🔒 button at the top right, then *Set up sign-in…*, and create your account. From then on, until you sign in, the server shows
 nothing but the sign-in page. You can add a second step: an authenticator app, a code by email, or a
 passkey, with backup codes. Repeated wrong tries lock sign-in for a while; how long is set under
 *Lockout*.
 
+Codes by email need nothing set up: Verso's mail service (`smtp.versoeditor.co.za`) sends them, with
+limits so nobody can flood an address. You can use your own mail account instead, or run the service
+yourself (`mailer/`). See [docs/mail.md](docs/mail.md).
+
 Passkeys and QR codes need `pip install -r requirements.txt`. If you're locked out,
 `python3 server.py reset-signin` removes the account; your pages are not touched.
+
+### Several people
+
+The account you make first is the owner. Under *your name › People and groups* the owner adds people with their
+email address; each gets a one-time link by email (7 days), picks a password and has a library of their own in `users/<id>/` in the data
+folder. Tick boxes per person or group say who may write, upload, share with others and make public links.
+A page is shared with people or groups, to read or to edit, in the *Share* window.
+
+Each person is a **member** or an **admin**. Members manage only their own pages and settings. Admins also manage
+people, groups, extensions and the lockout rules. The mail server, Sync, and changing or removing an
+admin stay with the owner. An admin can't open someone else's pages.
+
+The links need email to work: your own mail server (Sign-in settings), or Verso's mail service if it knows your
+address (see [docs/mail.md](docs/mail.md)). When the email can't go out, Verso shows the link to send yourself.
+
+Verso never shows one person's pages to another, the owner included, unless they are shared. They are plain
+files though: whoever runs the server can open them on its disk. For pages that must stay private even then,
+use *Lock*, which encrypts a page in the browser. *Backup* covers the pages of the person who makes it; to
+back up everyone, copy the whole data folder.
 
 ## Security
 
@@ -165,6 +197,7 @@ node --test tests/verso.test.js           # the language
 node --test tests/core.test.js            # the library core both apps share
 python3 -m unittest discover -s tests     # server, sign-in, AI helper
 node --test tests/sync.test.js            # sync: a real relay and two libraries
+node --test tests/sync-choose.test.js     # sync: choosing which pages go to which device
 cd desktop && npm test                    # desktop app (the end-to-end test needs Linux)
 ```
 

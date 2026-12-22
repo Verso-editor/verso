@@ -1,0 +1,67 @@
+# Verso mail service: https://smtp.versoeditor.co.za -> Cloudflare -> nginx -> mailer -> postfix -> the internet.
+# From the Verso folder:  docker compose -f mailer/compose.yaml up -d --build
+# No published ports. nginx reaches the mailer over its network ("web" below); only the mailer reaches Postfix.
+# First start: `docker logs verso-postfix` prints the DKIM DNS record to add. See docs/mail.md.
+name: verso-mailer
+services:
+  mailer:
+    build:
+      context: ..
+      dockerfile: mailer/Containerfile
+    image: verso-mailer:latest
+    container_name: verso-mailer
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MAILER_TRUST_PROXY: "1"         # only because nginx overwrites X-Forwarded-For with the real visitor
+      MAILER_SMTP_HOST: postfix
+      # Verso web apps whose invitation links it may send, e.g. "verso.example.com". Put it in mailer/.env, not here.
+      MAILER_INVITE_HOSTS: "${MAILER_INVITE_HOSTS:-}"
+      # Limits, 0 = none. Days are UTC. Restart after a change (docker compose up -d).
+      MAILER_PER_ADDRESS_DAY: "10"    # emails to one address per day
+      MAILER_ADDRESS_GAP: "20"        # seconds between two emails to one address
+      MAILER_PER_CALLER_DAY: "30"     # emails asked for by one internet address (IPv6: one /48) per day
+      MAILER_DAY_TOTAL: "1000"        # emails in all per day
+    networks: [web, mail]
+    depends_on: [postfix]
+    mem_limit: 128m
+    pids_limit: 64
+    logging: &logs
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    restart: unless-stopped
+
+  postfix:
+    build:
+      context: ..
+      dockerfile: mailer/postfix/Containerfile
+    image: verso-postfix:latest
+    container_name: verso-postfix
+    hostname: mail.versoeditor.co.za
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, NET_BIND_SERVICE, KILL, SYS_CHROOT]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      DOMAIN: versoeditor.co.za          # the From: domain, signed with DKIM
+      MAIL_HOST: mail.versoeditor.co.za  # the server's own name: must match the VPS address's reverse DNS
+      DKIM_SELECTOR: verso
+      MAILER_NET: 172.31.250.0/28        # the only network allowed to hand in mail (= the "mail" network)
+    volumes:
+      - ./dkim:/dkim                     # the DKIM private key, made on first start: keep it, back it up
+    networks: [mail]
+    mem_limit: 192m
+    pids_limit: 128
+    logging: *logs
+    restart: unless-stopped
+
+networks:
+  web:
+    external: true
+    name: tools_default
+  mail:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/28

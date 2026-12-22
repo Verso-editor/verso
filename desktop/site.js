@@ -41,12 +41,12 @@ function contentsSource(title, names, groups) {
 }
 
 /**
- * opts: { store, Store, Verso, staticDir, outDir, names (pages to include), title, theme, types,
+ * opts: { store, Store, Verso, staticDir, outDir, names (pages to include), title, theme, types, colors,
  *         looks (installed add-on looks: [{ id, typefaces, docCss, fontsCss, fontsDir }], extensions.js) }
  * Returns { pages, media, fonts, missing } - missing = uploads a page uses that are not in media/.
  */
 function exportSite(opts) {
-  const { store, Verso, staticDir, outDir, theme, types } = opts;
+  const { store, Verso, staticDir, outDir, theme, types, colors } = opts;
   // locked pages (static/lock.js) stay out: their text is encrypted, and a website is for reading
   const names = opts.names.filter(n => store.exists(n) && !store.read(n).startsWith('locked: verso 1\n'));
   const groups = store.loadGroups().docs;
@@ -65,7 +65,7 @@ function exportSite(opts) {
   const files = fileNames(names, Verso);
   const known = new Set(names.map(n => n.toLowerCase()));
   const media = new Set(), fonts = new Map(), missing = new Set();   // fonts: file name -> full path
-  const renderOpts = { mediaBase: 'media/', theme, types, mode: 'auto', fontsCss, lookCss,
+  const renderOpts = { mediaBase: 'media/', theme, types, colors, mode: 'auto', fontsCss, lookCss,
     // a link to a page outside the export stays visible text but goes nowhere useful: point it at the index
     docLink: n => (known.has(n.trim().toLowerCase()) ? files.get(n.trim().toLowerCase()) : 'index') + '.html' };
 

@@ -12,7 +12,8 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const ELECTRON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron');
+// CI's job image has Electron in /opt/electron (VERSO_ELECTRON); here it is the npm one
+const ELECTRON = process.env.VERSO_ELECTRON || path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function launch({ docs = {}, groups = null } = {}) {

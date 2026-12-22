@@ -32,7 +32,8 @@ function findPattern(find, cas, word) {
   return new RegExp(pat, 'gu' + (cas ? '' : 'i'));
 }
 
-function makeApi(store, ext = null) {
+/** onMove({ kind: 'page' | 'folder' | 'gone', from, to, docs }): a page or folder was renamed, moved or removed (Sync follows it). */
+function makeApi(store, ext = null, onMove = () => {}) {
   const S = store;
 
   function getRoutes(path, query) {
@@ -339,6 +340,7 @@ function makeApi(store, ext = null) {
     if (from in g.docs) { g.docs[to] = g.docs[from]; delete g.docs[from]; S.saveGroups(g); }
     const pins = S.loadPins();
     if (pins.includes(from)) S.savePins(pins.map(n => (n === from ? to : n)));
+    onMove({ kind: 'page', from, to });
     return json(200, { ok: true, name: to });
   }
 
@@ -379,7 +381,7 @@ function makeApi(store, ext = null) {
     }
     let name = String(req.name || '').trim();
     if (!Store.validGroup(name)) return err(400, 'bad group name');
-    const have = Store.findGroup(g, name);
+    const have = Store.findGroup(g, name), folders = [...g.groups];
     let out = g;
     if (req.action === 'create') {
       name = Store.addGroup(g, name);
@@ -406,7 +408,10 @@ function makeApi(store, ext = null) {
       out = Store.tidyGroups(g.groups.filter(x => x !== have).map(up), Object.fromEntries(Object.entries(g.docs).map(([k, v]) => [k, up(v)])));
       name = parent;
     } else return err(400, 'unknown action');
+    const docs = req.action === 'delete' ? Object.fromEntries(Object.entries(g.docs).filter(([, x]) => Store.under(x, have))) : null;
     S.saveGroups(out);
+    if (req.action === 'rename') onMove({ kind: 'folder', from: have, to: name });
+    if (docs) onMove({ kind: 'gone', from: have, to: name, docs, folders });
     return json(200, { ok: true, group: name });
   }
 
@@ -514,4 +519,4 @@ function makeApi(store, ext = null) {
   };
 }
 
-module.exports = { makeApi, MAX_BACKUP };
+module.exports = { MAX_DOC, makeApi, MAX_BACKUP };

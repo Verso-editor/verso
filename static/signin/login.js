@@ -1,5 +1,5 @@
 /*
- * The Verso sign-in page (extensions/signin/login.html), shown by server.py instead of the editor while
+ * The Verso sign-in page (static/signin/login.html), shown by server.py instead of the editor while
  * sign-in is on and this browser has no session. Step 1: name + password. Step 2 (if any is on): an
  * authenticator-app code, an emailed code, a passkey, or a backup code. Success sets an HttpOnly
  * session cookie (the page never sees it) and reloads into the editor.
@@ -88,6 +88,78 @@
     const r = await post('email-code', { ticket: st.ticket });
     say(`Sent to ${r.to}. It can take a minute to arrive.`, true);
     $('emailCode').focus();
+  });
+
+  // ---------------------------------------------------------------- forgotten password
+  function forgot(show) {
+    $('forgotForm').hidden = !show;
+    $('pwForm').hidden = show;
+    $('signinTitle').textContent = show ? 'New password' : 'Sign in';
+    say('');
+    if (show) {
+      $('fUser').value = $('user').value.trim();
+      ($('fUser').value ? $('fSend') : $('fUser')).focus();
+    } else {
+      ['fCode', 'fSecond', 'fPw', 'fPw2'].forEach(i => { $(i).value = ''; });
+      $('fSecondRow').hidden = true;
+      $('password').focus();
+    }
+  }
+  $('forgotGo').onclick = () => forgot(true);
+  $('forgotBack').onclick = () => forgot(false);
+  $('fSend').onclick = () => {
+    const user = $('fUser').value.trim();
+    if (!user) { say('Fill in your name.'); $('fUser').focus(); return; }
+    busy(async () => {
+      await post('forgot', { user });
+      say('If that name is right, a code is on its way to your email. It can take a minute, and works for 10 minutes. Nothing after a few minutes? Check the spam folder, or wait 30 seconds and ask again.', true);
+      $('fCode').focus();
+    });
+  };
+  $('forgotForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const user = $('fUser').value.trim(), code = $('fCode').value.trim(), password = $('fPw').value;
+    if (!user || !code) { say('Fill in your name and the code from the email.'); return; }
+    if (password !== $('fPw2').value) { say('The two new passwords are not the same.'); return; }
+    busy(async () => {
+      try {
+        await post('reset', { user, code, password, second: $('fSecond').value.trim() });
+      } catch (err) {
+        if (err.data?.second) { $('fSecondRow').hidden = false; $('fSecond').focus(); }
+        throw err;
+      }
+      forgot(false);
+      $('user').value = user;
+      say('Your password is changed and every device is signed out. Sign in with the new one.', true);
+    });
+  });
+
+  // ---------------------------------------------------------------- one-time link (#invite=…)
+  // From the owner or an admin of this Verso (People and groups), mostly by email. It is after the #, so it never reaches a log.
+  const invite = new URLSearchParams(location.hash.slice(1)).get('invite');
+  if (invite) busy(async () => {
+    history.replaceState(null, '', '/');
+    const { name, ask } = await post('invite-info', { token: invite });
+    $('iName').textContent = name;
+    $('iMailRow').hidden = !ask;
+    $('pwForm').hidden = true; $('inviteForm').hidden = false;
+    $('signinTitle').textContent = 'Welcome to Verso';
+    $(ask ? 'iMail' : 'iPw').focus();
+    $('inviteForm').addEventListener('submit', e => {
+      e.preventDefault();
+      if ($('iPw').value !== $('iPw2').value) { say('The two passwords are not the same.'); return; }
+      busy(async () => {
+        const r = await post('invite', { token: invite, password: $('iPw').value, email: $('iMail').value.trim() });
+        // the editor says it once it is open (people.js)
+        if (r.confirm) sessionStorage.setItem('verso.confirmMail', '1');
+        ['iPw', 'iPw2'].forEach(i => { $(i).value = ''; });
+        if (!r.signin) { done(); return; }
+        $('inviteForm').hidden = true; $('pwForm').hidden = false;
+        $('signinTitle').textContent = 'Sign in';
+        $('user').value = name;
+        say('Your password is changed. Sign in with it, and your second step.', true);
+      });
+    });
   });
 
   // ---------------------------------------------------------------- passkey

@@ -25,6 +25,8 @@ const I = require('./identity');
 const { Library } = require('./engine');
 const { Link, secure, pair, syncOver, cleanName } = require('./peer');
 const { CHALLENGE_LABEL } = require('./relay');
+const P = require('./picks');
+const { Share } = require('./share');
 
 function loadStore() {
   for (const p of [path.join(__dirname, '..', 'core', 'store.js')]) {
@@ -105,10 +107,11 @@ class Agent {
     this.dir = this.store.p('sync');
     fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     this.identity = I.loadIdentity(this.dir);
-    this.config = this.loadConfig();
-    this.configMtime = this.configStamp();
+    this.Store = Store;
+    this.readConfig();
     this.activity = [];
-    this.lib = new Library(this.store, this.identity.id, { validName: Store.validName, log: (t, k) => this.note(t, k) });
+    this.library = () => new Library(this.store, this.identity.id, { validName: Store.validName, log: (t, k) => this.note(t, k) });
+    this.lib = this.library();
     this.relay = new Relay(this.identity);
     this.links = new Map();      // device id -> { link, sync, since }
     this.spent = new Map();      // device id -> time its daily relay allowance comes back
@@ -138,16 +141,142 @@ class Agent {
     try { relay = relayBase(c.relay || DEFAULT_RELAY); } catch { relay = DEFAULT_RELAY; }
     const devices = (Array.isArray(c.devices) ? c.devices : []).filter(d => d && I.isDeviceId(d.id) && d.id !== this.identity.id)
       .map(d => ({ id: d.id, name: cleanName(d.name) || 'Verso device', added: Number(d.added) || Date.now(), lastSync: Number(d.lastSync) || 0,
-        ...(d.renamed === true ? { renamed: true } : {}) }));     // named here: the device's own name no longer replaces it
+        ...(d.renamed === true ? { renamed: true } : {}),      // named here: the device's own name no longer replaces it
+        pick: this.cleanPick(d.pick || { all: true }) }));    // paired before there was a choice: everything, as it was
     return { name, relay, devices, paused: c.paused === true };
   }
+  /** Take the settings from the disk as they are. `saved`: what the disk had then, to tell this app's changes from another's. */
+  readConfig() {
+    this.configMtime = this.configStamp();
+    this.config = this.loadConfig();
+    this.saved = JSON.parse(JSON.stringify(this.config));
+  }
+  /**
+   * The other Verso app may have changed the settings since: bring its changes in and keep this app's own.
+   * Returns { gone, changed }: the ids of devices it removed, and of those whose choice it changed.
+   */
+  mergeConfig() {
+    const out = { gone: [], changed: [] };
+    if (this.configStamp() === this.configMtime) return out;
+    const mine = this.config, base = this.saved, of = (c, id) => c.devices.find(d => d.id === id);
+    this.readConfig();
+    const now = this.config;
+    for (const k of ['name', 'relay', 'paused']) if (mine[k] !== base[k]) now[k] = mine[k];
+    now.devices = now.devices.filter(d => of(mine, d.id) || !of(base, d.id));                       // removed here
+    for (const d of mine.devices) {
+      const b = of(base, d.id), n = of(now, d.id);
+      if (!n) { if (b) out.gone.push(d.id); else now.devices.push(d); continue; }                     // removed there, or new here
+      const was = JSON.stringify(d.pick);
+      if (b && d.name !== b.name && !n.renamed) n.name = d.name;
+      n.lastSync = Math.max(n.lastSync, d.lastSync);
+      P.merge(n.pick, b ? b.pick : { folders: {}, pages: {} }, d.pick);
+      if (d.pick.gone) n.pick.gone = { ...n.pick.gone, ...d.pick.gone };
+      const known = new Set(((b && b.pick.went) || []).map(w => w.t)), left = new Set((d.pick.went || []).map(w => w.t));
+      const went = [...(n.pick.went || []).filter(w => left.has(w.t) || !known.has(w.t)), ...(d.pick.went || []).filter(w => !known.has(w.t))].sort((x, y) => x.t - y.t);
+      if (went.length) n.pick.went = went; else delete n.pick.went;
+      if (JSON.stringify(n.pick) !== was) out.changed.push(d.id);
+    }
+    return out;
+  }
+  /** Act on what the other app changed. */
+  heed({ gone, changed }) {
+    if (!this.owner || !(gone.length || changed.length)) return;
+    for (const id of gone) this.forget(id);
+    for (const id of changed) this.tell(id);
+    this.watch();
+  }
+  /** A device was removed. Only the app that runs sync may touch the index: the other one has an old copy of it. */
+  forget(id) {
+    const l = this.links.get(id);
+    if (l) l.link.end();
+    this.online.delete(id);
+    if (!this.owner) return;
+    delete this.lib.seen[id]; delete this.lib.went[id]; this.lib.dirty = true;
+  }
   saveConfig() {
+    const news = this.mergeConfig();
+    this.writeConfig();
+    this.heed(news);
+  }
+  writeConfig() {
     const tmp = `${this.configFile()}.${process.pid}.tmp`;   // the standby app may save it too
     fs.writeFileSync(tmp, JSON.stringify(this.config, null, 1), { mode: 0o600 });
     fs.renameSync(tmp, this.configFile());
-    this.configMtime = fs.statSync(this.configFile()).mtimeMs;
+    this.configMtime = this.configStamp();
+    this.saved = JSON.parse(JSON.stringify(this.config));
   }
   configStamp() { try { return fs.statSync(this.configFile()).mtimeMs; } catch { return 0; } }
+  cleanPick(p) { return P.clean(p, n => this.Store.validName(n), g => this.Store.validGroup(g)); }
+  /** Save a changed choice and act on it: the other device hears of it at once. */
+  picked(d) {
+    this.saveConfig();
+    this.tell(d.id);
+  }
+  tell(id) {
+    if (this.owner) this.lib.scanPlaces();      // a renamed folder: look where the pages are now before anything is offered
+    const l = this.links.get(id);
+    if (l && l.sync) {
+      l.share.bump();
+      l.sync.picked();
+      if (l.share.peer && l.share.peer.old) l.link.end();     // an older Verso only compares pages when it connects
+    }
+    this.writeStatus();
+  }
+  /** A page or folder was renamed, moved or removed in the app (core/api.js): the choices follow it. */
+  moved(m) {
+    const runs = this.owner || this.alone;
+    if (!this.owner) this.readConfig();
+    if (runs) {                                // first what else was renamed, by the choices as they were; nothing is sent before all is done
+      if (m.kind === 'page') this.lib.renamed(m.from, m.to); else try { this.lib.scan(); } catch (e) { console.error('scan:', e.message); }
+    }
+    const before = runs ? this.followed() : [], dead = runs && m.kind !== 'page' ? this.lib.deadIn(m.from) : {};
+    const grew = this.config.devices.filter(d => {
+      const was = JSON.stringify(d.pick);
+      if (m.kind === 'page') P.pageRenamed(d.pick, m.from, m.to, this.folderOf(m.to), this.folderOf(m.to));
+      else {
+        this.tellWent(d, { f: m.from, to: m.to, k: m.kind, t: Date.now() });
+        if (m.kind === 'folder') P.folderRenamed(d.pick, m.from, m.to); else P.folderGone(d.pick, m.from, m.to, { ...dead, ...m.docs }, m.folders);
+      }
+      return JSON.stringify(d.pick) !== was || before.includes(d);
+    });
+    this.lib.moveDead({ f: m.from, to: m.to, k: m.kind }, dead);
+    if (!this.owner) { if (grew.length) this.saveConfig(); } else for (const d of grew) this.picked(d);
+    if (this.owner && m.kind === 'page') this.spread();
+  }
+  /** No agent runs (the add-on is out, or sync is paused for a moment): the choices and the index follow the change all the same. */
+  static movedWithout(dir, m) {
+    if (!fs.existsSync(path.join(dir, 'sync', 'config.json'))) return;
+    const a = new Agent(dir), o = a.readOwner();
+    a.alone = !(o && Date.now() - Number(o.ts) < OWNER_FRESH_MS);
+    a.moved(m);
+    if (a.alone) a.lib.save();
+  }
+  /** A folder shared with this device was renamed or removed: it is told (now, or when it connects). */
+  tellWent(d, w) {
+    if (P.folder(d.pick, w.f) !== true) return;
+    const last = d.pick.went && d.pick.went.length ? d.pick.went[d.pick.went.length - 1].t : 0;
+    d.pick.went = [...(d.pick.went || []), { ...w, t: Math.max(w.t, last + 1) }].slice(-200);
+  }
+  /** A paired device renamed or removed folders it shares: do the same here, and let the choices for every device follow. */
+  went(id, list) {
+    const from = this.device(id), S = this.Store;
+    for (const w of from ? list : []) {
+      const all = this.store.loadGroups(), have = S.findGroup(all, w.f);
+      if (have && P.folder(from.pick, w.f) === true) {
+        const l = this.links.get(id), keep = !!l && !!l.share && l.share.whole();      // then groups.json itself is on its way
+        const dead = this.lib.deadIn(have), docs = { ...dead, ...Object.fromEntries(Object.entries(all.docs).filter(([, g]) => S.under(g, have))) };
+        const existed = !!w.to && !!S.findGroup(all, w.to);
+        for (const d of this.config.devices) {
+          if (d !== from && !keep) this.tellWent(d, { ...w, t: Date.now() });
+          P.followed(d.pick, w, docs, { existed, keep, folders: all.groups });
+        }
+        if (!keep) { this.lib.moveFolder(w); this.lib.moveDead({ ...w, f: have }, dead); }
+      }
+      this.lib.went[id] = w.t; this.lib.dirty = true;
+    }
+    this.saveConfig();
+    for (const [other, l] of this.links) if (other !== id && l.sync) { l.share.bump(); l.sync.picked(); }
+  }
   device(id) { return this.config.devices.find(d => d.id === id); }
 
   note(text, kind = 'info') {
@@ -187,6 +316,8 @@ class Agent {
     else this.writeStatus();
   }
   becomeOwner() {
+    this.readConfig();              // another app ran sync until now: its choices and its index are the newest
+    this.lib = this.library();
     this.owner = true;
     this.other = null;
     fs.rmSync(this.tmpDir(), { recursive: true, force: true });   // pieces of files a stopped agent never finished
@@ -203,14 +334,7 @@ class Agent {
   }
   /** The standby app (the other Verso app on this computer) may have renamed or removed a device. */
   reloadConfigIfChanged() {
-    const m = this.configStamp();
-    if (m === this.configMtime) return;
-    this.configMtime = m;
-    const before = new Set(this.config.devices.map(d => d.id));
-    this.config = this.loadConfig();
-    const now = new Set(this.config.devices.map(d => d.id));
-    for (const id of before) if (!now.has(id)) { const l = this.links.get(id); if (l) l.link.end(); this.online.delete(id); }
-    this.watch();
+    if (this.configStamp() !== this.configMtime) this.saveConfig();
   }
 
   start() { return (this.ready = this.ready || this.boot()); }
@@ -225,10 +349,11 @@ class Agent {
     this.halted = true;     // for good: a start() still claiming the library gives up (see tick)
     clearInterval(this.tickTimer); clearInterval(this.scanTimer); clearInterval(this.peerTimer);
     clearTimeout(this.kickTimer); clearTimeout(this.flushTimer);
+    if (this.pickTimer) { clearTimeout(this.pickTimer); this.pickTimer = null; if (this.owner) this.saveConfig(); }
     this.relay.stop();
     for (const l of this.links.values()) l.link.end();
     this.unwatchFiles();
-    this.lib.flush();
+    if (this.owner) this.lib.flush();
     this.dropOwner();
   }
   /** Give up owner.json if it is ours (also right after a claim this agent was stopped during). */
@@ -249,12 +374,35 @@ class Agent {
   }
   unwatchFiles() { (this.watchers || []).forEach(w => w.close()); this.watchers = []; }
   scanNow() {
+    this.reloadConfigIfChanged();         // the other app may have renamed a folder: its new name in the choices comes first
     try { this.lib.scan(); } catch (e) { console.error('scan:', e.message); }
     if (this.lib.unsettled) { clearTimeout(this.kickTimer); this.kickTimer = setTimeout(() => this.scanNow(), 400); }
     this.spread();
+    for (const l of this.links.values()) if (l.sync) l.sync.widen();
+  }
+  /**
+   * Pages renamed by moving the file, or by another device, stay chosen (or left out) under their new name. A new page
+   * with the name of one that is gone is not that page: a tick for the old one does not count for it.
+   */
+  follow() { for (const d of this.followed()) this.picked(d); }
+  /** The same without telling anyone yet: the devices whose choice changed. */
+  followed() {
+    const made = this.lib.remade.splice(0), todo = this.lib.renames.splice(0);
+    if (!made.length && !todo.length) return [];
+    return this.config.devices.filter(d => {
+      const was = JSON.stringify(d.pick);
+      for (const n of made) if (d.pick.pages[n] === true) delete d.pick.pages[n];
+      for (const [from, to, g] of todo) {
+        const on = P.page(d.pick, from, g), now = P.page(d.pick, to, this.lib.placeOf(to));
+        if (on !== undefined && !(on === true && now === true)) P.pageRenamed(d.pick, from, to, g, this.lib.placeOf(to));
+        else if (on === true) { delete d.pick.pages[from]; (d.pick.gone = d.pick.gone || {})[from] = true; }
+      }
+      return JSON.stringify(d.pick) !== was;
+    });
   }
   /** Tell every connected device what changed here. */
   spread() {
+    this.follow();
     const keys = this.lib.takeChanged();
     if (this.lib.dirty && !this.flushTimer) {          // a first sync brings thousands of files: save the index now and then
       this.flushTimer = setTimeout(() => { this.flushTimer = null; this.lib.flush(); }, 2000);
@@ -264,6 +412,7 @@ class Agent {
     if (!this.left()) this.noteArrivals();
     this.writeStatus();
   }
+  folderOf(name) { const docs = this.store.loadGroups().docs; return Object.prototype.hasOwnProperty.call(docs, name) ? docs[name] : ''; }
   /** Files still to come from connected devices. */
   left() { let n = 0; for (const l of this.links.values()) n += l.sync ? l.sync.left() : 0; return n; }
   /** One line for the pictures, History versions and Bin items that arrived, instead of one per file. */
@@ -336,21 +485,33 @@ class Agent {
 
   startLink(id, tlsSock) {
     try { this.lib.scan(); } catch (e) { console.error('scan:', e.message); }   // send the other device today's facts
+    this.follow();
     const link = new Link(tlsSock);
     const entry = { link, since: Date.now(), sync: null };
     this.links.set(id, entry);
     const dev = this.device(id);
+    entry.share = new Share(this.lib, id, {
+      pick: () => (this.device(id) || dev).pick,
+      onPick: wider => {
+        clearTimeout(this.pickTimer);                     // many pages may arrive at once: save when it calms down
+        this.pickTimer = setTimeout(() => { this.pickTimer = null; this.saveConfig(); }, 300);
+        if (wider && entry.sync) entry.sync.picked();
+      },
+      onWent: list => this.went(id, list),
+    });
     link.on('close', () => {
       if (this.links.get(id) === entry) this.links.delete(id);
-      if (dev) { dev.lastSync = Date.now(); this.saveConfig(); }
+      const now = this.device(id);         // (the settings may have been read again meanwhile)
+      if (now) { now.lastSync = Date.now(); if (!this.halted) this.saveConfig(); }
       this.writeStatus();
     });
     entry.sync = syncOver(link, this.lib, {
       myName: this.config.name,
-      onHello: name => { if (dev && name && name !== dev.name && !dev.renamed) { dev.name = name; this.saveConfig(); } },
-      onChange: () => { if (dev) dev.lastSync = Date.now(); this.spread(); },
+      onHello: name => { const d = this.device(id); if (d && name && name !== d.name && !d.renamed) { d.name = name; this.saveConfig(); } },
+      onChange: () => { const d = this.device(id); if (d) d.lastSync = Date.now(); this.spread(); },
       log: t => this.note(t, 'error'),
       tmpDir: this.tmpDir(),
+      pick: entry.share,
     });
     this.note(`connected to ${dev ? dev.name : 'a device'}`, 'link');
   }
@@ -399,10 +560,10 @@ class Agent {
       if (!wanted()) { tlsSock.destroy(); return; }
       if (!I.isDeviceId(other.id)) throw new Error('the other device did not prove who it is');
       if (other.id === this.identity.id) throw new Error('that code came from this same library');
-      if (!this.device(other.id)) this.config.devices.push({ id: other.id, name: other.name, added: Date.now(), lastSync: 0 });
+      if (!this.device(other.id)) this.config.devices.push({ id: other.id, name: other.name, added: Date.now(), lastSync: 0, pick: this.cleanPick({}) });
       this.saveConfig();
       if (role === 'server') this.invite = null; else this.joining = null;
-      this.pairing = { state: 'done', message: `Paired with ${other.name}. Your pages now sync whenever both are on.`, time: Date.now(), device: other.name };
+      this.pairing = { state: 'done', message: `Paired with ${other.name}. Now choose what to sync with it.`, time: Date.now(), device: other.name, id: other.id };
       this.note(`paired with ${other.name}`, 'link');
       this.watch();
     } catch (e) {
@@ -440,11 +601,35 @@ class Agent {
         id: d.id, shown: I.showId(d.id), name: d.name, added: d.added,
         online: this.online.has(d.id) || this.links.has(d.id), connected: this.links.has(d.id),
         lastSync: this.links.has(d.id) ? Date.now() : d.lastSync,
+        pick: d.pick, whole: P.whole(d.pick), ...this.shareState(d.id),
       })),
       invite: this.invite ? { code: formatCode(this.invite.code), expires: this.invite.expires } : null,
       pairing: this.pairing, counts: this.lib.counts(), left: this.left(), activity: this.activity.slice(0, 20), time: Date.now(),
       spent: this.spentState(),
     };
+  }
+  /** What a connected device says it shares, and the pages both have that are not chosen here. */
+  shareState(id) {
+    const l = this.links.get(id), s = l && l.share;
+    if (!s || !s.peer) return {};
+    return { theirs: { whole: s.peer.whole, folders: s.peer.folders.filter(g => this.Store.validGroup(g)).slice(0, 200), old: s.peer.old }, held: [...s.held].slice(0, 200) };
+  }
+  /**
+   * The marks in the page list: per page one letter for each device, in the order of `devices`:
+   * s = it has this text, w = still on its way, n = it does not take the page, - = not synced with it.
+   */
+  marks() {
+    const out = {}, devs = this.config.devices;
+    if (!devs.length) return out;
+    const refused = devs.map(d => { const l = this.links.get(d.id); return l && l.share ? l.share.refused : new Set(); });
+    for (const [k, e] of Object.entries(this.lib.files)) {
+      const name = this.lib.pageName(k);
+      if (!name || e.d || e.x) continue;
+      const g = this.lib.placeOf(name);
+      const m = devs.map((d, i) => (P.page(d.pick, name, g) !== true ? '-' : refused[i].has(k) ? 'n' : (this.lib.seen[d.id] || {})[name] === e.h ? 's' : 'w')).join('');
+      if (/[^-]/.test(m)) out[name] = m;
+    }
+    return out;
   }
   writeStatus() {
     if (!this.owner || this.statusTimer) return;
@@ -463,7 +648,7 @@ class Agent {
   async call(op, a = {}) {
     await this.start();             // first answer only once this agent knows whether it runs the library
     const ownerOnly = () => { if (!this.owner) throw new Error(this.standbyText()); };
-    const fresh = () => { if (!this.owner) this.config = this.loadConfig(); };
+    const fresh = () => { if (!this.owner) this.readConfig(); };
     switch (op) {
       case 'state': return this.state();
       case 'setName': {
@@ -477,15 +662,36 @@ class Agent {
         if (!d || !name) throw new Error('No such device');
         d.name = name; d.renamed = true; this.saveConfig(); return this.state();
       }
+      case 'choose': {                 // the whole choice for a device, from the Choose window
+        fresh();
+        const d = this.device(a.id);
+        if (!d) throw new Error('No such device');
+        if (!a.pick) throw new Error('Nothing was chosen');
+        if (a.base) P.merge(d.pick, this.cleanPick(a.base), this.cleanPick(a.pick));     // only what was changed in the window
+        else d.pick = { ...this.cleanPick(a.pick), ...(d.pick.gone ? { gone: d.pick.gone } : {}), ...(d.pick.went ? { went: d.pick.went } : {}) };
+        this.picked(d);
+        return this.state();
+      }
+      case 'mark': {                   // one page or folder on or off, from the right-click menu
+        fresh();
+        const d = this.device(a.id);
+        if (!d) throw new Error('No such device');
+        if (this.Store.validName(a.page)) P.setPage(d.pick, a.page, this.folderOf(a.page), a.on === true);
+        else if (this.Store.validGroup(a.folder)) {
+          const f = a.folder.toLowerCase();
+          P.setFolder(d.pick, a.folder, a.on === true, Object.entries(this.store.loadGroups().docs).filter(([, g]) => (g.toLowerCase() + '/').startsWith(f + '/')).map(([n]) => n));
+        } else throw new Error('Nothing was chosen');
+        this.picked(d);
+        return this.state();
+      }
+      case 'marks': return this.owner ? this.marks() : {};
       case 'remove': {
         fresh();
         const d = this.device(a.id);
         if (!d) throw new Error('No such device');
         this.config.devices = this.config.devices.filter(x => x.id !== a.id);
         this.saveConfig();
-        const l = this.links.get(a.id);
-        if (l) l.link.end();
-        this.online.delete(a.id);
+        this.forget(a.id);
         this.watch();
         this.note(`removed ${d.name}: it no longer syncs with this library`);
         return this.state();

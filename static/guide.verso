@@ -434,11 +434,11 @@ To write a keyword as plain text, start the line with a backslash: `\note: not a
 
 # Folders, tags and pins
 
-Pages can live in folders in the sidebar. *+ New folder* (under *+ New page*) makes one, and folders can sit inside folders. The arrow next to a folder's name folds it away. Hover a folder to write a new page in it (*+*), rename it (*✎*) or remove it (*✕*: what is in it is kept and moves up one level). Right-click a folder for *New folder inside* and *Move folder to…*.
+Pages can live in folders in the sidebar. *New folder* (under *New page*) makes one, and folders can sit inside folders. The *−* next to a folder's name folds it away, and *+* opens it again. Hover a folder to write a new page in it, rename it (*✎*) or remove it (*✕*: what is in it is kept and moves up one level). Right-click a folder for *New folder inside* and *Move folder to…*.
 
 *Drag and drop* works too: drag a page onto a folder (or onto any page in it) to move it there, and drag a folder's name onto another folder to put it inside. To take a page out of its folder, drop it on *Not in a folder*.
 
-*From a template…* (under *+ New page*) starts a page from meeting notes, a project plan, a weekly review, a how-to, a server or service page or reading notes. Pages you put in a folder called *Templates* are offered too, and `{{title}}` and `{{date}}` in them are filled in. *Today* opens today's page in the *Daily* folder (it makes it the first time).
+*From a template…* (under *Library*) starts a page from meeting notes, a project plan, a weekly review, a how-to, a server or service page or reading notes. Pages you put in a folder called *Templates* are offered too, and `{{title}}` and `{{date}}` in them are filled in. *Today* opens today's page in the *Daily* folder (it makes it the first time).
 
 Hover a page and press its copy button to make a copy: "Recipe" becomes "Recipe (copy)", in the same folder, and opens.
 
@@ -463,7 +463,7 @@ The search box above the pages looks through page names *and* the text inside ev
 
 Under the preview, *Linked from* lists the pages that link to the one you are on with `[[its name]]`.
 
-*To-dos* at the bottom of the sidebar gathers every unticked `[ ]` line from all your pages in one list. Click one to open its page at that line, or tick it there to mark it done in its page.
+*To-dos*, above *New page* in the sidebar, gathers every unticked `[ ]` line from all your pages in one list. Click one to open its page at that line, or tick it there to mark it done in its page.
 
 [kbd: Ctrl+F] finds in the page you are writing, [kbd: Ctrl+H] finds and replaces. *Replace all* changes every match in this page (one [kbd: Ctrl+Z] undoes it), or switch to *All pages* to change it everywhere: handy when an address or a name changes. You are asked once more before it happens.
 
@@ -503,13 +503,16 @@ warning: Write the password down somewhere safe. If it is forgotten, nobody can 
 
 In the web app, *Share* (next to *Lock*) makes a secret link that shows the page, read-only, to anyone you send it to. They don't need to sign in, and they only see that page and its own pictures, nothing else from your library. Renaming the page keeps the link; deleting or locking it ends the link, and *Stop* ends it at any time. The same window lists every page you have shared.
 
+If more people use your Verso, the *Share* window also lists them and their groups. Pick *Can read* or *Can edit* for each: they find the page under *Shared with you*, and those who can edit change the same page you see. The owner and the admins add people under their name at the top > *People and groups*: each gets an email with a link to pick a password.
+
 The link only works for others when your Verso can be reached from the internet. The desktop app has no Share button.
 
 # Your Verso, your way
 
-- *Theme* at the top picks the look, the typeface and light or dark.
+- *View* at the top picks the look, its second colour, the typeface and light or dark. The typeface stays the same when you change the look; each look mixes the colour its own way and remembers it.
 - *View* sets the text size and which bars you see: the top bar, the formatting buttons, the pane titles, the status bar, the pages sidebar and the scroll bars. *Hide all* ([kbd: Ctrl+Shift+H]) leaves only your text and the preview; [kbd: Ctrl+Shift+A] brings everything back. In *Side by side*, the text and the preview scroll together (switch it off under *View*).
-- *Extensions* adds more looks (Manuscript, Letterpress) and tools: *AI* helps you write and answers questions about your notes; *Sign in* (web app only) puts the web app behind a password, with an authenticator app, an emailed code or a passkey as a second step, and lockout settings.
+- *Extensions* adds more looks (Manuscript, Letterpress) and tools: *AI* helps you write and answers questions about your notes; *Sync* keeps the folders and pages you choose the same on your devices: pair them, press *Choose…*, or right-click a page or folder. You find it under *Library* (desktop: in the menu bar).
+- In the web app, the round button at the top right is you: sign-in settings, people, Sync and signing out. Set up sign-in there to put Verso behind a password, with an authenticator app, an emailed code or a passkey as a second step.
 - Right-click almost anything (a page, a folder, the text, the preview, a bar) for what you can do with it. [kbd: Shift]-right-click in the text gives the browser's own menu with spelling suggestions.
 - Rest the mouse on a setting, or [kbd: Tab] to it, and a bubble says what it does. Labels with *ⓘ* have more to say.
 

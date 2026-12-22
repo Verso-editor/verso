@@ -110,10 +110,9 @@
       !$('lockBtn').hidden && ['lock', $('lockBtn').textContent.trim() || 'Lock', () => $('lockBtn').click()],
       !$('shareBtn').hidden && ['share', 'Share', () => $('shareBtn').click()],
       '-',
-      ['look', 'Look and dark mode', () => $('themeBtn').click()],
-      ['view', 'Text size and saving', () => $('viewBtn').click()],
+      ['look', 'Look, text size and saving', () => $('viewBtn').click()],
       ['export', 'Export', () => $('exportBtn').click()],
-      ['extensions', 'Extensions', () => $('storeBtn').click()],
+      !$('storeBtn').hidden && ['extensions', 'Extensions', () => $('storeBtn').click()],
       '-',
       ['import', 'Import notes…', () => $('importBtn').click()],
       ['backup', 'Backup…', () => $('backupBtn').click()],
@@ -256,7 +255,7 @@
     popping = true;
     try {
       if (name === P.GUIDE) await P.openGuide();
-      else if (P.state.docs.some(d => d.name === name)) await P.openDoc(name);
+      else if (P.state.docs.some(d => d.name === name) || P.sharedInfo(name)) await P.openDoc(name);
       else { P.toast(`“${name}” is not there any more`); history.replaceState(cur, ''); }
     } finally { popping = false; syncNav(); }
   });
@@ -298,13 +297,20 @@
 
   // ------------------------------------------------------------- phone or not
   // Turning a phone sideways or resizing a browser window can cross the line: follow it.
+  /** The page name: in the top bar on a phone, else on the page's index tab. */
+  function placeName() {
+    if (isPhone()) { $('toggleSidebar').after($('docHead')); $('docHead').prepend($('docTab')); }
+    else { $('tabRow').append($('docHead')); $('tabRow').prepend($('docTab')); }
+  }
   function follow() {
     const on = phone.matches;
     root.classList.toggle('phone', on);
+    placeName();
     if (on) { setDrawer(false); setMode(phoneView()); } else root.classList.remove('phone-drawer', 'phone-typing');
   }
   phone.addEventListener('change', follow);
   if (isPhone()) {
+    placeName();
     setDrawer(false);
     setMode(phoneView());
     src.placeholder = 'Start writing… the buttons above the keyboard add lists, boxes, tables and more.';

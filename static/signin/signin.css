@@ -1,10 +1,7 @@
-/* Sign in add-on: the editor's account button and dialogs (signin.js) and the sign-in page (login.html).
+/* Sign-in (web app): the editor's account button and dialogs (signin.js) and the sign-in page (login.html).
    Tokens only, like every core component: every look skins it. Font sizes scale with --ts. */
 
 /* ---- top bar + dialogs */
-.account-btn { display: inline-flex; align-items: center; gap: 6px; max-width: 14rem; }
-.account-btn span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.account-btn.warn { box-shadow: inset 0 0 0 2px var(--danger); }
 .account-menu .menu-note { margin: 6px 10px; font-size: calc(12.5px * var(--ts)); opacity: .8; }
 .signin-modal { width: min(640px, 100%); }
 .signin-narrow { width: min(460px, 100%); }
@@ -14,9 +11,10 @@
 .signin-sec:last-child { border-bottom: 0; padding-bottom: 0; }
 .signin-sec h3 { margin: 2px 0 0; font: var(--head-style) var(--head-weight) calc(17px * var(--head-size) * var(--ts))/1.2 var(--ui-head); letter-spacing: var(--head-track); }
 .signin-body input:not([type=checkbox]), .signin-body select {
-  font: inherit; padding: 6px 9px; border: 1px solid var(--menu-line); border-radius: calc(var(--radius) / 2 + 2px);
-  background: var(--page); color: var(--page-fg); min-width: 0; }
-.signin-body input:focus-visible, .signin-body select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  font: inherit; padding: 7px 10px; border: 0; border-radius: calc(var(--radius) / 2 + 2px);
+  background: var(--field); color: inherit; min-width: 0; }
+.signin-body input:not([type=checkbox]):focus, .signin-body select:focus, .signin-form input:focus { background: var(--field-on); }
+:is(.signin-body, #sharePeople) option { background: var(--menu-bg); color: var(--menu-fg); }
 .signin-grid { display: grid; grid-template-columns: 10rem 1fr; gap: 7px 10px; align-items: center; }
 .signin-grid > label { font-size: calc(13.5px * var(--ts)); }
 .signin-wide { grid-column: 1 / -1; }
@@ -28,8 +26,8 @@
 .signin-check input:disabled + b { opacity: .5; }
 .signin-state { font-size: calc(12.5px * var(--ts)); opacity: .75; }
 .signin-panel { display: flex; flex-direction: column; gap: 9px; margin: 0 0 6px 26px; padding: 12px 14px;
-  border: 1px solid var(--menu-line); border-left: 3px solid var(--accent); border-radius: calc(var(--radius) / 2 + 2px); background: var(--menu-hover); }
-.signin-panel fieldset { border: 1px solid var(--menu-line); border-radius: calc(var(--radius) / 2 + 2px); padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 8px; margin: 0; }
+  border-radius: calc(var(--radius) / 2 + 2px); background: var(--menu-hover); }
+.signin-panel fieldset { border: 0; background: var(--field); border-radius: calc(var(--radius) / 2 + 2px); padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 8px; margin: 0; }
 .signin-panel legend { font-size: calc(12.5px * var(--ts)); font-weight: 700; opacity: .8; padding: 0 4px; }
 .signin-qr { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .signin-qr img { background: #fff; border-radius: 6px; padding: 4px; image-rendering: pixelated; }
@@ -44,23 +42,20 @@
 .signin-backup { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .signin-details summary { cursor: pointer; font-weight: 700; font-size: calc(13.5px * var(--ts)); padding: 2px 0; }
 .signin-details[open] summary { margin-bottom: 8px; }
-.signin-off p { opacity: .85; }
-.signin-off .pbtn { align-self: flex-start; }
-.signin-codes { margin: 0; padding: 10px 14px 10px 2.6em; columns: 2; column-gap: 2em; border: 1px dashed var(--menu-line); border-radius: calc(var(--radius) / 2 + 2px);
+.signin-codes { margin: 0; padding: 10px 14px 10px 2.6em; columns: 2; column-gap: 2em; background: var(--field); border-radius: calc(var(--radius) / 2 + 2px);
   font: calc(15px * var(--ts))/1.9 var(--ed-font); user-select: all; }
 
 /* ---- the sign-in page (login.html); app.css makes <body> the editor's flex column */
 body.signin-page { display: grid; place-items: center; min-height: 100%; padding: 24px 16px; box-sizing: border-box; }
 .signin-card { width: min(400px, 100%); box-sizing: border-box; padding: 26px 28px 22px; background: var(--menu-bg); color: var(--menu-fg);
-  border: var(--bw) solid var(--menu-line); border-radius: var(--radius); box-shadow: var(--card-shadow); font-family: var(--ui); }
+  border-radius: var(--radius); font-family: var(--ui); }
 .signin-logo { margin: 0 0 14px; color: var(--accent); }
 .signin-logo .logo-mark { background: var(--accent); }
 .signin-card h1 { margin: 0 0 16px; font: var(--head-style) var(--head-weight) calc(26px * var(--head-size) * var(--ts))/1.15 var(--ui-head); letter-spacing: var(--head-track); }
 .signin-form { display: flex; flex-direction: column; gap: 7px; }
 .signin-form label { font-size: calc(13.5px * var(--ts)); font-weight: 700; margin-top: 4px; }
-.signin-form input { font: inherit; font-size: calc(16px * var(--ts)); padding: 9px 11px; border: 1px solid var(--menu-line); border-radius: calc(var(--radius) / 2 + 2px);
-  background: var(--page); color: var(--page-fg); }
-.signin-form input:focus-visible, .signin-card button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.signin-form input { font: inherit; font-size: calc(16px * var(--ts)); padding: 10px 12px; border: 0; border-radius: calc(var(--radius) / 2 + 2px);
+  background: var(--field); color: inherit; }
 .signin-way { display: flex; flex-direction: column; gap: 7px; }
 .signin-go { margin-top: 10px; padding: 9px 14px; font-size: calc(15px * var(--ts)); }
 .signin-lead { margin: 0 0 4px; }
@@ -72,3 +67,12 @@ body.signin-page { display: grid; place-items: center; min-height: 100%; padding
 body.busy .signin-card { cursor: progress; }
 body.busy .signin-card button { pointer-events: none; opacity: .7; }
 @media (max-width: 520px) { .signin-grid { grid-template-columns: 1fr; } }
+
+/* ---- people and groups (people.js) */
+.people-row > .signin-panel { margin-left: 14px; }
+.people-link { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; background: var(--field); border-radius: calc(var(--radius) / 2 + 2px); }
+.people-add { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.people-link input { font-family: var(--ed-font); }
+#sharePeople h3 { margin: 0 0 4px; }
+#sharePeople select { font: inherit; padding: 5px 9px; border: 0; border-radius: calc(var(--radius) / 2); background: var(--field); color: inherit; }
+html.no-write :is(#newDoc, #newFolder, #newTemplate, #todayBtn, #importBtn, [data-click=newTemplate], [data-click=todayBtn], [data-click=importBtn], #selectBtn, .dren, .dcopy, .gacts) { display: none; }

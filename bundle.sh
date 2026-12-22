@@ -10,7 +10,7 @@ if [ "${1:-}" = --copy-only ]; then
   copy_only=1
 fi
 mkdir -p "$dst"
-rsync -a --delete --exclude '__pycache__' "$src/server.py" "$src/auth.py" "$src/requirements.txt" "$src/static" "$src/extensions" "$src/Containerfile" "$src/compose.yaml" "$dst/"
+rsync -a --delete --exclude '__pycache__' "$src/server.py" "$src/auth.py" "$src/people.py" "$src/requirements.txt" "$src/static" "$src/extensions" "$src/Containerfile" "$src/compose.yaml" "$dst/"
 # the core shared with the desktop app, and the Sync add-on's engine
 rsync -a --delete "$src/core/" "$dst/core/"
 rsync -a --delete "$src/sync/" "$dst/sync/"

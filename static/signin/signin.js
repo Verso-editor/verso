@@ -1,7 +1,7 @@
 /*
- * Sign in add-on, the editor part (extensions/signin/manifest.json; server side = auth.py).
- * Adds an account button to the top bar (Sign-in settings…, Sign out) and the dialogs: make the
- * account (right after install), the settings (password, the three second steps each with its own
+ * Sign-in, the editor part (web app only, core/extensions.js puts it in the page; server side = auth.py).
+ * Adds the round account button (first letter of your name) to the top bar (Sign-in settings…, Sign out) and the dialogs: make the
+ * account, the settings (password, the three second steps each with its own
  * tick box, backup codes, devices), a password check for anything that weakens sign-in, and the
  * backup codes, shown once. The server enforces every rule; this page only asks.
  */
@@ -16,7 +16,7 @@
   // --------------------------------------------------------------- the markup
   $('exportBtn').closest('.menu-wrap').insertAdjacentHTML('afterend', `
       <div class="menu-wrap">
-        <button class="btn account-btn" id="accountBtn" aria-haspopup="true" title="Sign in: your account"><span aria-hidden="true">🔒</span><span id="accountName">Account</span></button>
+        <button class="round-btn" id="accountBtn" aria-haspopup="true" aria-label="Your account"><span id="accountName" aria-hidden="true">🔒</span></button>
         <div class="menu account-menu" id="accountMenu" hidden>
           <p class="menu-note" id="accountWho"></p>
           <button id="accountSettings">Sign-in settings…</button>
@@ -39,6 +39,8 @@ Example: sam">Name</label><input id="setupUser" autocomplete="username" maxlengt
         <label for="setupPw" class="help-mark" data-help="At least 10 characters. A few unrelated words are easy to remember and hard to guess.
 Example: lantern river toast cable">Password</label><input id="setupPw" type="password" autocomplete="new-password" maxlength="1024" data-help="At least 10 characters. Example: lantern river toast cable">
         <label for="setupPw2">Password again</label><input id="setupPw2" type="password" autocomplete="new-password" maxlength="1024">
+        <label for="setupEmail" class="help-mark" data-help="If you forget the password, 'Forgot password?' on the sign-in page sends a code here. Verso emails a code to it right away to check the address. You can change it later in Sign-in settings.
+Example: sam@example.com">Recovery email</label><input id="setupEmail" type="email" autocomplete="email" maxlength="254" spellcheck="false" data-help="Example: sam@example.com">
         <span></span><div class="signin-row"><button class="pbtn primary" type="submit">Make account</button></div>
       </form>
       <p class="signin-note">Until you make the account, Verso stays open without a password. You can add an app code, email code or passkey afterwards, in Sign-in settings.</p>`)
@@ -56,6 +58,15 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
             <span></span><div class="signin-row"><button class="pbtn primary" type="submit">Change password</button></div>
           </form>
         </details>
+        <details class="signin-details"><summary>Recovery email: <span id="recAddr"></span></summary>
+          <p class="signin-note">Where the code goes when you use “Forgot password?” on the sign-in page. Changing it asks your password, then a code sent to the new address.</p>
+          <form id="recForm" class="signin-grid" novalidate>
+            <label for="recNew">New address</label><input id="recNew" type="email" autocomplete="email" maxlength="254" spellcheck="false" placeholder="you@example.com" data-help="Example: you@example.com">
+            <span></span><div class="signin-row"><button class="pbtn" type="button" id="recSend">Send a code</button></div>
+            <label for="recCode">Code from the email</label><div class="signin-row"><input id="recCode" inputmode="numeric" maxlength="7" placeholder="123456" data-help="The 6 digits from the email Verso just sent."><button class="pbtn primary" type="submit">Save address</button></div>
+          </form>
+        </details>
+        <label class="signin-check" id="emResetRow" data-help="On the sign-in page, 'Forgot password?' emails a code to your recovery address so you can choose a new password. With an authenticator app or passkey on as well, it also asks for an app code or a backup code. Leave it off if someone else can read that mailbox."><input type="checkbox" id="emReset"> Let me reset a forgotten password by email</label>
       </section>
 
       <section class="signin-sec">
@@ -70,9 +81,13 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
           <div class="signin-row"><input id="totpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" data-help="The 6 digits the app shows now for Verso. Example: 492 018"><button class="pbtn primary" id="totpOn">Turn on</button><button class="pbtn" data-cancel="totp">Cancel</button></div>
         </div>
 
-        <label class="signin-check" data-help="Verso emails you a 6-digit code each time you sign in. Needs a mail account Verso can send from (below), e.g. Gmail with an app password."><input type="checkbox" id="mEmail"> <b>Code by email</b> <small class="signin-state" id="sEmail"></small></label>
+        <label class="signin-check" data-help="Verso emails you a 6-digit code each time you sign in. Verso's free mail service sends it, or your own mail account (below)."><input type="checkbox" id="mEmail"> <b>Code by email</b> <small class="signin-state" id="sEmail"></small></label>
         <div class="signin-panel" id="pEmail" hidden>
-          <fieldset><legend class="help-mark" data-help="The mail account Verso sends the codes from. Gmail: smtp.gmail.com, port 587, STARTTLS, your Gmail address as user, and an app password (Google account > Security > App passwords), not your normal password.">Mail server (sends the codes)</legend>
+          <div class="signin-grid">
+            <label for="smVia">Send codes through</label><select id="smVia" data-help="Verso's mail service: free, nothing to set up; the codes come from no-reply@versoeditor.co.za (it sees the address and the code, keeps neither). Your own mail server: the codes come from your own account, e.g. Gmail."><option value="service">Verso's mail service (nothing to set up)</option><option value="own">My own mail server</option></select>
+          </div>
+          <div class="signin-row" id="smViaRow"><span class="spacer"></span><button class="pbtn" id="smTest2" data-help="Sends a test email to the address below.">Send a test</button><button class="pbtn primary" id="smSave2">Save</button></div>
+          <fieldset id="smOwn"><legend class="help-mark" data-help="The mail account Verso sends the codes from. Gmail: smtp.gmail.com, port 587, STARTTLS, your Gmail address as user, and an app password (Google account > Security > App passwords), not your normal password.">Mail server (sends the codes)</legend>
             <div class="signin-grid">
               <label for="smHost">Server</label><input id="smHost" placeholder="smtp.gmail.com" spellcheck="false" data-help="Your mail provider's outgoing (SMTP) server. Example: smtp.gmail.com">
               <label for="smPort">Port</label><input id="smPort" inputmode="numeric" placeholder="587" maxlength="5" data-help="587 for STARTTLS (most providers), 465 for SSL.">
@@ -109,12 +124,6 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
           <label for="lkIdle">Sign out a device after</label><select id="lkIdle" data-help="A browser you stop using is signed out after this long without opening Verso. Shorter is safer on shared computers. Example: 1 day"></select>
           <span></span><div class="signin-row"><button class="pbtn primary" id="lkSave" data-help="Saves the lockout settings. Making any of them easier to get past asks for your password.">Save lockout settings</button></div>
         </div>
-      </section>
-
-      <section class="signin-sec signin-off">
-        <h3>Turn off sign-in</h3>
-        <p>Removes the account and this add-on. Verso opens without a password again. Your pages are not touched.</p>
-        <button class="pbtn danger" id="signinRemove">Turn off sign-in…</button>
       </section>`)
     + modal('signinPw', 'Confirm with your password', `
       <form id="pwAskForm" class="signin-grid" novalidate>
@@ -130,6 +139,12 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
   // ------------------------------------------------------------- dialogs
   const MODALS = ['signinSetup', 'signinSettings', 'signinPw', 'signinCodes'];
   const closers = {};
+  function setUpModal(id) {
+    const m = $(id);
+    m.addEventListener('mousedown', e => { if (e.target === m) close(id); });
+    m.querySelector('[data-close]').onclick = () => close(id);
+    m.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(id); } });
+  }
   function open(id) {
     $(id).hidden = false;
     ($(id).querySelector('input:not([type=checkbox]):not([hidden])') || $(id).querySelector('[data-close]')).focus();
@@ -139,12 +154,7 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
     closers[id]?.();
     if (MODALS.every(m => $(m).hidden)) V.src.focus();
   }
-  MODALS.forEach(id => {
-    const m = $(id);
-    m.addEventListener('mousedown', e => { if (e.target === m) close(id); });
-    m.querySelector('[data-close]').onclick = () => close(id);
-    m.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(id); } });
-  });
+  MODALS.forEach(setUpModal);
 
   const post = (path, body = {}) => V.jpost('/api/auth/' + path, body);
   /** One request at a time; a failure is shown as a message and returns undefined. */
@@ -174,6 +184,10 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
     });
   }
 
+  /** For people.js: a window in the same style, and the password question. */
+  V.extHooks.signinTools = { askPassword, busy, open, close,
+    addModal(id, title, body) { document.body.insertAdjacentHTML('beforeend', modal(id, title, body)); MODALS.push(id); setUpModal(id); } };
+
   function showCodes(codes) {
     if (!codes?.length) return;
     $('codeList').replaceChildren(...codes.map(c => Object.assign(document.createElement('li'), { textContent: c })));
@@ -192,8 +206,10 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
   async function load() {
     try { st.s = await (await V.api('GET', '/api/auth/state')).json(); } catch (e) { toast(`Sign in: ${e.message}`); return; }
     const s = st.s;
-    $('accountName').textContent = s.signedIn ? s.user : 'Set up sign-in';
-    $('accountBtn').classList.toggle('warn', !s.account);
+    $('accountName').textContent = s.signedIn ? [...s.user.trim()][0].toUpperCase() : '🔒';      // the first letter of your name
+    $('accountBtn').dataset.who = s.signedIn ? s.user : 'Set up sign-in';
+    if (!$('syncDot')) $('accountBtn').title = $('accountBtn').dataset.who;                        // Sync adds its state (extensions/sync/sync.js)
+    $('accountSettings').textContent = s.signedIn ? 'Sign-in settings…' : 'Set up sign-in…';
     $('accountWho').textContent = s.signedIn ? `Signed in as ${s.user}` : 'Sign-in is not set up yet: Verso opens without a password.';
     $('accountOut').hidden = !s.signedIn;
     if (s.signedIn) renderSettings();
@@ -202,17 +218,26 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
   function renderSettings() {
     const s = st.s;
     $('setUser').textContent = s.user;
+    // the mail server and turning sign-in off are the owner's; admins have the lockout rules too
+    $('lkSave').closest('.signin-sec').hidden = !s.admin;
+    $('smVia').closest('.signin-grid').hidden = !s.owner;
     $('setDevices').textContent = s.sessions === 1 ? 'only this device is signed in' : `${s.sessions} devices signed in`;
     $('logoutOthers').hidden = s.sessions < 2;
     $('mTotp').checked = s.totp.on;
     $('sTotp').textContent = s.totp.on ? 'On' : 'Off';
     $('mEmail').checked = s.email.on;
     $('sEmail').textContent = s.email.on ? `On: codes go to ${s.email.address}` : 'Off';
+    $('recAddr').textContent = !s.email.recovery ? 'none' : s.email.recoveryOk ? s.email.recovery : `${s.email.recovery} (not confirmed yet)`;
+    $('emResetRow').hidden = !s.email.recoveryOk;
+    $('emReset').checked = s.email.reset;
     $('mPasskey').checked = s.passkey.on;
     $('mPasskey').disabled = !s.passkeysPossible && !s.passkey.on;
     $('sPasskey').textContent = s.passkey.on ? `On: ${s.passkey.keys.length} passkey${s.passkey.keys.length === 1 ? '' : 's'}`
       : s.passkeysPossible ? 'Off' : !s.crypto ? 'Not available: the server lacks the cryptography package' : 'Open Verso at http://localhost:8470 to use passkeys';
     const sm = s.email.smtp || {};
+    $('smVia').querySelector('[value=service]').hidden = $('smVia').querySelector('[value=service]').disabled = !s.email.service;
+    $('smVia').value = s.email.smtp || !s.email.service ? 'own' : 'service';
+    showVia();
     $('smHost').value = sm.host || ''; $('smPort').value = sm.port || ''; $('smSec').value = sm.security || 'starttls';
     $('smUser').value = sm.user || ''; $('smFrom').value = sm.from || ''; $('smPass').value = '';
     $('smPass').placeholder = sm.passwordSet ? 'saved (leave empty to keep)' : 'app password';
@@ -275,14 +300,23 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
 
   $('setupForm').onsubmit = e => {
     e.preventDefault();
-    const user = $('setupUser').value.trim(), pw = $('setupPw').value;
+    const user = $('setupUser').value.trim(), pw = $('setupPw').value, email = $('setupEmail').value.trim();
     if (pw !== $('setupPw2').value) { toast('The two passwords are not the same.'); return; }
     busy(async () => {
-      await post('setup', { user, password: pw });
+      await post('setup', { user, password: pw, email });
       ['setupPw', 'setupPw2'].forEach(i => { $(i).value = ''; });
       close('signinSetup');
+      // The recovery address only works once its code is typed (a typo must not send reset codes elsewhere).
+      let sent = true;
+      try { await post('recovery', { action: 'start', address: email, password: pw }); } catch (err) { sent = false; toast(err.message, 6000); }
       await load();
-      toast(`Sign-in is on. Verso now asks for ${user} and the password in every browser.`, 6000);
+      if (!sent) return;
+      ['pTotp', 'pEmail', 'pPasskey'].forEach(p => panel(p, false));
+      $('signinSettings').hidden = false;
+      $('recNew').value = email;
+      $('recForm').closest('details').open = true;
+      $('recCode').focus();
+      toast(`Sign-in is on. To confirm your recovery email, type the code Verso sent to ${email}.`, 8000);
     });
   };
 
@@ -340,15 +374,50 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
   });
   $('totpCode').onkeydown = e => { if (e.key === 'Enter') $('totpOn').click(); };
 
+  $('recSend').onclick = async () => {
+    const address = $('recNew').value.trim();
+    if (!address) { toast('Type the new address first.'); $('recNew').focus(); return; }
+    const password = await askPassword('Change the address that password reset codes go to?');
+    if (password === null) return;
+    const r = await busy(() => post('recovery', { action: 'start', address, password }));
+    if (r) { toast(`Code sent to ${address}. It can take a minute to arrive.`, 5000); $('recCode').focus(); }
+  };
+  $('recForm').onsubmit = async e => {
+    e.preventDefault();
+    const r = await busy(() => post('recovery', { action: 'confirm', code: $('recCode').value.trim() }));
+    if (!r) return;
+    ['recNew', 'recCode'].forEach(i => { $(i).value = ''; });
+    toast('Recovery email saved.');
+    await load();
+  };
+  $('emReset').onchange = async () => {
+    const box = $('emReset'), on = box.checked;
+    let password;
+    if (on) {
+      box.checked = false;
+      if ((password = await askPassword('Let a forgotten password be reset with a code sent to your email?')) === null) return;
+    }
+    const r = await busy(() => post('email', { action: 'reset', on, password }));
+    if (r) toast(on ? 'A forgotten password can now be reset by email.' : 'Resetting a password by email is off.');
+    await load();
+  };
+
   // email
   $('mEmail').onchange = () => {
     const box = $('mEmail');
     if (!box.checked) return turnOff(box, 'email', { action: 'off' }, 'email codes');
     box.checked = false;                     // ticked only once a code sent to the address has come back
     panel('pEmail', true);
-    ($('smHost').value ? $('emAddr') : $('smHost')).focus();
+    (viaService() || $('smHost').value ? $('emAddr') : $('smHost')).focus();
   };
-  const smtpForm = () => ({ host: $('smHost').value.trim(), port: $('smPort').value.trim() || ($('smSec').value === 'ssl' ? 465 : 587),
+  const viaService = () => !st.s.owner || $('smVia').value === 'service';
+  // saving is needed when the choice differs from what is saved (or own settings were never saved)
+  const viaUnsaved = () => !st.s.owner ? false : viaService() ? !!st.s.email.smtp : !st.s.email.smtp;
+  function showVia() {
+    if (!st.s.owner) { $('smOwn').hidden = $('smViaRow').hidden = true; return; }
+    $('smOwn').hidden = viaService(); $('smViaRow').hidden = !viaService(); $('smSave2').hidden = !viaUnsaved(); }
+  $('smVia').onchange = showVia;
+  const smtpForm = () => viaService() ? { service: true } : ({ host: $('smHost').value.trim(), port: $('smPort').value.trim() || ($('smSec').value === 'ssl' ? 465 : 587),
     security: $('smSec').value, user: $('smUser').value.trim(), password: $('smPass').value, from: $('smFrom').value.trim() });
   async function saveSmtp() {
     let password;
@@ -356,16 +425,18 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
     return !!(await busy(() => post('email', { action: 'smtp', smtp: smtpForm(), password })));
   }
   $('smSec').onchange = () => { $('smPort').value = { starttls: 587, ssl: 465, none: 25 }[$('smSec').value]; };
-  $('smSave').onclick = async () => { if (await saveSmtp()) { toast('Mail server saved.'); await load(); } };
-  $('smTest').onclick = async () => {
+  $('smSave').onclick = $('smSave2').onclick = async () => {
+    if (await saveSmtp()) { toast(viaService() ? 'Saved: codes go through Verso’s mail service.' : 'Mail server saved.'); await load(); }
+  };
+  $('smTest').onclick = $('smTest2').onclick = async () => {
     if (!$('emAddr').value.trim()) { toast('Fill in “Send codes to” first: the test goes there.'); $('emAddr').focus(); return; }
-    if (!(await saveSmtp())) return;
+    if ((!viaService() || viaUnsaved()) && !(await saveSmtp())) return;
     const r = await busy(() => post('email', { action: 'test', address: $('emAddr').value.trim() }));
     if (r) toast('Test email sent. If it does not arrive, check the spam folder and the settings.', 6000);
     await load();
   };
   $('emSend').onclick = async () => {
-    if (!st.s.email.smtp && !(await saveSmtp())) return;
+    if (viaUnsaved() && !(await saveSmtp())) return;
     const r = await busy(() => post('email', { action: 'start', address: $('emAddr').value.trim() }));
     if (r) { toast('Code sent. It can take a minute to arrive.', 5000); $('emCode').focus(); }
   };
@@ -425,26 +496,13 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
     if (await busy(() => post('passkey', { action: 'remove', id: b.dataset.pk, password }))) { toast('Passkey removed.'); await load(); }
   });
 
-  // backup codes, turning it all off
+  // backup codes
   $('bkNew').onclick = async () => {
     const password = await askPassword('Make 10 new backup codes? The old ones stop working.');
     if (password === null) return;
     const r = await busy(() => post('backup', { password }));
     if (r) { await load(); showCodes(r.backup); }
   };
-  async function removeSignin() {
-    const password = await askPassword('Turn off sign-in? Verso will open without a password, for anyone who can reach it.');
-    if (password === null) return false;
-    const r = await busy(() => post('remove', { password }));
-    if (!r) return false;
-    toast('Sign-in is off. Verso reloads…', 3000);
-    await V.save?.();
-    setTimeout(() => location.reload(), 900);
-    return true;
-  }
-  $('signinRemove').onclick = removeSignin;
-  // Extensions > Sign in > Remove comes here too (static/store.js): removing it needs the password
-  V.extHooks.signin = { remove: () => (st.s?.account ? removeSignin() : null) };
 
   $('accountBtn').onclick = async e => {
     e.stopPropagation();
@@ -452,6 +510,5 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
     document.querySelectorAll('.menu').forEach(m => { m.hidden = true; });
     if (opening) { menu.hidden = false; await load(); }
   };
-  // right after it is installed (and on any start before the account exists): make the account
-  load().then(() => { if (st.s && st.s.installed && !st.s.account) open('signinSetup'); });
+  load();
 })();

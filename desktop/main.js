@@ -19,7 +19,7 @@ const { makeApi } = require(`${CORE}/api`);
 const { exportSite } = require('./site');
 const { makeExtensions } = require(`${CORE}/extensions`);
 const { makeSyncHost } = require(`${CORE}/sync-host`);
-const { buildMenu, contextMenu } = require('./menu');
+const { buildMenu, contextMenu, describe, runItem } = require('./menu');
 const { startHelper, helperDir } = require('./ai-helper');
 const lib = require('./library');
 const updates = require('./updates');
@@ -58,6 +58,17 @@ function saveBounds() {
   try { fs.writeFileSync(stateFile(), JSON.stringify(b)); } catch { /* not worth failing a close over */ }
 }
 
+// ------------------------------------------------------------- title bar
+// Verso's own title bar (default): the tabs sit in the window's title bar, like a web browser's, and the File,
+// Edit, View… menus in the row under it. View > Use the system title bar goes back to the usual frame + menu bar.
+// titlebar.json in the app state; read once at start (a window can't change its frame while open).
+const titleBarFile = () => path.join(app.getPath('userData'), 'titlebar.json');
+function loadTitleBar() {
+  try { return JSON.parse(fs.readFileSync(titleBarFile(), 'utf8')).system === true ? 'system' : 'verso'; } catch { return 'verso'; }
+}
+const TITLEBAR = loadTitleBar();
+const TITLEBAR_HEIGHT = 38;   // desktop-titlebar.js / desktop.css use the same
+
 function send(channel, ...args) { if (win && !win.isDestroyed()) win.webContents.send(channel, ...args); }
 
 function createWindow() {
@@ -65,7 +76,9 @@ function createWindow() {
   win = new BrowserWindow({
     x: b.x, y: b.y, width: b.width || 1360, height: b.height || 860, minWidth: 560, minHeight: 400,
     title: 'Verso', backgroundColor: '#f6f3ec', show: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
+    ...(TITLEBAR === 'verso' ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#f6f3ec', symbolColor: '#2b2b2b', height: TITLEBAR_HEIGHT } } : {}),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true,
+      additionalArguments: TITLEBAR === 'verso' ? ['--verso-titlebar'] : [] },
   });
   if (b.maximized) win.maximize();
   win.once('ready-to-show', () => win.show());
@@ -78,7 +91,13 @@ function createWindow() {
     return { action: 'deny' };
   });
   wc.on('will-navigate', (e, url) => { if (url !== START) e.preventDefault(); });
-  wc.on('context-menu', (e, params) => contextMenu(wc, params, id => send('cmd', id), view));
+  wc.on('context-menu', async (e, params) => {
+    const menu = await contextMenu(wc, params, id => send('cmd', id), view);
+    if (!menu || wc.isDestroyed()) return;
+    textMenu = menu;
+    const z = wc.getZoomFactor();            // params are window pixels, the page counts in its own
+    send('text-menu', describe(menu), params.x / z, params.y / z);
+  });
   wc.on('will-prevent-unload', e => e.preventDefault());   // closing is handled below, with a real save
 
   // Closing: ask the page to save, wait for it (at most 4 s), then close for real.
@@ -149,6 +168,31 @@ const askSave = opts => (process.env.VERSO_SAVE_TO
 ipcMain.handle('info', () => ({ version: app.getVersion(), library: store.dir, electron: process.versions.electron }));
 ipcMain.handle('show-library', () => shell.openPath(store.dir));
 
+// The page draws the menus: it asks what is in them and says which item was picked. 'app' = File, Edit, View…
+// (Verso's own title bar), 'text' = the last right-click menu of a text box.
+let textMenu = null;
+ipcMain.handle('menu-items', () => { const m = Menu.getApplicationMenu(); return m ? describe(m) : []; });
+ipcMain.on('menu-pick', (e, which, at, label) => {
+  if (win && !win.isDestroyed()) runItem(which === 'text' ? textMenu : Menu.getApplicationMenu(), at, label, win);
+});
+// The colours of the window buttons follow the look and dark mode.
+const HEX = /^#[0-9a-f]{6}$/i;
+ipcMain.on('titlebar-colors', (e, color, symbolColor) => {
+  if (TITLEBAR !== 'verso' || !win || win.isDestroyed() || !HEX.test(color) || !HEX.test(symbolColor)) return;
+  try { win.setTitleBarOverlay({ color, symbolColor, height: TITLEBAR_HEIGHT }); } catch { /* not supported here */ }
+});
+async function setSystemTitleBar(on) {
+  try { fs.writeFileSync(titleBarFile(), JSON.stringify({ system: !!on })); } catch (e) { console.error('titlebar.json:', e.message); }
+  setMenu();
+  const r = await dialog.showMessageBox(win, { type: 'question', title: 'Verso', message: 'Restart Verso to change the title bar?',
+    detail: on ? 'The window gets your system’s usual title bar, with the menu bar under it.'
+      : 'The tabs move into the title bar, and the menus take the row under it.',
+    buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1, noLink: true });
+  if (r.response !== 0) return;
+  if (!(await flushPage())) { dialog.showMessageBox(win, { type: 'warning', message: 'Your page is not saved yet', detail: 'Save it, then restart Verso.' }); return; }
+  restart();
+}
+
 // Files this window exported, so the "Open" in the notification can open them. Nothing else can be opened
 // from the page: open-exported refuses any path that is not in here.
 const exported = new Set();
@@ -194,7 +238,7 @@ ipcMain.handle('export-pdf', async (e, { name, html }) => {
   }
 });
 
-ipcMain.handle('export-site', async (e, { names, title, theme, types }) => {
+ipcMain.handle('export-site', async (e, { names, title, theme, types, colors }) => {
   const r = await askSave({ title: 'Export as a website: name the new folder', buttonLabel: 'Export',
     defaultPath: path.join(app.getPath('documents'), (title || 'Verso site').replace(/[/\\]/g, '-')) });
   if (r.canceled || !r.filePath) return { ok: false };
@@ -206,7 +250,7 @@ ipcMain.handle('export-site', async (e, { names, title, theme, types }) => {
     if (files.length && !ours) return { ok: false, error: 'That folder already has other files in it. Pick a new folder name.' };
   }
   const Verso = require(path.join(SHARED, 'verso.js'));
-  const res = exportSite({ store, Verso, staticDir: SHARED, outDir: out, names, title, theme, types, looks: ext.looks() });
+  const res = exportSite({ store, Verso, staticDir: SHARED, outDir: out, names, title, theme, types, colors, looks: ext.looks() });
   // Tests (VERSO_SAVE_TO) must not open a file manager on the real desktop.
   const index = path.join(out, 'index.html');
   exported.add(index);
@@ -234,6 +278,7 @@ ipcMain.on('flush-asking', () => {});
 function setMenu() {
   Menu.setApplicationMenu(buildMenu(id => send('cmd', id), view, {
     changeLibrary, checkUpdates: () => checkUpdates(true), autoUpdates: upd.auto, setAutoUpdates,
+    systemTitleBar: loadTitleBar() === 'system', setSystemTitleBar,
   }));
 }
 
@@ -415,7 +460,7 @@ app.whenReady().then(() => {
   ext = makeExtensions(EXT_DIR, store);
   sync = makeSyncHost({ dir: store.dir, isInstalled: () => ext.isInstalled('sync') });
   sync.ensure();
-  protocol.handle('verso', makeHandler({ staticDirs: STATIC_DIRS, api: makeApi(store, ext), store, ext, sync }));
+  protocol.handle('verso', makeHandler({ staticDirs: STATIC_DIRS, api: makeApi(store, ext, sync.moved), store, ext, sync }));
   setMenu();
   createWindow();
   watchLibrary();

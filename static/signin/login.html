@@ -8,11 +8,11 @@
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="/static/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-<meta name="theme-color" content="#22423a">
+<meta name="theme-color" content="#1b2757">
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <link rel="stylesheet" href="/static/app.css">
 <!-- verso:extensions -->
-<link rel="stylesheet" href="/ext/signin/signin.css">
+<link rel="stylesheet" href="/static/signin/signin.css">
 <script src="/static/theme-boot.js"></script>
 </head>
 <body class="signin-page">
@@ -26,6 +26,40 @@
     <label for="password">Password</label>
     <input id="password" name="password" type="password" autocomplete="current-password" maxlength="1024" required>
     <button class="pbtn primary signin-go" type="submit">Sign in</button>
+    <button class="signin-link" type="button" id="forgotGo">Forgot password?</button>
+  </form>
+
+  <form id="inviteForm" class="signin-form" hidden novalidate>
+    <p class="signin-note">Hello <b id="iName"></b>. Choose the password you will sign in with, together with that name.</p>
+    <div id="iMailRow" class="signin-way" hidden>
+      <label for="iMail">Your email address</label>
+      <input id="iMail" type="email" autocomplete="email" maxlength="254">
+      <p class="signin-note">For when you forget your password.</p>
+    </div>
+    <label for="iPw">Password (at least 10 characters)</label>
+    <input id="iPw" type="password" autocomplete="new-password" maxlength="1024">
+    <label for="iPw2">Password again</label>
+    <input id="iPw2" type="password" autocomplete="new-password" maxlength="1024">
+    <button class="pbtn primary signin-go" type="submit">Open Verso</button>
+  </form>
+
+  <form id="forgotForm" class="signin-form" hidden novalidate>
+    <p class="signin-note">Verso emails a 6-digit code to your confirmed recovery address. Then choose a new password here.</p>
+    <label for="fUser">Name</label>
+    <input id="fUser" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64">
+    <button class="pbtn" type="button" id="fSend">Email me a code</button>
+    <label for="fCode">The code from the email</label>
+    <input id="fCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" spellcheck="false">
+    <div id="fSecondRow" hidden class="signin-way">
+      <label for="fSecond">An authenticator app code, or a backup code</label>
+      <input id="fSecond" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20">
+    </div>
+    <label for="fPw">New password (at least 10 characters)</label>
+    <input id="fPw" type="password" autocomplete="new-password" maxlength="1024">
+    <label for="fPw2">The new password again</label>
+    <input id="fPw2" type="password" autocomplete="new-password" maxlength="1024">
+    <button class="pbtn primary signin-go" type="submit">Set the new password</button>
+    <button class="signin-link" type="button" id="forgotBack">Back to sign in</button>
   </form>
 
   <section id="second" class="signin-form" hidden>
@@ -62,6 +96,6 @@
 
   <p class="signin-msg" id="msg" role="alert" aria-live="assertive"></p>
 </main>
-<script src="/ext/signin/login.js"></script>
+<script src="/static/signin/login.js"></script>
 </body>
 </html>

@@ -1,6 +1,8 @@
 'use strict';
 /*
- * The app menu and the right-click menu.
+ * The app menu and the right-click menu: what is in them. The page draws them in the look of Verso's other menus
+ * (describe() turns a menu into plain data, runItem() runs what was picked); only with the system title bar does
+ * the system draw the app menu.
  * Shortcuts are handled by the page (desktop.js), so menu items only *show* them
  * (registerAccelerator: false): one place decides what a key does, and keys never fire twice.
  */
@@ -32,7 +34,7 @@ const ITEMS = {
   'insert': ['Insert block…', 'CmdOrCtrl+/'],
   'change-all': ['Change all occurrences', 'CmdOrCtrl+Shift+K'],
   'view-write': ['Write only', 'CmdOrCtrl+1'],
-  'view-split': ['Write and read', 'CmdOrCtrl+2'],
+  'view-split': ['Side by side', 'CmdOrCtrl+2'],
   'view-read': ['Read only', 'CmdOrCtrl+3'],
   'toggle-sidebar': ['Pages sidebar', 'CmdOrCtrl+\\'],
   'outline': ['Outline', 'CmdOrCtrl+Shift+O'],
@@ -46,12 +48,17 @@ const ITEMS = {
   'store': ['Extensions…', 'CmdOrCtrl+Shift+X'],
 };
 
+/** What Electron does itself, in the app's own words ("Select all", not "Select All"). */
+const ROLES = { undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select all', zoomIn: 'Zoom in',
+  zoomOut: 'Zoom out', resetZoom: 'Normal size', togglefullscreen: 'Full screen', toggleDevTools: 'Developer tools' };
+const role = (id, more = {}) => ({ role: id, label: ROLES[id], ...more });
+
 /** 'Ctrl+Shift+M' (the page's spelling) -> 'CmdOrCtrl+Shift+M' */
 const accel = keys => (keys ? keys.replace(/^Ctrl\b/, 'CmdOrCtrl') : undefined);
 const SIZES = { small: 'Small', medium: 'Medium', large: 'Large' };
 
 /** view: the page's View state ({ textSize, scrollSync, bars: [{ id, label, keys, shown }] }, from preload setViewState).
- *  actions: jobs main.js does itself ({ changeLibrary, checkUpdates, autoUpdates, setAutoUpdates }); missing ones are greyed out. */
+ *  actions: jobs main.js does itself ({ changeLibrary, checkUpdates, autoUpdates, setAutoUpdates, systemTitleBar, setSystemTitleBar }); missing ones are greyed out. */
 function buildMenu(send, view = { textSize: 'medium', bars: [] }, actions = {}) {
   const item = id => ({ label: ITEMS[id][0], accelerator: ITEMS[id][1] || undefined, registerAccelerator: false, click: () => send(id) });
   const sep = { type: 'separator' };
@@ -63,28 +70,30 @@ function buildMenu(send, view = { textSize: 'medium', bars: [] }, actions = {}) 
     sep, { label: 'Show all bars', accelerator: 'CmdOrCtrl+Shift+A', registerAccelerator: false, enabled: view.bars.some(b => !b.shown), click: () => send('show-all-bars') },
     { label: 'Hide all bars', accelerator: 'CmdOrCtrl+Shift+H', registerAccelerator: false, enabled: view.bars.some(b => b.shown), click: () => send('hide-all-bars') }] };
   const scrollSync = { label: 'Scroll Write and Read together', type: 'checkbox', checked: view.scrollSync !== false, click: () => send('scroll-sync') };
+  const titleBar = { label: 'Use the system title bar', type: 'checkbox', checked: !!actions.systemTitleBar, enabled: !!actions.setSystemTitleBar,
+    click: m => actions.setSystemTitleBar(m.checked) };
   const autosave = { label: 'Save automatically', type: 'checkbox', checked: view.autosave !== false, click: () => send('autosave') };
   return Menu.buildFromTemplate([
     { label: '&File', submenu: [item('new-page'), item('new-daily'), item('new-template'), sep, item('save'), autosave, sep, item('quick-open'),
       item('close-tab'), item('reopen-tab'), sep, item('export-html'), item('export-pdf'), item('export-site'), item('print'), sep,
       item('import'), item('show-library'),
       { label: 'Change library folder…', enabled: !!actions.changeLibrary, click: () => actions.changeLibrary() }, sep, { role: 'quit', label: 'Quit', accelerator: 'CmdOrCtrl+Q' }] },
-    { label: '&Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, sep, { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
-      { role: 'selectAll' }, sep, item('find'), item('replace'), item('change-all'), item('insert'), sep, item('palette')] },
-    { label: '&View', submenu: [item('view-write'), item('view-split'), item('view-read'), scrollSync, sep, textSize, show, sep,
+    { label: '&Edit', submenu: [role('undo'), role('redo'), sep, role('cut'), role('copy'), role('paste'),
+      role('selectAll'), sep, item('find'), item('replace'), item('change-all'), item('insert'), sep, item('palette')] },
+    { label: '&View', submenu: [item('view-write'), item('view-split'), item('view-read'), scrollSync, sep, textSize, show, titleBar, sep,
       item('outline'), item('graph'), item('focus'), sep, item('next-tab'), item('prev-tab'), sep,
-      { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { role: 'togglefullscreen' }] },
+      role('zoomIn'), role('zoomOut'), role('resetZoom'), role('togglefullscreen')] },
     { label: '&Page', submenu: [item('rename'), item('history'), sep, item('bin')] },
-    { label: '&Tools', submenu: [item('store')] },
+    { label: 'E&xtensions', submenu: [item('store')] },
     { label: '&Help', submenu: [item('guide'), item('shortcuts'), sep,
       { label: 'Check for updates…', enabled: !!actions.checkUpdates, click: () => actions.checkUpdates() },
       { label: 'Check for updates when Verso starts', type: 'checkbox', checked: !!actions.autoUpdates,
         enabled: !!actions.setAutoUpdates, click: m => actions.setAutoUpdates(m.checked) }, sep,
-      { label: 'Source code (AGPL v3)', click: () => shell.openExternal(SOURCE_URL) }, sep, { role: 'toggleDevTools' }] },
+      { label: 'Source code (AGPL v3)', click: () => shell.openExternal(SOURCE_URL) }, sep, role('toggleDevTools')] },
   ]);
 }
 
-/** Right-click (only where the page has no menu of its own: the editor and other text boxes):
+/** Right-click (only where the page has no menu of its own: the editor and other text boxes), as a Menu or null:
  *  spelling suggestions + add to dictionary, the usual edit actions, and in the editor (#src) the
  *  formatting commands. send(id) runs a page command. */
 async function contextMenu(wc, params, send, view = { bars: [] }) {
@@ -100,8 +109,8 @@ async function contextMenu(wc, params, send, view = { bars: [] }) {
     t.push({ type: 'separator' });
   }
   const f = params.editFlags;
-  if (params.isEditable) t.push({ role: 'cut', enabled: f.canCut }, { role: 'copy', enabled: f.canCopy }, { role: 'paste', enabled: f.canPaste }, { role: 'selectAll' });
-  else if (params.selectionText) t.push({ role: 'copy' });
+  if (params.isEditable) t.push(role('cut', { enabled: f.canCut }), role('copy', { enabled: f.canCopy }), role('paste', { enabled: f.canPaste }), role('selectAll'));
+  else if (params.selectionText) t.push(role('copy'));
   if (inEditor) {
     const cmd = (label, id, keys) => ({ label, accelerator: keys, registerAccelerator: false, click: () => send(id) });
     t.push({ type: 'separator' }, cmd('Bold', 'bold', 'CmdOrCtrl+B'), cmd('Italic', 'italic', 'CmdOrCtrl+I'), cmd('Link…', 'link', 'CmdOrCtrl+K'),
@@ -110,7 +119,32 @@ async function contextMenu(wc, params, send, view = { bars: [] }) {
     if (view.bars.some(b => !b.shown)) t.push({ type: 'separator' }, cmd('Show all bars', 'show-all-bars', 'CmdOrCtrl+Shift+A'));
   }
   if (/^https?:/.test(params.linkURL)) t.push({ type: 'separator' }, { label: 'Open link in browser', click: () => shell.openExternal(params.linkURL) });
-  if (t.length) Menu.buildFromTemplate(t).popup();
+  return t.length ? Menu.buildFromTemplate(t) : null;
 }
 
-module.exports = { buildMenu, contextMenu, ITEMS };
+/** A Menu as plain data for the page: [{ label, keys, checked, disabled, sub }] with '-' for a line; places stay the same
+ *  as in the Menu, so a place says which item was picked. */
+function describe(menu) {
+  return menu.items.map(i => {
+    if (i.type === 'separator') return '-';
+    const keys = i.accelerator || i.getDefaultRoleAccelerator?.() || '';
+    return { label: i.label, keys: String(keys).replace(/^(CmdOrCtrl|CommandOrControl|Control)\b/, 'Ctrl'), disabled: !i.enabled,
+      ...(i.type === 'checkbox' || i.type === 'radio' ? { checked: i.checked } : {}), ...(i.submenu ? { sub: describe(i.submenu) } : {}) };
+  });
+}
+/** Run the item at `at` ([1, 4] = the fifth item of the second menu). The menu can have been rebuilt since the page
+ *  got it, so the label must still be the same; anything else is ignored. */
+function runItem(menu, at, label, win) {
+  if (!menu || !Array.isArray(at)) return false;
+  let item = null;
+  for (const i of at) {
+    item = Number.isInteger(i) && menu ? menu.items[i] : null;
+    if (!item) return false;
+    menu = item.submenu;
+  }
+  if (!item || item.submenu || item.type === 'separator' || !item.enabled || item.label !== label) return false;
+  item.click({}, win, win.webContents);     // also flips a tick box and does the role items (copy, zoom…)
+  return true;
+}
+
+module.exports = { buildMenu, contextMenu, describe, runItem, ITEMS };

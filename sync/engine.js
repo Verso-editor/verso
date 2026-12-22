@@ -22,6 +22,10 @@
  * Both devices make the same choice from the same facts, so they agree without another round.
  * Text replaced by a sync is first kept in History ("sync") when it was written on this device.
  *
+ * Next to the entries the index keeps, for devices that sync only some pages (picks.js, peer.js):
+ *   places {page: {g, t}}     the page's folder and since when; kept after a delete, so the delete still belongs somewhere
+ *   seen   {device: {page: h}}  the text each device last said it has (for the marks in the page list)
+ *
  * Moves are recognised by content: a page deleted on the other device whose text arrived in the Bin (or under
  * a new name) is moved here too, instead of being binned twice. Content this device already has under another
  * name is copied here instead of being sent again (localCopy).
@@ -41,6 +45,7 @@ const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 // Names a peer may send. Media as server.py/store.js name uploads (the Bin adds " (2)" on a clash).
 const MEDIA_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif', '.mp4', '.webm', '.ogg', '.mp3']);
 const MEDIA_RE = /^[\p{L}\p{N}\p{M}_-]{1,100}\.[A-Za-z0-9]{2,5}$/u;
+const MEDIA_IN_TEXT = /[\p{L}\p{N}\p{M}_-]{1,100}\.[A-Za-z0-9]{2,5}(?![A-Za-z0-9])/gu;
 const BIN_MEDIA_RE = /^[\p{L}\p{N}\p{M}_-]{1,100}(?: \(\d{1,5}\))?\.[A-Za-z0-9]{2,5}$/u;
 const BIN_DOC_RE = /^(.*) \((\d{8}-\d{6})(?:-\d{1,5})?\)\.verso$/;     // store.js TRASH_DOC_RE
 const VERSION_RE = /^(\d{1,20})-([a-z]+)$/;                            // store.js VERSION_RE
@@ -139,6 +144,7 @@ function cleanEntry(e) {
 }
 const wire = e => ({ h: e.h, v: e.v, t: e.t, d: e.d, by: e.by });
 const lower = s => s.toLowerCase();
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const isMedia = n => MEDIA_RE.test(n) && MEDIA_EXT.has(path.extname(n).toLowerCase()) && !reserved(n);
 
 class Library {
@@ -156,6 +162,16 @@ class Library {
     try { this.index = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { this.index = {}; }
     if (!this.index || typeof this.index.files !== 'object') this.index = { files: {} };
     this.files = this.index.files;
+    for (const f of ['places', 'seen', 'foreign', 'went']) if (!this.index[f] || typeof this.index[f] !== 'object') this.index[f] = {};
+    this.places = this.index.places;
+    this.seen = this.index.seen;
+    this.foreign = this.index.foreign;     // page -> { picture: which device's text brought its name in } (share.js shown)
+    this.went = this.index.went;           // device -> time of its last folder rename or removal done here
+    this.remade = [];                      // pages made here with the name of one that is gone: a new page, for the agent
+    this.gen = 0;                          // goes up when pages or their folders change (what each device gets may differ)
+    this.placing = new Set();
+    this.renames = [];                     // [from, to] of pages renamed by moving the file, for the agent
+    this.shows = new Map();                // content hash -> the uploads that text names
     this.byHash = new Map();               // content hash -> keys with that content (for moves and local copies)
     for (const [k, e] of Object.entries(this.files)) this.hashAdd(k, e);
     this.dirs = new Map();                 // folder (relative) -> Map(lower-case name -> exact name)
@@ -189,8 +205,123 @@ class Library {
     const e = this.files[k], s = e && e.h && this.byHash.get(e.h);
     if (s) { s.delete(k); if (!s.size) this.byHash.delete(e.h); }
   }
-  set(k, e) { this.hashDrop(k); this.files[k] = e; this.hashAdd(k, e); }
-  unset(k) { this.hashDrop(k); delete this.files[k]; }
+  set(k, e) { this.hashDrop(k); this.files[k] = e; this.hashAdd(k, e); if (k.startsWith('docs/')) this.gen++; }
+  unset(k) { this.hashDrop(k); delete this.files[k]; if (k.startsWith('docs/')) this.gen++; }
+  /** Is this page here (and not deleted)? */
+  live(name) { const e = this.files[`docs/${name}.verso`]; return !!e && !e.d && !e.x; }
+
+  // ---------------------------------------------------------- pages' folders
+  placeOf(name) { return own(this.places, name) ? this.places[name].g : ''; }
+  /** Note which folder every page is in; a page that moved gets the time of now. */
+  scanPlaces() {
+    const docs = this.store.loadGroups().docs;
+    for (const k of Object.keys(this.files)) {
+      const name = this.pageName(k);
+      // (a page renamed or deleted a moment ago may still have its entry: it keeps the folder it was in)
+      if (!name || !this.live(name) || !this.present(k)) continue;
+      this.notePlace(name, docs);
+    }
+  }
+  notePlace(name, docs) {
+    const g = own(docs, name) ? docs[name] : '', p = own(this.places, name) ? this.places[name] : null;
+    if (p && p.g === g) return;
+    this.places[name] = { g, t: p ? Date.now() : g ? 1 : 0 };
+    this.gen++;
+    this.dirty = true;
+    if (p) this.touch(`docs/${name}.verso`);
+  }
+  /** A page another device renamed or deleted is not in its folder any more; the Bin keeps the folder's name for Restore. */
+  unplace(name) {
+    const all = this.store.loadGroups(), g = own(all.docs, name) ? all.docs[name] : '';
+    if (!g) return;
+    delete all.docs[name];
+    this.store.saveGroups(all);
+    this.forget('groups.json');
+    if (this.binned && this.binned.name === name) {
+      const idx = this.store.loadTrashIndex();
+      idx[this.binned.file] = { name, group: g, deleted: Date.now() / 1000 };
+      this.store.writeAtomic(this.store.p('trash', 'index.json'), JSON.stringify(idx, null, 1));
+      this.forget('trash/index.json');
+    }
+  }
+  /** Do here what another device did with a folder (picks.js cleanWent). Its pages keep the time of that change. */
+  moveFolder(w) {
+    const S = this.store.constructor, all = this.store.loadGroups(), have = S.findGroup(all, w.f);
+    if (!have) return;
+    let to = w.to;
+    if (to) { const cut = to.lastIndexOf('/'), up = cut > 0 ? S.addGroup(all, to.slice(0, cut)) : ''; to = S.findGroup(all, to) || (up ? up + to.slice(cut) : to); }
+    const at = g => (!S.under(g, have) ? g : w.k === 'folder' ? to + g.slice(have.length) : g === have ? to : (to ? to + '/' : '') + g.slice(have.length + 1));
+    const docs = Object.fromEntries(Object.entries(all.docs).map(([n, g]) => [n, at(g)]));
+    for (const [n, g] of Object.entries(docs)) if (g !== all.docs[n]) this.places[n] = { g, t: Math.max(Math.min(w.t, Date.now()), own(this.places, n) ? this.places[n].t : 0) };
+    this.store.saveGroups(S.tidyGroups(all.groups.filter(g => w.k === 'folder' || g !== have).map(at), docs));
+    this.forget('groups.json');
+    this.gen++; this.dirty = true;
+  }
+  /** Pages that are gone but were in this folder: { page: folder }. */
+  deadIn(from) {
+    const S = this.store.constructor, f = lower(from);
+    return Object.fromEntries(Object.entries(this.places).filter(([n, p]) => !this.live(n) && S.under(lower(p.g), f)).map(([n, p]) => [n, p.g]));
+  }
+  /** The folder of pages that are gone was renamed or removed: they stay as shared or private as they were. */
+  moveDead(w, dead) {
+    for (const [n, g] of Object.entries(dead)) {
+      this.places[n].g = w.k === 'folder' ? w.to + g.slice(w.f.length) : g.length === w.f.length ? w.to : (w.to ? w.to + '/' : '') + g.slice(w.f.length + 1);
+      this.dirty = true;
+    }
+  }
+  /** A page got another name here: which pictures are not its own goes along. */
+  carry(from, to) {
+    if (!own(this.foreign, from)) return;
+    this.foreign[to] = this.foreign[from]; delete this.foreign[from];
+    this.gen++; this.dirty = true;
+  }
+  /** The app renamed a page: note it now, so a new page with the old name is not taken for the old page. */
+  renamed(from, to) {
+    const a = `docs/${from}.verso`, b = `docs/${to}.verso`;
+    this.forget(a); this.forget(b);
+    if (from.toLowerCase() !== to.toLowerCase() || !this.present(a)) this.scanKey(a);
+    this.scanKey(b);
+    this.carry(from, to);
+  }
+  /** The folder another device says a page is in: the later word counts. */
+  setPlace(name, p) {
+    if (!p || typeof p.g !== 'string' || !Number.isSafeInteger(p.t) || p.t < 0 || (p.g && !this.store.constructor.validGroup(p.g))) return;
+    const t = Math.min(p.t, Date.now()), mine = own(this.places, name) ? this.places[name] : null;
+    if (!this.live(name)) this.placing.add(name);       // its text is still on the way
+    if (mine && (mine.t > t || (mine.t === t && mine.g >= p.g))) return;
+    this.places[name] = { g: p.g, t };
+    this.gen++;
+    this.dirty = true;
+    if (this.live(name)) { this.putPlace(name); this.touch(`docs/${name}.verso`); }
+  }
+  /** Put a page in its noted folder in groups.json (made if it is not there yet). */
+  putPlace(name) {
+    const g = this.placeOf(name), all = this.store.loadGroups();
+    if ((own(all.docs, name) ? all.docs[name] : '') === g) return;
+    if (g) all.docs[name] = this.places[name].g = this.store.constructor.addGroup(all, g); else delete all.docs[name];
+    this.store.saveGroups(all);
+    this.forget('groups.json');
+  }
+  addFolder(g) {
+    const all = this.store.loadGroups();
+    if (this.store.constructor.findGroup(all, g)) return;
+    this.store.constructor.addGroup(all, g);
+    this.store.saveGroups(all);
+    this.forget('groups.json');
+  }
+  /** The uploads a page's text names. (A locked page names none: its text can't be read.) */
+  picturesOf(key) {
+    const h = this.files[key].h;
+    let s = this.shows.get(h);
+    if (s) return s;
+    s = new Set();
+    try {
+      for (const m of fs.readFileSync(this.pathOf(key), 'utf8').matchAll(MEDIA_IN_TEXT)) if (isMedia(m[0])) s.add('media/' + m[0]);
+    } catch { return s; }               // gone this instant: the next scan sees it
+    if (this.shows.size > 20000) this.shows.clear();
+    this.shows.set(h, s);
+    return s;
+  }
 
   // ------------------------------------------------------------------- names
   /** What kind of file a key is ('doc', 'meta', 'media', 'hist', 'bin', 'binmedia'), or null if a peer may not send it. */
@@ -294,7 +425,7 @@ class Library {
     if (here) try { st = fs.statSync(this.pathOf(key), { bigint: true }); if (!st.isFile()) st = null; } catch { st = null; }
     if (!st) {
       if (!L || L.d) return false;
-      this.set(key, { h: null, v: { ...L.v, [this.me]: (L.v[this.me] || 0) + 1 }, t: Date.now(), d: true, by: this.me });
+      this.set(key, { h: null, v: { ...L.v, [this.me]: (L.v[this.me] || 0) + 1 }, t: Date.now(), d: true, by: this.me, was: L.h });
       this.touch(key);
       return true;
     }
@@ -309,6 +440,15 @@ class Library {
     // t = when the file was changed (its mtime), not when this scan noticed: conflicts go to the later edit
     this.set(key, { h, v, t: Math.min(Number(st.mtimeNs / 1000000n), Date.now()), d: false, by: this.me, s, m });
     this.touch(key);
+    const name = this.pageName(key);
+    if (name) {
+      if (L && L.d && L.was !== h) { this.remade.push(name); delete this.foreign[name]; }
+      if (!settle || (L && L.d)) this.notePlace(name, this.store.loadGroups().docs);      // not with the folder of the page before it
+      if (own(this.foreign, name)) {                    // taken out of the text here: putting it back is this device's own doing
+        const now = this.picturesOf(key);
+        for (const k of Object.keys(this.foreign[name])) if (!now.has(k)) delete this.foreign[name][k];
+      }
+    }
     return true;
   }
 
@@ -333,8 +473,16 @@ class Library {
       if (L && !L.d && !L.x && !this.present(key)) gone.push(key);
       else if (this.scanKey(key, true)) out.push(key);
     }
+    for (const key of gone) {                    // renamed by moving the file (known at once: what was chosen goes along)
+      const h = this.files[key].h, name = this.pageName(key);
+      const to = name && out.find(k => k !== key && this.pageName(k) && this.files[k].h === h && this.live(this.pageName(k)));
+      if (to) { this.renames.push([name, this.pageName(to), this.placeOf(name)]); this.carry(name, this.pageName(to)); }
+    }
     // A delete may be half of a rename whose new name is still settling: send both together, next scan.
-    if (!this.unsettled) for (const key of gone) if (this.scanKey(key)) out.push(key);
+    if (!this.unsettled) for (const key of gone) {
+      if (this.scanKey(key)) out.push(key);
+    }
+    this.scanPlaces();
     if (this.dirty) { this.save(); this.dirty = false; }
     return out;
   }
@@ -350,7 +498,7 @@ class Library {
    * A peer's entry for `key`. Settles it here when no content is needed and returns null,
    * or returns 'get' when this device needs the content (try localCopy, else ask the peer; then applyData).
    */
-  receive(key, entry) {
+  receive(key, entry, from = null) {
     const R = this.validKey(key) && cleanEntry(entry);
     if (!R) return null;
     this.refresh(key);
@@ -362,8 +510,8 @@ class Library {
     const c = compare(R.v, L ? L.v : {});
     if (c === 'older' || c === 'equal') return null;
     if (c === 'newer') {
-      if (R.d) { this.applyDelete(key, R); return null; }
-      if (L && !L.d && L.h === R.h) { this.set(key, { ...R, s: L.s, m: L.m }); this.touch(key); return null; }
+      if (R.d) { this.applyDelete(key, R, from); return null; }
+      if (L && !L.d && L.h === R.h) { this.set(key, { ...R, s: L.s, m: L.m, ...(L.via ? { via: L.via } : {}) }); this.touch(key); return null; }
       return 'get';
     }
     if (R.d || (L && !L.d && L.h === R.h)) {            // both deleted, same content, or deleted there but kept here
@@ -399,9 +547,28 @@ class Library {
     return false;
   }
 
-  /** The peer's content for `key` (asked for after receive() said 'get'). True if anything changed. */
-  applyData(key, entry, data) {
-    const kind = this.kindOf(key), R = kind && cleanEntry(entry);
+  /**
+   * The peer's content for `key` (asked for after receive() said 'get'). True if anything changed.
+   * from: the device it came from. Pictures its text names that the page here did not are noted as `foreign`.
+   */
+  applyData(key, entry, data, from = null) {
+    const name = from && this.pageName(String(key)), L = this.files[key], via = from && from.slice(0, 16);
+    const twin = name && !(L && !L.d) && entry && [...(this.byHash.get(entry.h) || [])].map(k => this.pageName(k)).find(n => n && (this.seen[from] || {})[n] === entry.h);
+    const before = name && (L && !L.d && !L.x ? this.picturesOf(key) : twin ? this.picturesOf(`docs/${twin}.verso`) : new Set());
+    const old = (name && own(this.foreign, twin || name) && this.foreign[twin || name]) || {};
+    const h = L && L.h, did = this.takeData(key, entry, data), now = this.files[key];
+    if (did && via && now && !now.d) {
+      if (name && now.h !== h) {
+        const f = {};
+        for (const m of this.picturesOf(key)) if (own(old, m)) f[m] = old[m]; else if (!before.has(m)) f[m] = via;
+        if (Object.keys(f).length) this.foreign[name] = f; else delete this.foreign[name];
+        this.gen++;
+      } else if (this.kindOf(key) === 'media' && now.h !== h) now.via = via;
+    }
+    return did;
+  }
+  takeData(key, entry, data) {
+    const kind = this.kindOf(key), R = kind && cleanEntry(entry), name0 = this.pageName(String(key));
     if (!R || R.d || !Buffer.isBuffer(data) || sha(data) !== R.h) return false;
     const text = kind === 'doc' || kind === 'hist' || kind === 'bin';
     if (data.length > SIZE[kind] || (text && !isUtf8(data)) || (kind === 'meta' && !validMeta(key, data, this.validName))) {
@@ -431,6 +598,7 @@ class Library {
     if (c === 'newer' || !L || L.d) {
       this.write(key, data, L, 'sync');
       this.set(key, { ...R, v: c === 'newer' ? R.v : maxVec(L.v, R.v), ...this.stat(key) });
+      if (kind === 'doc' && this.placing.delete(name0)) this.putPlace(name0);
       this.touch(key);
       this.arrived(key, kind);
       return true;
@@ -494,20 +662,23 @@ class Library {
     this.noteName(key, true);
   }
 
-  /** Another key with this content, where a page (or upload) deleted as `key` may have moved: renamed or into the Bin. */
-  twinOf(key, h) {
+  /** (from: the device that says so. A page it does not have is not its new name for this one, but a copy made here.)
+   *  Another key with this content, where a page (or upload) deleted as `key` may have moved: renamed or into the Bin. */
+  twinOf(key, h, from = null) {
     const kind = this.kindOf(key);
-    const ok = k => (kind === 'doc' ? k.startsWith('docs/') || this.kindOf(k) === 'bin'
+    const ok = k => (kind === 'doc' ? (k.startsWith('docs/') && (!from || (this.seen[from] || {})[this.pageName(k)] === h)) || this.kindOf(k) === 'bin'
       : kind === 'media' ? k.startsWith('media/') || k.startsWith('trash/media/') : false);
     return [...(this.byHash.get(h) || [])].find(k => k !== key && ok(k) && this.present(k)) || null;
   }
 
   /** A peer deleted `key`. Pages and uploads go to the Bin unless they moved (renamed, or already in the Bin). */
-  applyDelete(key, R) {
+  applyDelete(key, R, from = null) {
     const L = this.files[key], kind = this.kindOf(key), name = this.label(key);
     if (this.present(key)) {
-      const twin = L && !L.d && L.h ? this.twinOf(key, L.h) : null;
+      const twin = L && !L.d && L.h ? this.twinOf(key, L.h, from) : null;
       if (kind === 'doc' && twin && twin.startsWith('docs/')) {
+        this.renames.push([name, this.label(twin), this.placeOf(name)]);
+        this.carry(name, this.label(twin));
         this.store.moveHistory(name, this.label(twin));
         for (const d of ['history', `history/${name}`, `history/${this.label(twin)}`]) this.dirs.delete(d);
         fs.rmSync(this.pathOf(key), { force: true });
@@ -527,7 +698,7 @@ class Library {
       }
       this.noteName(key, false);
     }
-    this.set(key, { h: null, v: R.v, t: R.t, d: true, by: R.by });
+    this.set(key, { h: null, v: R.v, t: R.t, d: true, by: R.by, ...(L && L.h ? { was: L.h } : {}) });
     this.touch(key);
   }
 
@@ -542,6 +713,7 @@ class Library {
     let k = 1, dest = this.store.p('trash', `${name} (${stamp}).verso`);
     while (fs.existsSync(dest)) dest = this.store.p('trash', `${name} (${stamp}-${++k}).verso`);
     fs.renameSync(this.store.docPath(name), dest);
+    this.binned = { name, file: path.basename(dest) };
     const now = new Date();
     fs.utimesSync(dest, now, now);     // the Bin's "deleted" time when there is no index entry
     this.noteName('trash/' + path.basename(dest), true);

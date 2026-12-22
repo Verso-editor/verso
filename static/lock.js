@@ -140,7 +140,7 @@
   const btn = $('lockBtn');
   function paint() {
     const name = P.state.current, locked = pages.has(name);
-    btn.hidden = !name || name === P.GUIDE;
+    btn.hidden = !name || name === P.GUIDE || P.isShared(name);
     btn.textContent = locked ? '🔒 Locked' : 'Lock';
     btn.classList.toggle('on', locked);
     btn.setAttribute('aria-pressed', locked);

@@ -52,6 +52,12 @@ async function pairUp(a, b) {
   await until(() => a.device(b.identity.id) && b.device(a.identity.id), 'paired');
   await until(() => a.links.size && b.links.size, 'linked');
 }
+/** Pair and share everything both ways, as every pair did before there was a choice. */
+async function pairAll(a, b) {
+  await pairUp(a, b);
+  await a.call('choose', { id: b.identity.id, pick: { all: true } });
+  await b.call('choose', { id: a.identity.id, pick: { all: true } });
+}
 
 test.before(async () => {
   relay = createRelay({ owners: [] });
@@ -258,7 +264,7 @@ test('two libraries pair with a code and keep in step', async t => {
   const A = a.store.dir, B = b.store.dir;
   put(A, 'Shopping', 'title: Shopping\n- milk\n');
   put(B, 'Ideas', 'title: Ideas\n');
-  await pairUp(a, b);
+  await pairAll(a, b);
   assert.strictEqual(a.device(b.identity.id).name, 'Laptop B');
   assert.strictEqual(b.device(a.identity.id).name, 'Laptop A');
 
@@ -377,7 +383,8 @@ test('two libraries pair with a code and keep in step', async t => {
     fs.renameSync(path.join(A, 'trash', inBin(A).id), path.join(A, 'docs', 'Bin me.verso'));      // Restore on A
     await until(() => page(B, 'Bin me') === 'binned\n' && !inBin(B), 'restored on B');
     new Store(A).trashDoc('Bin me');
-    await until(() => inBin(B), 'binned again on B');
+    // The page's delete is sent a moment after the Bin copy (deletes wait while a file is < 300 ms old): wait for both.
+    await until(() => inBin(B) && page(B, 'Bin me') === null, 'binned again on B');
     fs.rmSync(path.join(A, 'trash', inBin(A).id));                                                 // Delete forever on A
     await until(() => !inBin(B), 'gone for good on B');
     assert.strictEqual(page(B, 'Bin me'), null);
@@ -517,7 +524,7 @@ test('relay daily limit: both devices are told, and sync waits until it comes ba
     const a = await mk('Small A'), b = await mk('Small B');
     const st = await a.call('state');
     assert.deepStrictEqual(st.relay.limits, { rateKb: 512, dailyMb: 0.03 });
-    await pairUp(a, b);
+    await pairAll(a, b);
     put(a.store.dir, 'Big', 'x'.repeat(200 * 1024));
     await until(async () => (await a.call('state')).spent && (await b.call('state')).spent, 'both told', 15000);
     const sa = await a.call('state');

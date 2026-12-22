@@ -98,7 +98,8 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
 
     await t.test('daily note and templates make pages in the right folder', async () => {
       await app.key('d', { ctrl: true, shift: true });
-      const today = new Date().toLocaleDateString('en-CA');
+      // built by hand like templates.js does: toLocaleDateString('en-CA') gives 12/21/2026 on a Node without full ICU (CI)
+      const today = (d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)(new Date());
       await app.until(`VersoApp.state.current === ${JSON.stringify(today)}`);
       await app.until(`VersoApp.state.docs.find(d => d.name === ${JSON.stringify(today)})?.group === "Daily"`);
       fs.writeFileSync(path.join(app.data, 'docs', 'Standup.verso'), 'title: {{title}}\n\nOn {{date}}\n');
@@ -241,6 +242,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
     await t.test('popups close on a click outside them, also in the preview', async () => {
       await app.eval('document.getElementById("viewBtn").click()');
       assert.ok(await app.eval('!document.getElementById("viewMenu").hidden'));
+      assert.ok(await app.eval('!document.getElementById("themeBtn") && !!document.querySelector("#viewMenu #lookList button").offsetParent && !!document.getElementById("moreLooks").offsetParent'));
       await app.eval('document.getElementById("docList").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))');
       assert.ok(await app.eval('document.getElementById("viewMenu").hidden'));
       await app.eval('document.getElementById("exportBtn").click()');
@@ -264,6 +266,13 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.eval('VersoApp.src.focus()');
       await app.key('F2');
       await app.until('document.activeElement?.id === "docName"');
+      // regression 2026-12-22: in the name box, middle-click pastes and right-click is the text menu; neither is the tab's
+      const inName = type => app.eval(`(() => { const e = new MouseEvent("${type}", { button: ${type === 'auxclick' ? 1 : 2}, bubbles: true, cancelable: true });
+        document.getElementById("docName").dispatchEvent(e); return e.defaultPrevented; })()`);
+      assert.strictEqual(await inName('auxclick'), false);
+      assert.strictEqual(await inName('contextmenu'), false);
+      await sleep(200);
+      assert.ok(await app.eval('Desktop.tabs.tabs.includes("Fresh notes")'));
       await app.key('Escape');
     });
 
@@ -382,15 +391,25 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.until('document.documentElement.dataset.theme === "manuscript"');
       const preview = 'VersoApp.frame.contentDocument';
       await app.until(`${preview}.querySelector('link[data-ext="manuscript"]') && ${preview}.body.className.includes("theme-manuscript")`);
-      // the stylesheet really loads: the preview's heading face is the look's own typeface
+      // another look keeps the typeface (user, 2026-12-22); picking one goes for every look
+      assert.strictEqual(await app.eval('document.documentElement.dataset.type'), 'nunito');
+      await app.eval('document.querySelector("[data-type-pick=newsreader]").click()');
       await app.until(`${preview}.fonts.check('16px "Newsreader"') && getComputedStyle(${preview}.querySelector(".verso")).fontFamily.includes("Newsreader")`);
+      // a second colour: this look's own mix, in the editor and the page; the look's own again with the first dot
+      const primary = 'getComputedStyle(document.getElementById("exportBtn")).backgroundColor', own = await app.eval(primary);
+      await app.eval('document.querySelector("[data-color-pick=blue]").click()');
+      await app.until(`${primary} !== ${JSON.stringify(own)} && ${preview}.body.className.includes("color-blue")`);
+      assert.strictEqual(await app.eval('localStorage.getItem("verso.colors")'), '{"manuscript":"blue"}');
+      await app.eval('document.querySelector("[data-color-pick=\'\']").click()');
+      await app.until(`${primary} === ${JSON.stringify(own)} && !${preview}.body.className.includes("color-")`);
       // remove: asks first, then unloads without a reload and goes back to Notebook
       await app.eval('document.getElementById("storeRemove").click()');
       assert.match(await app.eval('document.getElementById("storeRemove").textContent'), /Remove it\?/);
       await app.eval('document.getElementById("storeRemove").click()');
       await app.until('document.getElementById("storeInstall")');
       assert.deepStrictEqual(installed(), []);
-      assert.strictEqual(await app.eval('document.documentElement.dataset.theme'), 'notebook');
+      assert.strictEqual(await app.eval('document.documentElement.dataset.theme + " " + document.documentElement.dataset.type'), 'notebook newsreader');
+      await app.eval('document.querySelector("[data-type-pick=nunito]").click()');
       assert.ok(await app.eval(`!Verso.THEMES.includes("manuscript") && !document.querySelector('[data-ext="manuscript"]') && !${preview}.querySelector('[data-ext="manuscript"]')`));
       await app.eval('VersoApp.closeModal("storeModal")');
     });
@@ -428,6 +447,53 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.until(`${size} === 14 && ${zoom} === "" && !document.documentElement.dataset.text`);
     });
 
+    await t.test('title bar: the menus and tools; tabs on the page; Library and Import menus run the sidebar buttons', async () => {
+      const labels = await app.eval('Array.from(document.querySelectorAll(".dt-menus .dt-menu")).map(b => b.textContent)');
+      assert.deepStrictEqual(labels, ['File', 'Edit', 'View', 'Page', 'E&xtensions', 'Help'].map(l => l.replace('&', '')));
+      // the index tabs touch the page under them, start at its left edge, and the open one has the page's colour (user, 2026-12-22)
+      assert.ok(await app.eval('document.body.firstElementChild.id === "dtTitle" && !!document.querySelector("#dtTitle .dt-menus") && !!document.querySelector("#dtTitle .dt-tool")'));
+      const box = sel => app.eval(`(r => ({ left: r.left, top: r.top, bottom: r.bottom }))(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`);
+      const tab = await box('.dt-tab.on'), pane = await box('.pane');
+      assert.ok(Math.abs(tab.bottom - pane.top) < 1, `${tab.bottom} ${pane.top}`);
+      assert.ok(Math.abs((await box('.dt-tab')).left - pane.left) < 1);
+      assert.strictEqual(await app.eval('getComputedStyle(document.querySelector(".dt-tab.on")).backgroundColor'), await app.eval('getComputedStyle(document.querySelector(".pane")).backgroundColor'));
+      assert.ok(await app.eval('!document.querySelector(".logo") && document.getElementById("docTab").contains(document.getElementById("docName"))'));
+      assert.ok((await box('#search')).top < pane.top - 40, 'search starts at the top, beside the top bar');
+      // Extensions opens at once from the menu bar
+      await app.eval('[...document.querySelectorAll(".dt-menus .dt-menu")].find(b => b.textContent === "Extensions").click()');
+      await app.until('!document.getElementById("storeModal").hidden');
+      await app.eval('VersoApp.closeModal("storeModal")');
+      // the tab is where a page is renamed; other tabs coming and going don't end it
+      await app.key('F2');
+      await app.until('document.activeElement.id === "docName" && document.getElementById("docTab").classList.contains("naming")');
+      await app.eval('document.getElementById("status").textContent += " "');
+      await sleep(100);
+      assert.strictEqual(await app.eval('document.activeElement.id'), 'docName');
+      await app.key('Escape');
+      await app.until('document.activeElement === VersoApp.src');
+      assert.ok(await app.eval('document.getElementById("dtTitleName").textContent.endsWith("Verso")'));
+      // the sidebar buttons are hidden; the Library menu opens the Bin through them
+      assert.ok(await app.eval('!document.getElementById("binBtn").offsetParent && !document.getElementById("openGuide").offsetParent && !document.getElementById("docsHead")'));
+      await app.eval('document.getElementById("libBtn").click()');
+      await app.until('!document.getElementById("libMenu").hidden');
+      await app.eval('document.querySelector("#libMenu [data-click=binBtn]").click()');
+      await app.until('!document.getElementById("binModal").hidden && document.getElementById("libMenu").hidden');
+      await app.eval('document.querySelector("#binModal [data-close]").click()');
+      await app.until('document.getElementById("binModal").hidden');
+      assert.ok(await app.eval('!!document.querySelector("#exportMenu [data-click=importBtn]") && document.getElementById("exportLabel").nextElementSibling.textContent === "Save as PDF…"'));
+      // hiding the menus leaves one ☰; the tag filter is a bar of its own
+      await app.eval('VersoApp.toggleBar("menubar", false)');
+      await app.until('!document.querySelector(".dt-menus").offsetParent && !!document.querySelector(".dt-menu-all").offsetParent');
+      // without the tabs the title bar says which page is open
+      const nameShown = 'getComputedStyle(document.getElementById("dtTitleName")).visibility';
+      assert.strictEqual(await app.eval(nameShown), 'hidden');
+      await app.eval('VersoApp.toggleBar("tabs", false)');
+      await app.until(`${nameShown} === "visible"`);
+      await app.eval('VersoApp.toggleBar("tags", false)');
+      assert.ok(await app.eval('document.documentElement.classList.contains("hide-tags")'));
+      await app.eval('VersoApp.showAllBars()');
+    });
+
     await t.test('bars hide and come back with their shortcuts; Ctrl+Shift+A shows them all', async () => {
       const shown = sel => `!!document.querySelector("${sel}").offsetParent`;
       await app.key('m', { ctrl: true, shift: true });
@@ -438,11 +504,12 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.key('j', { ctrl: true, shift: true });
       await app.key('l', { ctrl: true, shift: true });
       await app.key('f', { ctrl: true, shift: true });
-      await app.until(`!${shown('#toolbar')} && !${shown('.dt-strip')} && !${shown('.pane-head')} && !${shown('.editor-foot')}`);
+      await app.until(`!${shown('#toolbar')} && !${shown('.dt-tabs')} && !${shown('.dt-new')} && !${shown('.pane-head')} && !${shown('.editor-foot')}`);
+      assert.ok(await app.eval(`${shown('#status')} && ${shown('#renameBtn')}`), 'hiding the tabs keeps the save status and the page buttons');   // regression 2026-12-22
       await app.eval('VersoApp.toggleBar("sidebar", false)');
       await app.until(`!${shown('#sidebar')}`);
       await app.key('a', { ctrl: true, shift: true });
-      await app.until(`${shown('#toolbar')} && ${shown('.dt-strip')} && ${shown('.pane-head')} && ${shown('.editor-foot')} && ${shown('#sidebar')}`);
+      await app.until(`${shown('#toolbar')} && ${shown('.dt-tabs')} && ${shown('.pane-head')} && ${shown('.editor-foot')} && ${shown('#sidebar')}`);
       assert.strictEqual(await app.eval('localStorage.getItem("verso.hidden")'), '[]');
       // the commands are in the palette / app menu too
       assert.ok(await app.eval('["bar-topbar", "bar-tabs", "bar-menubar", "toggle-sidebar", "show-all-bars", "text-large"].every(id => Desktop.commands.has(id))'));
@@ -463,12 +530,20 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
     });
 
     await t.test('right-click menus: page rows, folders, tabs and bars; keys work in them', async () => {
+      const open = '!document.getElementById("ctxMenu").hidden';
+      // A window still settling after the menu-bar steps closes a fresh right-click menu (a resize closes menus):
+      // that made this test fail about 1 run in 3. So: right-click, and if the menu is not still open 200 ms
+      // later, click again (up to 5 times). What the menu holds is checked by the steps that follow.
       const rightClick = async sel => {
-        const [x, y] = await app.eval(`(e => { e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 40), r.top + r.height / 2]; })(document.querySelector(${JSON.stringify(sel)}))`);
-        for (const type of ['mousePressed', 'mouseReleased']) await app.cmd('Input.dispatchMouseEvent', { type, x, y, button: 'right', buttons: 2, clickCount: 1 });
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const [x, y] = await app.eval(`(e => { e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 40), r.top + r.height / 2]; })(document.querySelector(${JSON.stringify(sel)}))`);
+          for (const type of ['mousePressed', 'mouseReleased']) await app.cmd('Input.dispatchMouseEvent', { type, x, y, button: 'right', buttons: 2, clickCount: 1 });
+          for (let i = 0; i < 20 && !(await app.eval(open)); i++) await sleep(50);
+          await sleep(200);
+          if (await app.eval(open)) return;
+        }
       };
       const items = 'Array.from(document.querySelectorAll("#ctxMenu > button")).map(b => b.querySelector(".ctx-label").textContent)';
-      const open = '!document.getElementById("ctxMenu").hidden';
       await app.eval('VersoApp.loadList()');
       await rightClick('#docList li:not(.group):not(.loose-head):not(.folder-empty) .dname');
       await app.until(open);
@@ -500,24 +575,211 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.key('Escape');
 
       // a bar: text size and the bars, ticked
-      await rightClick('.logo');
+      await rightClick('.doc-sub');
       await app.until(open);
       const barMenu = await app.eval(items);
-      for (const want of ['Small', 'Medium', 'Large', 'Top bar', 'Formatting buttons', 'Tabs and tools', 'Menu bar (Alt shows it)', 'Show all bars']) assert.ok(barMenu.includes(want), want);
+      for (const want of ['Small', 'Medium', 'Large', 'Top bar', 'Formatting buttons', 'Tabs', 'Menus and tools', 'Show all bars']) assert.ok(barMenu.includes(want), want);
       assert.strictEqual(await app.eval('Array.from(document.querySelectorAll("#ctxMenu > button")).find(b => b.textContent.includes("Medium")).getAttribute("aria-checked")'), 'true');
       await app.eval('Array.from(document.querySelectorAll("#ctxMenu > button")).find(b => b.textContent.includes("Formatting buttons")).click()');
       await app.until('!document.querySelector("#toolbar").offsetParent && document.getElementById("ctxMenu").hidden');
       await app.eval('VersoApp.showAllBars()');
 
-      // the preview has its own menu; the editor keeps Electron's (spelling), so the page shows none there
+      // the preview has its own menu; the text gets main.js's (spelling), drawn like the others
       await app.eval('VersoApp.setView("split")');
       await rightClick('#preview');
       await app.until(open);
       assert.ok((await app.eval(items)).includes('Side by side'));
       await app.key('Escape');
+      await app.eval('VersoApp.src.focus()');
       await rightClick('#src');
+      await app.until(open);
+      const textMenu = await app.eval(items);
+      for (const want of ['Cut', 'Copy', 'Paste', 'Select all', 'Bold', 'Find…', 'Change all occurrences']) assert.ok(textMenu.includes(want), want);
+      await app.key('Escape');
+    });
+
+    // regression: the desktop menus were drawn by the system and looked like another app, 2026-12-22
+    await t.test('File, Edit, View… are drawn by the app: submenus, keys, ticks, and they work on the text', async () => {
+      const ctx = 'document.getElementById("ctxMenu")', open = `!${ctx}.hidden`;
+      const label = '(b => b && b.querySelector(".ctx-label").textContent)';
+      const menu = name => `[...document.querySelectorAll(".dt-menus .dt-menu")].find(b => b.textContent === "${name}")`;
+      const at = async expr => app.eval(`(r => [r.left + r.width / 2, r.top + r.height / 2])((${expr}).getBoundingClientRect())`);
+      const mouse = async (expr, ...types) => { const [x, y] = await at(expr);
+        for (const type of types) await app.cmd('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 }); };
+      const click = expr => mouse(expr, 'mouseMoved', 'mousePressed', 'mouseReleased');
+      const row = (name, box = '#ctxMenu') => `[...document.querySelectorAll("${box} > button")].find(b => ${label}(b) === "${name}")`;
+
+      await click(menu('File'));
+      await app.until(open);
+      assert.strictEqual(await app.eval(`${row('New page')}.querySelector("kbd").textContent`), 'Ctrl+N');
+      assert.strictEqual(await app.eval(`${row('Save automatically')}.getAttribute("aria-checked")`), 'true');
+      assert.ok(await app.eval(`${menu('File')}.classList.contains("open")`));
+      // along the bar with the pointer, then with the arrows
+      await mouse(menu('Edit'), 'mouseMoved');
+      await app.until(`${row('Undo')} && ${menu('Edit')}.classList.contains("open") && !${menu('File')}.classList.contains("open")`);
+      assert.strictEqual(await app.eval(`${row('Copy')}.querySelector("kbd").textContent`), 'Ctrl+C');
+      await app.key('ArrowRight');
+      await app.until(row('Write only'));
+      await app.key('ArrowLeft');
+      await app.until(row('Undo'));
+      // a second click on the open menu's button closes it
+      await click(menu('Edit'));
+      await app.until(`!(${open})`);
       await sleep(150);
-      assert.ok(await app.eval('document.getElementById("ctxMenu").hidden'));
+      assert.ok(!(await app.eval(open)));
+
+      // the text keeps the cursor, so Edit works on it
+      await app.eval('(VersoApp.src.focus(), VersoApp.src.setSelectionRange(0, 0))');
+      await click(menu('Edit'));
+      await app.until(row('Select all'));
+      await click(row('Select all'));
+      await app.until('VersoApp.src.selectionEnd === VersoApp.src.value.length && VersoApp.src.value.length > 0');
+
+      // a submenu with the keyboard: Alt+V, Text size, Large
+      const sub = '#ctxMenu .ctx-menu';
+      await app.key('v', { alt: true });
+      await app.until(row('Text size'));
+      for (let i = 0; i < 30 && await app.eval(`${label}(document.querySelector("#ctxMenu > button.on"))`) !== 'Text size'; i++) await app.key('ArrowDown');
+      await app.key('ArrowRight');
+      await app.until(row('Large', sub));
+      assert.strictEqual(await app.eval(`${row('Medium', sub)}.getAttribute("aria-checked")`), 'true');
+      await app.key('ArrowLeft');
+      await app.until(`!document.querySelector("${sub}") && ${open}`);
+      await app.key('ArrowRight');
+      await app.until(row('Large', sub));
+      await app.key('End');
+      await app.key('Enter');
+      await app.until(`document.documentElement.dataset.text === "large" && !(${open})`);
+      await app.eval('VersoApp.setTextSize("medium")');
+
+      // and with the pointer; a click on the free part of the title bar closes it all
+      await click(menu('View'));
+      await app.until(row('Show'));
+      await mouse(row('Show'), 'mouseMoved');
+      await app.until(row('Formatting buttons', sub));
+      const inside = await app.eval(`(r => r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight)(document.querySelector("${sub}").getBoundingClientRect())`);
+      assert.ok(inside);
+      assert.strictEqual(await app.eval('getComputedStyle(document.getElementById("dtTitle")).webkitAppRegion'), 'no-drag');
+      await click('document.getElementById("dtTitleName")');
+      await app.until(`!(${open}) && !document.querySelector("${sub}")`);
+      assert.strictEqual(await app.eval('getComputedStyle(document.getElementById("dtTitle")).webkitAppRegion'), 'drag');
+
+      // hidden menus: one ☰ with all of them
+      await app.eval('VersoApp.toggleBar("menubar", false)');
+      await click('document.querySelector(".dt-menu-all")');
+      await app.until(row('Help'));
+      await click(row('Help'));
+      await app.until(row('Keyboard shortcuts', sub));
+      await app.key('Escape'); await app.key('Escape');
+      await app.until(`!(${open})`);
+      await app.eval('VersoApp.showAllBars()');
+
+      // a pick whose name no longer fits its place does nothing (the menu was rebuilt meanwhile)
+      const pages = fs.readdirSync(path.join(app.data, 'docs')).length;
+      await app.eval('(desktop.pickMenu("app", [0, 0], "Something else"), desktop.pickMenu("app", [0, 99], "New page"), desktop.pickMenu("app", ["constructor"], "x"), desktop.pickMenu("app", null, "x"))');
+      await sleep(300);
+      assert.strictEqual(fs.readdirSync(path.join(app.data, 'docs')).length, pages);
+
+      // zoomed in, the text's menu still opens at the pointer
+      await click(menu('View')); await app.until(row('Zoom in')); await click(row('Zoom in'));
+      await sleep(300);
+      await app.eval('(addEventListener("contextmenu", e => { window.lastRight = [e.clientX, e.clientY]; }, { capture: true, once: true }), VersoApp.src.focus())');
+      const [x, y] = await app.eval('(r => [r.left + 60, r.top + 40])(VersoApp.src.getBoundingClientRect())'), z = await app.eval('devicePixelRatio');
+      for (const type of ['mousePressed', 'mouseReleased']) await app.cmd('Input.dispatchMouseEvent', { type, x: x * z, y: y * z, button: 'right', buttons: 2, clickCount: 1 });
+      await app.until(row('Bold'));
+      const [mx, my, rx, ry] = await app.eval(`(r => [r.left, r.top, ...window.lastRight])(${ctx}.getBoundingClientRect())`);
+      assert.ok(z > 1 && Math.abs(mx - rx) < 3 && Math.abs(my - ry) < 3, `${z}: ${mx},${my} ${rx},${ry}`);
+      await app.key('Escape');
+      await click(menu('View')).catch(() => {});
+      await app.key('Escape');
+      await app.eval('desktop.menuItems().then(m => desktop.pickMenu("app", [2, m[2].sub.findIndex(i => i.label === "Normal size")], "Normal size"))');
+      await app.until('devicePixelRatio === 1');
+    });
+
+    await t.test('To-dos sits above New page in the sidebar, not in the Library menu; folders open with + and fold with −', async () => {
+      const r = await app.eval(`(() => {
+        const top = id => document.getElementById(id).getBoundingClientRect(), t = top('todoBtn'), n = top('newDoc');
+        return { shown: t.height > 0 && t.bottom <= n.top, lib: document.getElementById('libMenu').textContent.includes('To-dos'), names: [document.getElementById('newDoc').textContent, document.getElementById('newFolder').textContent],
+          web: !!document.getElementById('menuBar') };
+      })()`);
+      assert.deepStrictEqual(r, { shown: true, lib: false, names: ['New page', 'New folder'], web: false });
+      const icon = open => app.eval(`(b => b ? getComputedStyle(b, '::before').maskImage : '')(document.querySelector('.gtoggle[aria-expanded="${open}"] .gcaret'))`);
+      const minus = await icon(true);
+      await app.eval('document.querySelector(\'.gtoggle[aria-expanded="true"]\').click()');
+      const plus = await icon(false);
+      assert.ok(minus && plus && minus !== plus);
+      await app.eval('document.querySelector(\'.gtoggle[aria-expanded="false"]\').click()');
+    });
+
+    // the user, 2026-12-22: tips "keep popping up randomly when I hover"; an icon at the side instead
+    await t.test('help: an ⓘ at the side shows it, the control itself never does; the ⓘ does not run its row', async () => {
+      const r = await app.eval(`(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms)), tip = document.getElementById('helpTip');
+        const over = t => { for (const n of ['pointerover', 'pointermove']) t.dispatchEvent(new PointerEvent(n, { bubbles: true, pointerType: 'mouse', screenX: Math.random() * 500 })); };
+        const text = () => (tip.hidden ? '' : tip.textContent), out = {};
+        document.getElementById('viewBtn').click(); await wait(50);
+        const box = document.getElementById('scrollSyncBox'), row = box.closest('label'), was = box.checked, i = row.querySelector('.help-i');
+        over(row); await wait(900); out.row = text();
+        over(i); await wait(30); out.icon = text() === row.dataset.help;
+        i.click(); out.same = box.checked === was; out.stays = text() !== '';
+        over(row); await wait(30); out.left = text();
+        const size = document.querySelector('[data-text-pick="small"]').parentElement, label = size.previousElementSibling;
+        out.inGroup = size.querySelectorAll('.help-i').length; over(label.querySelector('.help-i') || size.nextElementSibling); out.group = /Small: .*\\nMedium: .*\\nLarge: /.test(text());
+        const n = document.querySelectorAll('#viewMenu .help-i').length;
+        document.getElementById('viewBtn').click(); document.getElementById('viewBtn').click(); await wait(50);
+        out.once = n > 5 && document.querySelectorAll('#viewMenu .help-i').length === n;
+        document.getElementById('viewBtn').click();
+        return out;
+      })()`);
+      assert.deepStrictEqual(r, { row: '', icon: true, same: true, stays: true, left: '', inGroup: 0, group: true, once: true });
+    });
+
+    // regression: hide the top bar from its own View menu, show it again: the menu was still open, 2026-12-22
+    await t.test('hiding the top bar closes the menu it was hidden from', async () => {
+      const r = await app.eval(`(async () => {
+        document.getElementById('viewBtn').click();
+        const open = !document.getElementById('viewMenu').hidden;
+        VersoApp.toggleBar('topbar', false); VersoApp.toggleBar('topbar', true);
+        return [open, document.getElementById('viewMenu').hidden];
+      })()`);
+      assert.deepStrictEqual(r, [true, true]);
+    });
+
+    // regression: with the page list hidden, New folder and Move/Delete asked their next question where nobody saw it, 2026-12-22
+    await t.test('New folder shows the page list when it is hidden', async () => {
+      const r = await app.eval(`(() => {
+        VersoApp.toggleBar('sidebar', false);
+        document.getElementById('newFolder').click();
+        const s = document.getElementById('sidebar').getBoundingClientRect().width > 0;
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return s;
+      })()`);
+      assert.strictEqual(r, true);
+    });
+
+    // regression: the lines under Write and Preview (and over the two bottom bars) were at different heights, 2026-12-22
+    await t.test('side by side: the lines across both halves are at the same height', async () => {
+      const was = await app.eval('[document.documentElement.dataset.text || "", document.documentElement.classList.contains("hide-toolbar")]');
+      await app.eval('VersoApp.setView("split")');
+      // regression: with text selected the status bar went onto two lines, 2026-12-22
+      await app.eval('(VersoApp.src.focus(), VersoApp.src.select())');
+      await sleep(100);
+      // one row of links: a page many pages link to has a taller bar, and that is fine
+      await app.eval('document.querySelectorAll(".backlinks .bl-link").forEach((b, i) => { if (i) b.remove(); })');
+      for (const text of ['small', '', 'large']) for (const bare of [true, false]) {
+        await app.eval(`(document.documentElement.dataset.text = '${text}', document.documentElement.classList.toggle('hide-toolbar', ${bare}))`);
+        await sleep(60);
+        const m = await app.eval(`(() => {
+          const box = s => document.querySelector(s).getBoundingClientRect(), line = (s, e) => parseFloat(getComputedStyle(document.querySelector(s))['border' + e + 'Width']);
+          return { heads: [box('.editor-pane .pane-head').bottom, box('.preview-pane .pane-head').bottom], feet: [box('.editor-foot').top, box('.backlinks').top],
+            lines: [line('.editor-pane .pane-head', 'Bottom'), line('.preview-pane .pane-head', 'Bottom'), line('.editor-wrap', 'Top')] };
+        })()`);
+        const where = `text ${text || 'medium'}, buttons ${bare ? 'hidden' : 'shown'}: ${JSON.stringify(m)}`;
+        assert.ok(Math.abs(m.heads[0] - m.heads[1]) < .1, 'top, ' + where);
+        assert.ok(Math.abs(m.feet[0] - m.feet[1]) < .1, 'bottom, ' + where);
+        assert.deepStrictEqual(m.lines, [1, 1, 0], 'one line, ' + where);
+      }
+      await app.eval(`(document.documentElement.dataset.text = '${was[0]}', document.documentElement.classList.toggle('hide-toolbar', ${was[1]}), VersoApp.src.setSelectionRange(0, 0))`);
     });
 
     await t.test('table grid: line up a column, undo and redo step by step, save writes the alignment row', async () => {

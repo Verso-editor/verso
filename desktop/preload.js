@@ -21,4 +21,11 @@ contextBridge.exposeInMainWorld('desktop', {
     try { const r = await fn(); ok = r === 'cancel' ? 'cancel' : r !== false; } finally { ipcRenderer.send('flushed', ok); }
   }),
   flushAsking: () => ipcRenderer.send('flush-asking'),
+  // The menus, drawn by the page (desktop-titlebar.js, desktop.js): what is in them, and which item was picked
+  menuItems: () => ipcRenderer.invoke('menu-items'),
+  pickMenu: (which, at, label) => ipcRenderer.send('menu-pick', which, at, label),   // which: 'app' | 'text'
+  onTextMenu: fn => ipcRenderer.on('text-menu', (e, items, x, y) => fn(items, x, y)),
+  // Verso's own title bar (main.js TITLEBAR): menus in the title bar, the window buttons drawn by Electron
+  titleBar: process.argv.includes('--verso-titlebar'),
+  setTitleBarColors: (color, symbolColor) => ipcRenderer.send('titlebar-colors', color, symbolColor),
 });

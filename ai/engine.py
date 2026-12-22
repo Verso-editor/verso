@@ -90,6 +90,17 @@ def launcher(exe: str) -> List[str]:
     return [exe]
 
 
+# Claude Code puts a file into the prompt when the text says @/path, whatever the tool settings. The text is data (a page,
+# or what a web app sent), so that is switched off, and the @ goes in as its wide twin in case a version ignores the switch.
+NO_ATTACH = {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"}
+WIDE_AT = ("\uff20", "\ufe6b")
+
+
+def stand_in(prompt: str) -> str:
+    """The @ twin to use for this prompt: one its text does not have itself, so the way back is exact."""
+    return next((c for c in WIDE_AT if c not in prompt), WIDE_AT[0])
+
+
 def parse_stream(lines: Iterable[str], on_text: TextSink = None) -> Result:
     """Read Claude Code's stream-json output: text deltas go to on_text as they arrive,
     the closing `result` event carries the full answer or the error."""
@@ -139,7 +150,7 @@ class ClaudeCodeEngine:
         self._cancelled = False
 
     def env(self) -> dict:
-        env = {k: v for k, v in os.environ.items() if k not in API_BILLING_VARS}
+        env = {**{k: v for k, v in os.environ.items() if k not in API_BILLING_VARS}, **NO_ATTACH}
         if self.profile_dir:
             env["CLAUDE_CONFIG_DIR"] = str(self.profile_dir)
         return env
@@ -162,6 +173,7 @@ class ClaudeCodeEngine:
         if not exe:
             return Result(error="Claude Code (the `claude` command) was not found. Install it, or set "
                                 "its path in AI settings.")
+        wide = stand_in(prompt)
         # No reset of _cancelled here: the helper makes one engine per request, and a cancel that
         # arrives before the process starts must still count.
         with tempfile.TemporaryDirectory(prefix="verso-ai.") as cwd, \
@@ -179,7 +191,7 @@ class ClaudeCodeEngine:
 
             def feed() -> None:          # in a thread: a big prompt must not block reading the answer
                 try:
-                    proc.stdin.write(prompt)
+                    proc.stdin.write(prompt.replace("@", wide))
                     proc.stdin.close()
                 except (BrokenPipeError, OSError):
                     pass
@@ -188,7 +200,8 @@ class ClaudeCodeEngine:
             timer = threading.Timer(self.timeout, self._kill)
             timer.start()
             try:
-                res = parse_stream(proc.stdout, on_text)
+                res = parse_stream(proc.stdout, on_text and (lambda t: on_text(t.replace(wide, "@"))))
+                res.text = res.text.replace(wide, "@")
                 proc.wait()
             finally:
                 timer.cancel()

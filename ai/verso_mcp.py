@@ -81,17 +81,22 @@ def snippet(line: str, at: int, width: int = 90) -> str:
     return ("…" if start > 0 else "") + s + ("…" if start + width < len(line) else "")
 
 
+def plain_at(s: str) -> str:
+    """engine.py gives Claude the text with a wide twin for each @, so it asks with that one."""
+    return s.replace("\uff20", "@").replace("\ufe6b", "@")
+
+
 def search(query: str) -> list:
-    words = [w for w in query.lower().split() if w][:10]
+    words = [w for w in plain_at(query.lower()).split() if w][:10]
     out = []
     for p in pages():
         text = read(p)
-        low, name_low = text.lower(), p.stem.lower()
+        low, name_low = plain_at(text.lower()), plain_at(p.stem.lower())
         if not words or not all(w in low or w in name_low for w in words):
             continue
         lines = []
         for no, line in enumerate(text.split("\n"), 1):
-            ll = line.lower()
+            ll = plain_at(line.lower())
             at = min((ll.find(w) for w in words if w in ll), default=-1)
             if at >= 0:
                 lines.append({"line": no, "text": snippet(line, at)})

@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "kind": "look",
   "summary": "Quiet: paper, ink and book type",
-  "description": "A calm, bookish look for the editor and your pages: warm paper, a red ink accent, ruled lines in the editor, centred titles with a little asterism, small capitals for labels and line icons in the callouts. Starts in Newsreader; any of Verso's six typefaces can be picked under Theme.",
+  "description": "A calm, bookish look for the editor and your pages: warm paper, a red ink accent, ruled lines in the editor, centred titles with a little asterism, small capitals for labels and line icons in the callouts. Works with all six of Verso's typefaces and with a second colour of your choice, both in the View menu.",
   "author": "Verso",
   "swatch": "linear-gradient(135deg, #e9e2d4 0 45%, #f9f3e6 45% 80%, #a8321f 80%)",
   "swatchRadius": "3px",

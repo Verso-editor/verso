@@ -30,7 +30,7 @@
   // ------------------------------------------------------------ site export
   async function exportSite(names, title) {
     await P.save();
-    const r = await window.desktop.exportSite({ names, title, theme: P.renderOpts.theme, types: { ...P.renderOpts.types } });
+    const r = await window.desktop.exportSite({ names, title, theme: P.renderOpts.theme, types: { ...P.renderOpts.types }, colors: { ...P.renderOpts.colors } });
     if (r.error) P.toast(r.error, 6000);
     else if (r.ok) Desktop.savedToast(r.index, `Exported ${r.pages} pages` + (r.missing.length ? ` (${r.missing.length} missing pictures)` : '') + ' to');
   }

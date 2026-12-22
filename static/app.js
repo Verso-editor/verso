@@ -11,11 +11,17 @@
     version: null,      // the page version the editor holds (server mtime_ns); every save says it was based on it
     conflict: null,     // set when a save was refused (409): autosave pauses until the user chooses
     snap: null,         // ask the server to keep a version before the next save ('restore', 'replace')
-    textHits: null, searchTimer: 0 };
+    textHits: null, searchTimer: 0,
+    mayWrite: true,     // web app with several people: false = reading only (static/signin/people.js)
+    shared: [] };       // pages other people share with you: { id, name, owner, can: 'read' | 'edit', modified }
 
   // ------------------------------------------------------------------ server
+  // Web app: whose library this tab shows. Sent along, so a tab left open never works on the pages of someone
+  // who signed in later with the same browser (server.py guard).
+  const WHO = document.querySelector('meta[name="verso-user"]')?.content || '';
+  const BASE_HEADERS = { 'X-Verso': '1', ...(WHO ? { 'X-Verso-Who': WHO } : {}) };
   async function api(method, path, body, headers = {}) {
-    const res = await fetch(path, { method, body, headers: { 'X-Verso': '1', ...headers } });
+    const res = await fetch(path, { method, body, headers: { ...BASE_HEADERS, ...headers } });
     if (!res.ok) {
       let data = {};
       try { data = await res.json(); } catch { /* not json */ }
@@ -27,10 +33,30 @@
     }
     return res;
   }
-  /** Add-ons can take over parts of their own life cycle, e.g. extHooks.signin.remove (static/store.js). */
+  /** What add-ons and parts of the web app offer each other, e.g. extHooks.signinTools (static/signin/signin.js). */
   const extHooks = {};
   const jpost = (path, obj) => api('POST', path, JSON.stringify(obj), { 'Content-Type': 'application/json' }).then(r => r.json());
   const docUrl = name => '/api/docs/' + encodeURIComponent(name);
+
+  // Web app with several people (core/people.js): a page someone shares with you is called "@<whose>/<page>"
+  // ("/" is never in a page name). It opens and saves like your own, but it can't be renamed, moved, locked,
+  // shared on or deleted here, has no History here, and may be read-only. state.shared is filled by
+  // static/signin/people.js; empty in the desktop app.
+  const isShared = name => typeof name === 'string' && name.startsWith('@') && name.includes('/');
+  const pageLabel = name => (isShared(name) ? name.slice(name.indexOf('/') + 1) : name);
+  const sharedInfo = name => state.shared.find(d => d.id === name);
+  /** Where a page's own pictures are: your uploads, or those of the person whose page it is. */
+  const mediaBaseOf = name => (isShared(name) ? `/shared-media/${name.slice(1, name.indexOf('/'))}/${encodeURIComponent(pageLabel(name))}/` : '/media/');
+  const readOnly = () => src.readOnly;
+  const mayChange = name => (isShared(name) ? sharedInfo(name)?.can === 'edit' : name === GUIDE || state.mayWrite);
+  /** The list of shared pages, or what this person may do, was loaded again: does it still fit the open page? */
+  function refreshAccess() {
+    const name = state.current;
+    if (!name || state.conflict) return;
+    const can = mayChange(name);
+    if (!can && unsaved()) { showConflict({ refused: true }); return; }   // typed and not saved: ask, keep it on screen
+    if (src.readOnly === can) { src.readOnly = !can; showSaveState(); setStatus(can ? 'Saved' : 'Read only'); }
+  }
 
   /** A message at the bottom. With `action` ({ label, run }) the whole message is a button: a click runs it
    *  (e.g. "Open" after an export). It stays while the pointer is on it. */
@@ -67,47 +93,92 @@
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
   const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
-  // ---------------------------------------------------------------- hover help
-  // Any control with data-help="…" gets a help bubble when the pointer rests on it or it gets keyboard
-  // focus: what it is for and, for boxes you type in, an example. Text boxes show it on focus too and drop
-  // it once you type. One bubble for the whole app (add-ons and the desktop app just set data-help); it
-  // is filled with textContent, never HTML. A help label (class help-mark) shows a small ⓘ.
+  // ---------------------------------------------------------------- help
+  // Any control with data-help="…" (what it is for and, for boxes you type in, an example) gets a small ⓘ at its
+  // side while its menu or window is open. The text shows when the pointer is on the ⓘ, when it is clicked or
+  // tapped, or when Tab brings you to the control; never by just passing over the control itself. Buttons next to
+  // each other share one ⓘ. Add-ons and the desktop app just set data-help. The text is filled in with textContent.
   const helpTip = el('div', { className: 'help-tip', id: 'helpTip', role: 'tooltip', hidden: true });
   document.body.append(helpTip);
-  let helpFor = null;
-  function showHelp(t) {
-    clearTimeout(showHelp.t);
-    if (!t.isConnected || !t.dataset.help) return;
-    if (helpFor && helpFor !== t) helpFor.removeAttribute('aria-describedby');
+  const helpOf = new WeakMap(), helpIcons = new WeakMap();      // ⓘ -> its controls, place -> its ⓘ
+  let helpFor = null, helpByTab = false;
+  const nameOf = t => (t.getAttribute('aria-label') || t.textContent).trim();
+  function showHelp(t, owners = [t]) {
+    if (!t.getClientRects().length) return;
+    if (helpFor && helpFor !== t) hideHelp();
     helpFor = t;
-    helpTip.textContent = t.dataset.help;
-    helpTip.hidden = false;
+    const seen = owners.filter(o => o.dataset.help && !o.hidden);
+    helpTip.textContent = seen.length === 1 ? seen[0].dataset.help      // text only, never HTML
+      : seen.map(o => (o.tagName === 'BUTTON' ? `${nameOf(o)}: ` : '') + o.dataset.help).join('\n');
+    helpTip.hidden = !seen.length;
     t.setAttribute('aria-describedby', 'helpTip');
     const r = t.getBoundingClientRect(), w = helpTip.offsetWidth, h = helpTip.offsetHeight, gap = 8;
     const below = r.bottom + gap + h <= innerHeight || r.top - gap - h < 0;
     helpTip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
-    helpTip.style.top = (below ? r.bottom + gap : r.top - gap - h) + 'px';
+    helpTip.style.top = (below ? Math.max(8, Math.min(r.bottom + gap, innerHeight - h - 8)) : r.top - gap - h) + 'px';
   }
   function hideHelp() {
-    clearTimeout(showHelp.t);
     if (helpFor) helpFor.removeAttribute('aria-describedby');
     helpFor = null; helpTip.hidden = true;
   }
-  const helpTarget = e => e.target.closest?.('[data-help]');
+  /** Where the ⓘ of a control goes: { at, inside }. */
+  function helpPlace(t) {
+    const p = t.parentElement;
+    if (t.tagName === 'BUTTON') {
+      const seg = p.closest('[class*="seg"]'), label = seg && seg.previousElementSibling;
+      if (!seg && t.closest('.menu, .theme-menu')) return { at: t, inside: true };
+      if (seg) return label && label.matches('.menu-label') ? { at: label, inside: true } : { at: seg };
+      return { at: [...p.children].filter(b => b.tagName === 'BUTTON' && b.dataset.help).pop() };
+    }
+    if (t.matches('input, select, textarea')) {
+      const label = t.closest('label') || (t.id && document.querySelector(`label[for="${t.id}"]`)) || (t.previousElementSibling?.matches('.help-mark') ? t.previousElementSibling : null);
+      if (label) return label.dataset.help ? null : { at: label, inside: true };
+      return getComputedStyle(p).display === 'grid' ? null : { at: t };
+    }
+    return { at: t, inside: true };
+  }
+  function drawHelp() {
+    const places = new Map();
+    for (const t of document.querySelectorAll(':is(.menu, .theme-menu, .modal-backdrop):not([hidden]) [data-help]')) {
+      const p = helpPlace(t);
+      if (!p) continue;
+      if (!places.has(p.at)) places.set(p.at, { ...p, owners: [] });
+      places.get(p.at).owners.push(t);
+    }
+    for (const { at, inside, owners } of places.values()) {
+      let i = helpIcons.get(at);
+      if (!i) { i = el('span', { className: 'help-i' }); i.setAttribute('aria-hidden', 'true'); helpIcons.set(at, i); }
+      helpOf.set(i, owners);
+      const off = !inside && owners.every(o => o.hidden);
+      if (i.hidden !== off) i.hidden = off;
+      if (inside ? i.parentElement !== at : at.nextElementSibling !== i) { if (inside) at.append(i); else at.after(i); }
+    }
+  }
+  new MutationObserver(list => {
+    if (list.some(m => !(m.target.closest && m.target.closest('.editor-wrap, #docList, #helpTip')))) drawHelp();
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'data-help'] });
+  const helpIcon = e => e.target.closest?.('.help-i') || null;
   document.addEventListener('pointerover', e => {
-    const t = helpTarget(e);
-    if (t === helpFor) return;
-    if (!t) { if (helpFor && !helpFor.contains(document.activeElement)) hideHelp(); return; }
-    clearTimeout(showHelp.t);
-    showHelp.t = setTimeout(() => showHelp(t), helpFor ? 0 : 400);   // moving between helps: at once
+    const i = helpIcon(e);
+    if (i && e.pointerType !== 'touch') showHelp(i, helpOf.get(i));
+    else if (helpFor && helpFor.matches('.help-i') && i !== helpFor) hideHelp();
   });
+  addEventListener('click', e => {                // the ⓘ is inside the row: it must not tick or run it
+    const i = helpIcon(e);
+    if (!i) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    showHelp(i, helpOf.get(i));
+  }, true);
+  addEventListener('pointerdown', e => { helpByTab = false; if (!helpIcon(e)) hideHelp(); }, true);
+  document.documentElement.addEventListener('pointerleave', hideHelp);
+  addEventListener('blur', hideHelp);
   document.addEventListener('focusin', e => {
-    const t = helpTarget(e);
-    if (t && e.target.matches(':focus-visible')) showHelp(t); else if (helpFor) hideHelp();
+    const t = e.target.closest?.('[data-help]');
+    if (t && helpByTab) showHelp(t); else if (helpFor && t !== helpFor) hideHelp();
   });
-  document.addEventListener('focusout', e => { if (helpTarget(e) === helpFor) hideHelp(); });
-  for (const ev of ['pointerdown', 'input', 'scroll', 'resize']) addEventListener(ev, () => { if (helpFor) hideHelp(); }, true);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && helpFor) hideHelp(); }, true);
+  document.addEventListener('focusout', () => hideHelp());
+  for (const ev of ['input', 'scroll', 'resize', 'wheel']) addEventListener(ev, hideHelp, { capture: true, passive: true });
+  document.addEventListener('keydown', e => { helpByTab = e.key === 'Tab'; if (!helpByTab) hideHelp(); }, true);
 
   async function loadList() {
     const [docs, groups] = await Promise.all([api('GET', '/api/docs').then(r => r.json()), api('GET', '/api/groups').then(r => r.json())]);
@@ -212,7 +283,7 @@
         render(g, depth + 1);                                   // its folders first, then its pages
         for (const d of direct.get(g).filter(match)) ul.append(docItem(d, true, depth + 1));
         if (!all.length && !hasKids(g)) {
-          const empty = el('li', { className: 'folder-empty', textContent: 'Empty. Use + to write a page here, or drag pages onto the folder.' });
+          const empty = el('li', { className: 'folder-empty', textContent: 'Empty. Right-click the folder to write a page here, or drag pages onto it.' });
           empty.dataset.drop = g;
           empty.style.setProperty('--ind', (depth + 1) * INDENT + 'px');
           ul.append(empty);
@@ -232,16 +303,33 @@
       out.dataset.drop = '';
       ul.append(out);
     }
+    const theirs = tag ? [] : state.shared.filter(d => d.name.toLowerCase().includes(q)).sort(docOrder);
+    if (theirs.length) {
+      ul.append(el('li', { className: 'loose-head shared-head', textContent: 'Shared with you' }));
+      for (const d of theirs) ul.append(sharedItem(d));
+    }
     const textHits = q && state.textHits?.q === $('search').value.trim() ? state.textHits.results : null;
-    if (!state.docs.length || (filtering && !state.visible.length && !shownGroups && !textHits?.length)) {
+    if ((!state.docs.length && !theirs.length) || (filtering && !theirs.length && !state.visible.length && !shownGroups && !textHits?.length)) {
       ul.append(el('li', { className: 'empty', textContent: q ? (textHits ? 'No matches' : 'No page names match…') : tag ? 'No pages with this tag' : 'No documents yet' }));
     }
     if (textHits?.length) {
       ul.append(el('li', { className: 'loose-head', textContent: `In the text of ${plural(textHits.length, 'page')}` }));
       for (const r of textHits) ul.append(textHit(r, q));
     }
+    extHooks.listDrawn?.();             // Sync puts its marks on the rows
     $('openGuide').classList.toggle('active', state.current === GUIDE);
     renderBulkBar();
+  }
+
+  /** The row of a page someone shares with you: it only opens. */
+  function sharedItem(d) {
+    const li = el('li', { className: 'shared-item' }, el('span', { className: 'dname', textContent: d.name,
+      title: `${d.name}: shared by ${d.owner}, ${d.can === 'edit' ? 'you can change it' : 'you can only read it'}` }),
+    el('span', { className: 'dfill' }), el('span', { className: 'dtime', textContent: d.can === 'edit' ? d.owner : `${d.owner} · read` }));
+    li.classList.toggle('active', d.id === state.current);
+    li.dataset.name = d.id;
+    li.onclick = () => openDoc(d.id);
+    return li;
   }
 
   function docItem(d, grouped, depth = 1, pinCopy = false) {
@@ -296,7 +384,8 @@
       el('span', { className: 'gcount', textContent: docs.length }));
     toggle.setAttribute('aria-expanded', open);
     toggle.onclick = () => { if (collapsed.has(g)) collapsed.delete(g); else collapsed.add(g); saveCollapsed(); renderList(); };
-    const add = el('button', { className: 'gadd', textContent: '+', title: `New page in this folder` });
+    const add = el('button', { className: 'gadd', innerHTML: PAGE_ICON, title: 'New page in this folder' });
+    add.setAttribute('aria-label', 'New page in this folder');
     add.onclick = () => newDoc('Untitled', null, g);
     const ren = el('button', { className: 'gren', textContent: '✎', title: 'Rename folder' });
     ren.onclick = () => renameGroupInline(li, g);
@@ -334,6 +423,7 @@
   function startRename() {
     const n = $('docName');
     if (n.readOnly) return;
+    if (!n.offsetParent) toggleBar(document.documentElement.classList.contains('is-desktop') ? 'tabs' : 'topbar', true);   // the name is on the page's tab
     n.focus(); n.select();
   }
 
@@ -395,6 +485,8 @@
     await loadList();
   }
 
+  const PAGE_ICON = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">'
+    + '<path d="M9 1.8H3.6v12.4h8.8V5.2zM9 1.8v3.4h3.4M8 7.2v4.4M5.8 9.4h4.4"/></svg>';
   const COPY_ICON = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">'
     + '<rect x="5.5" y="5.5" width="8" height="8" rx="1.2"/><path d="M10.5 3.5v-1a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1"/></svg>';
 
@@ -410,7 +502,7 @@
     else toast(`Made ${plural(made.length, 'copy', 'copies')}`);
   }
 
-  /** "+ New folder": an inline name box at the top of the list, or under folder `parent` ("New folder inside"). */
+  /** "New folder": an inline name box at the top of the list, or under folder `parent` ("New folder inside"). */
   function newFolderInline(parent = '') {
     if (typeof parent !== 'string') parent = '';
     if (parent && collapsed.delete(parent)) { saveCollapsed(); renderList(); }
@@ -658,13 +750,16 @@
     text = await docCodec.read(name, text);
     if (text == null) return;          // a locked page, and no password given
     clearConflict();
+    const theirs = isShared(name);
     state.current = name; state.version = version;
-    $('historyBtn').hidden = false;
-    $('docName').value = name; $('docName').readOnly = false; $('renameBtn').hidden = false;
+    src.readOnly = !mayChange(name);
+    renderOpts.mediaBase = mediaBaseOf(name);
+    $('historyBtn').hidden = theirs;
+    $('docName').value = pageLabel(name); $('docName').readOnly = theirs; $('renameBtn').hidden = theirs;
     $('guideBanner').hidden = true;
     localStorage.setItem('verso.last', name);
-    state.followTitle = PLACEHOLDER.test(name) || titleName(text) === name;
-    setText(text); setStatus('Saved'); renderList(); loadBacklinks();
+    state.followTitle = !theirs && (PLACEHOLDER.test(name) || titleName(text) === name);
+    setText(text); setStatus(readOnly() ? 'Read only' : 'Saved'); renderList(); loadBacklinks();
     emit('doc', { name });
     followTitle();
   }
@@ -673,7 +768,7 @@
     if (!(await leavePage())) return;
     if (!state.guideText) state.guideText = await (await fetch('/static/guide.verso')).text();
     clearConflict();
-    state.current = GUIDE; state.version = null;
+    state.current = GUIDE; state.version = null; src.readOnly = false; renderOpts.mediaBase = '/media/';
     $('historyBtn').hidden = true; $('backlinks').hidden = true;
     $('docName').value = 'Verso guide'; $('docName').readOnly = true; $('renameBtn').hidden = true;
     state.followTitle = false;
@@ -689,13 +784,13 @@
   // the stored page (lock, share, export, copy, AI, replace in all pages…) still save first: flushSave().
   // Read-only lookups (search, find counts, History) use autoFlush(), which saves only while autosave is on.
   let autosaveOn = localStorage.getItem('verso.autosave') !== '0';
-  const unsaved = () => !!state.current && state.current !== GUIDE && src.value !== state.saved;
+  const unsaved = () => !!state.current && state.current !== GUIDE && !readOnly() && src.value !== state.saved;
   function showSaveState() {
     document.documentElement.classList.toggle('manual-save', !autosaveOn);
     const btn = $('saveBtn');
     if (btn) { btn.hidden = autosaveOn || !state.current || state.current === GUIDE; btn.classList.toggle('dirty', unsaved()); }
     if ($('autosaveBox')) $('autosaveBox').checked = autosaveOn;
-    if (!autosaveOn && !state.conflict && !state.saving && state.current && state.current !== GUIDE) setStatus(unsaved() ? 'Not saved yet' : 'Saved');
+    if (!autosaveOn && !state.conflict && !state.saving && state.current && state.current !== GUIDE) setStatus(readOnly() ? 'Read only' : unsaved() ? 'Not saved yet' : 'Saved');
   }
   function setAutosave(on) {
     autosaveOn = !!on;
@@ -710,19 +805,23 @@
   /** Leaving this page (open another, new page, close its tab or the window). Autosave on: save, go on.
    *  Off with unsaved typing: ask Save / Don't save / Cancel. True = go on, false = stay here. */
   async function leavePage({ asking } = {}) {
+    if (state.conflict?.refused && unsaved()) {
+      toast('What you typed is not saved. First pick what to do with it, in the bar above the text.', 6000);
+      return false;
+    }
     if (state.conflict) {
       // the page changed somewhere else and the bar asks which text to keep: leaving keeps the typed text in
       // History (like Keep mine would), so nothing typed is lost; a deleted page's bar keeps nothing
       if (unsaved() && !state.conflict.deleted && src.value !== state.conflict.kept) {
         await keepMineInHistory();
-        toast(`Your text from “${state.current}” is kept in its History: the page had changed somewhere else.`, 6000);
+        toast(`Your text from “${pageLabel(state.current)}” is kept in its History: the page had changed somewhere else.`, 6000);
       }
       return true;
     }
-    if (autosaveOn || !unsaved()) { await save(); return true; }
+    if (autosaveOn || !unsaved()) { await save(); return !state.conflict?.refused; }
     if (saveAsk) return false;          // already asking (another click while the question shows): stay
     if (asking) asking();
-    $('saveAskText').textContent = `“${state.current}” has changes that are not saved.`;
+    $('saveAskText').textContent = `“${pageLabel(state.current)}” has changes that are not saved.`;
     openModal('saveAskModal');
     $('saveAskSave').focus();
     const choice = await new Promise(resolve => { saveAsk = resolve; });
@@ -737,7 +836,7 @@
   }
 
   function scheduleSave() {
-    if (state.current === GUIDE || !state.current) return;
+    if (state.current === GUIDE || !state.current || readOnly()) return;
     if (state.conflict) { setStatus('Not saved', true); return; }
     if (!autosaveOn) { clearTimeout(state.saveTimer); showSaveState(); return; }
     setStatus('Editing…');
@@ -749,7 +848,7 @@
   async function save() {
     clearTimeout(state.saveTimer);
     while (state.saving) await state.saving;
-    if (state.current === GUIDE || !state.current || state.conflict) return;
+    if (state.current === GUIDE || !state.current || state.conflict || readOnly()) return;
     const text = src.value, name = state.current;
     if (text === state.saved) { state.snap = null; setStatus('Saved'); return; }
     setStatus('Saving…');
@@ -763,6 +862,7 @@
       if (state.current === name) setTimeout(followTitle);
     }).catch(e => {
       if (e.status === 409 && state.current === name) { showConflict(e.data); state.conflict.kept = text; }   // the server kept it as a version
+      else if ((e.status === 403 || (e.status === 404 && isShared(name))) && state.current === name) showConflict({ refused: true });
       else setStatus('Not saved: ' + e.message, true);
     }).finally(() => { if (state.saving === p) state.saving = null; if (!autosaveOn) showSaveState(); });
     state.saving = p;
@@ -775,13 +875,15 @@
   const UNSAVED = 'verso.unsaved';
   function keepUnsaved() {
     if (!state.current || state.current === GUIDE || src.value === state.saved) return;
-    try { sessionStorage.setItem(UNSAVED, JSON.stringify({ name: state.current, text: src.value, version: state.version })); } catch { /* full */ }
+    try { sessionStorage.setItem(UNSAVED, JSON.stringify({ who: WHO, name: state.current, text: src.value, version: state.version })); } catch { /* full */ }
   }
   async function restoreUnsaved() {
     let kept = null;
     try { kept = JSON.parse(sessionStorage.getItem(UNSAVED)); } catch { /* none */ }
+    if (!kept || (kept.who || '') !== WHO) return;                       // someone else's: it waits for them, in this tab only
+    if (isShared(kept.name) && !sharedInfo(kept.name)) return;          // people.js calls again when it knows the shared pages
     sessionStorage.removeItem(UNSAVED);
-    if (!kept || typeof kept.text !== 'string' || !state.docs.some(d => d.name === kept.name)) return;
+    if (typeof kept.text !== 'string' || !(isShared(kept.name) || state.docs.some(d => d.name === kept.name))) return;
     if (state.current !== kept.name) await openDoc(kept.name);
     if (state.current !== kept.name || src.value === kept.text) return;
     state.version = kept.version;     // if the page changed meanwhile, the save is refused and both texts are kept
@@ -816,7 +918,7 @@
 
   async function rename() {
     const input = $('docName'), from = state.current;
-    if (from === GUIDE || !from || input.value.trim() === from || !input.value.trim()) { input.value = from === GUIDE ? 'Verso guide' : from || ''; return; }
+    if (from === GUIDE || !from || isShared(from) || input.value.trim() === from || !input.value.trim()) { input.value = from === GUIDE ? 'Verso guide' : from || ''; return; }
     await renameDoc(from, input.value);
   }
 
@@ -928,7 +1030,7 @@
     assetCache = null;
     if (m.scripts?.length) return false;
     if (m.kind === 'look') {
-      if (renderOpts.theme === id) applyTheme('notebook');
+      if (renderOpts.theme === id) pickLook('notebook');
       Verso.unregisterTheme(id);
       buildLookMenu();
     }
@@ -939,8 +1041,10 @@
     return true;
   }
 
-  const renderOpts = { mediaBase: '/media/', docLink: n => '#doc:' + encodeURIComponent(n), theme: 'notebook', mode: 'auto', types: {} };
+  const renderOpts = { mediaBase: '/media/', docLink: n => '#doc:' + encodeURIComponent(n), theme: 'notebook', mode: 'auto', types: {}, colors: {} };
   try { Object.assign(renderOpts.types, JSON.parse(localStorage.getItem('verso.types'))); } catch { /* defaults */ }
+  try { Object.assign(renderOpts.colors, JSON.parse(localStorage.getItem('verso.colors'))); } catch { /* each look's own */ }
+  for (const [look, c] of Object.entries(Verso.OWN_COLOR)) if (renderOpts.colors[look] === c) delete renderOpts.colors[look];
 
   // ------------------------------------------------------------------ themes
   // Each look restyles the editor and is the default look for documents (a document's own
@@ -948,16 +1052,30 @@
   // The three looks share one layout and one set of words; only colours, type and shapes differ (app.css).
   // Notebook is built in; the other looks are the installed add-ons (Verso.THEMES lists both).
   const NOTEBOOK = { id: 'notebook', name: 'Notebook', summary: 'Friendly: sticky notes and highlighter',
-    swatch: 'linear-gradient(135deg, #22423a 0 45%, #fdfcf7 45% 75%, #ffe36e 75%)', swatchRadius: '8px' };
+    swatch: 'linear-gradient(135deg, #1b2757 0 45%, #fdfcf7 45% 75%, #ffe36e 75%)', swatchRadius: '8px' };
   const looks = () => [NOTEBOOK, ...exts.filter(m => m.kind === 'look')];
   const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
-  /** The Look list in the Theme menu: Notebook, the installed looks, and a way to get more. */
+  /** The Look list in the View menu: Notebook, the installed looks, and a way to get more. */
   function buildLookMenu() {
     $('lookList').innerHTML = looks().map(m => `<button data-theme-pick="${esc(m.id)}" class="${m.id === renderOpts.theme ? 'on' : ''}"`
       + ` data-help="${esc(`Use ${m.name} for Verso and for every page that does not pick its own look.\nTo keep one page in ${m.name} whatever you pick here, write theme: ${m.id} at its top.`)}">`
       + `<span class="swatch" style="background:${esc(m.swatch || '')};border-radius:${esc(m.swatchRadius || '0')}"></span>`
       + `<span><b>${esc(m.name)}</b><small>${esc(m.summary || '')}</small></span></button>`).join('');
+  }
+
+  /** The user picks another look: the typeface they were using comes along (user, 2026-12-22). */
+  function pickLook(theme) {
+    if (Verso.THEMES.includes(theme)) pickType(renderOpts.types[renderOpts.theme], theme);
+    applyTheme(theme);
+  }
+  /** One typeface for every look that has it; a page's own `theme:` line still wins. */
+  function pickType(type, look = renderOpts.theme) {
+    for (const t of new Set([look, ...Verso.THEMES])) if (Verso.TYPES[t].includes(type)) renderOpts.types[t] = type;
+  }
+  function pickColor(id) {
+    if (Verso.COLORS.includes(id)) renderOpts.colors[renderOpts.theme] = id; else delete renderOpts.colors[renderOpts.theme];
+    applyTheme();
   }
 
   function applyTheme(theme = renderOpts.theme, mode = renderOpts.mode) {
@@ -972,9 +1090,16 @@
     root.dataset.theme = theme;
     root.dataset.dark = mode === 'dark' || (mode === 'auto' && darkQuery.matches) ? '1' : '0';
     root.dataset.type = renderOpts.types[theme];
+    const color = Verso.COLORS.includes(renderOpts.colors[theme]) ? renderOpts.colors[theme] : '';
+    localStorage.setItem('verso.colors', JSON.stringify(renderOpts.colors));
+    if (color) root.dataset.color = color; else delete root.dataset.color;
+    $('colorRow').innerHTML = ['', ...Verso.COLORS.filter(c => c !== Verso.OWN_COLOR[theme])].map(c => {
+      const name = c ? c[0].toUpperCase() + c.slice(1) : 'The look’s own colour';
+      return `<button class="color-dot${c ? '' : ' own'}${c === color ? ' on' : ''}" data-color-pick="${c}"${c ? ` data-color="${c}"` : ''} aria-pressed="${c === color}" aria-label="${name}" title="${name}"></button>`;
+    }).join('');
     // every look offers every typeface, its own first; each button is shown in its own face
     $('typeSeg').innerHTML = typeList.map(id => [id, Verso.TYPEFACES[id]]).map(([id, t]) => `<button data-type-pick="${esc(id)}" style='font-family:${esc(t.sample || '')}'`
-      + ` data-help="${esc(`${t.label || id} for pages in this look. For one page only, write theme: ${theme} ${id} at its top.`)}"`
+      + ` data-help="${esc(`${t.label || id} for the editor and your pages, in every look. For one page only, write theme: ${theme} ${id} at its top.`)}"`
       + ` class="${id === renderOpts.types[theme] ? 'on' : ''}">${esc(t.label || id)}</button>`).join('');
     document.querySelectorAll('[data-theme-pick]').forEach(b => b.classList.toggle('on', b.dataset.themePick === theme));
     document.querySelectorAll('[data-mode-pick]').forEach(b => b.classList.toggle('on', b.dataset.modePick === mode));
@@ -1123,6 +1248,7 @@
    * `keepFocus` returns focus to the same box in the re-rendered preview (keyboard use).
    */
   function toggleCheck(no, keepFocus = false) {
+    if (readOnly()) { sayReadOnly(); return; }
     const v = src.value;
     let start = 0;
     for (let k = 1; k < no; k++) { start = v.indexOf('\n', start) + 1; if (!start) return; }
@@ -1150,7 +1276,10 @@
     if (a.dataset.doc) {
       const name = a.dataset.doc.trim();
       if (state.docs.some(d => d.name === name)) openDoc(name);
-      else newDoc(name, `title: ${name}\n\n`).then(ok => { if (ok !== false) toast(`Created “${name}”`); });
+      else if (isShared(state.current)) {      // a link in someone else's page: another page they share, or nothing
+        const there = state.current.slice(0, state.current.indexOf('/') + 1) + name;
+        if (sharedInfo(there)) openDoc(there); else toast(`“${name}” is not shared with you`);
+      } else newDoc(name, `title: ${name}\n\n`).then(ok => { if (ok !== false) toast(`Created “${name}”`); });
     } else if (href.startsWith('#')) {
       const el = frame.contentDocument.getElementById(decodeURIComponent(href.slice(1)));
       if (el) el.scrollIntoView({ block: 'start' });
@@ -1520,7 +1649,9 @@
   $('suggestMenu').addEventListener('click', e => e.stopPropagation());   // ticking a box keeps the menu open
 
   /** Replace [start,end) keeping native undo where the browser supports it. */
+  function sayReadOnly() { toast('You can read this page, but not change it.' + (state.mayWrite ? ' Copy its text into a page of your own to work on it.' : ''), 5000); }
   function replaceRange(start, end, text, selStart = null, selEnd = null) {
+    if (readOnly()) { sayReadOnly(); return; }
     src.focus();
     src.setSelectionRange(start, end);
     // Chrome mishandles insertText with an empty string; a plain delete is reliable
@@ -1740,19 +1871,21 @@
 
   // ------------------------------------------------------------ media upload
   async function uploadFiles(files) {
+    if (readOnly()) { sayReadOnly(); return; }
     const texts = files.filter(f => TEXT_EXT.test(f.name));
     if (texts.length) { importFiles(texts); files = files.filter(f => !TEXT_EXT.test(f.name)); }
-    const names = [];
+    const names = [], page = state.current;
     for (const f of files) {
       if (!/^(image|video|audio)\//.test(f.type)) { toast(`Skipped ${f.name}: not an image or video`); continue; }
       const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
       const fname = f.name && f.name !== 'image.png' ? f.name : `pasted-${Date.now()}.${ext}`;
       try {
-        const r = await (await api('POST', '/api/media', f, { 'X-Filename': encodeURIComponent(fname) })).json();
+        const r = await (await api('POST', '/api/media', f, { 'X-Filename': encodeURIComponent(fname), ...(isShared(page) ? { 'X-Shared-Page': encodeURIComponent(page) } : {}) })).json();
         names.push([r.name, f.type]);
       } catch (e) { toast('Upload failed: ' + e.message); }
     }
     if (!names.length) return;
+    if (state.current !== page) { toast('You went to another page while the picture was uploading: add it again there.', 5000); return; }
     if (state.current === GUIDE) toast('Images are saved, but the guide itself is not');
     insertBlock(names.map(([n, t]) => (t.startsWith('image/') ? `image: ${n}` : `video: ${n}`)).join('\n') + '§');
   }
@@ -1777,7 +1910,7 @@
   /** A standalone page for `source` in the current look (History, AI previews; exports add fonts). */
   async function renderStandalone(source, extra = {}) {
     const a = await pageAssets();
-    return Verso.renderPage(source, a.css, { ...renderOpts, mediaBase: '/media/', lookCss: a.lookCss, ...extra });
+    return Verso.renderPage(source, a.css, { ...renderOpts, lookCss: a.lookCss, ...extra });
   }
   const toDataUrl = async url => {
     const blob = await (await fetch(url)).blob();
@@ -1786,8 +1919,8 @@
   async function exportHtml() {
     const a = await pageAssets();
     const name = $('docName').value || 'document';
-    let html = Verso.renderPage(src.value, a.css, { mediaBase: '/media/', docLink: n => encodeURIComponent(n.trim()) + '.html',
-      theme: renderOpts.theme, types: renderOpts.types, mode: 'auto', fontsCss: a.fontsCss, lookCss: a.lookCss });
+    let html = Verso.renderPage(src.value, a.css, { mediaBase: renderOpts.mediaBase, docLink: n => encodeURIComponent(n.trim()) + '.html',
+      theme: renderOpts.theme, types: renderOpts.types, colors: renderOpts.colors, mode: 'auto', fontsCss: a.fontsCss, lookCss: a.lookCss });
     // embed the fonts the page uses (only in the page's own <style>, never in the document body)
     const cut = html.indexOf('</style>');
     let head = html.slice(0, cut);
@@ -1795,7 +1928,7 @@
       try { head = head.split(`url("${f}")`).join(`url("${await toDataUrl(f)}")`); } catch { /* falls back to system fonts */ }
     }
     html = head + html.slice(cut);
-    const media = [...new Set([...html.matchAll(/(?:src|href)="(\/media\/[^"]+)"/g)].map(m => m[1]))];
+    const media = [...new Set([...html.matchAll(/(?:src|href)="(\/(?:shared-)?media\/[^"]+)"/g)].map(m => m[1]))];
     for (const url of media) {      // embed local images so the file works on its own
       try {
         const data = await toDataUrl(url.replace(/&amp;/g, '&'));
@@ -1807,10 +1940,10 @@
   /** The page as a Word file (static/convert.js), built from what the preview shows; pictures from /media/ go inside. */
   const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   async function exportDocx() {
-    const r = Verso.render(src.value, { ...renderOpts, preview: false, mediaBase: '/media/', docLink: n => '#doc:' + encodeURIComponent(n) });
+    const r = Verso.render(src.value, { ...renderOpts, preview: false, docLink: n => '#doc:' + encodeURIComponent(n) });
     const article = new DOMParser().parseFromString(r.html, 'text/html').querySelector('article');
     const image = async url => {
-      if (!url.startsWith('/media/')) return null;              // other sites' pictures stay a [picture: …] note
+      if (!url.startsWith(renderOpts.mediaBase)) return null;              // other sites' pictures stay a [picture: …] note
       const blob = await (await api('GET', url.replace(/&amp;/g, '&'))).blob();
       const ext = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/gif': 'gif' }[blob.type];
       if (!ext) return null;
@@ -1833,7 +1966,7 @@
     const entries = [{ name: `${base}.md`, data: md }];
     let missing = 0;
     for (const m of files) {
-      try { entries.push({ name: 'media/' + m, data: new Uint8Array(await (await api('GET', '/media/' + m.split('/').map(encodeURIComponent).join('/'))).arrayBuffer()) }); }
+      try { entries.push({ name: 'media/' + m, data: new Uint8Array(await (await api('GET', renderOpts.mediaBase + m.split('/').map(encodeURIComponent).join('/'))).arrayBuffer()) }); }
       catch { missing++; }
     }
     return { filename: `${base}.zip`, data: VersoZip.zip(entries), type: 'application/zip', missing, pictures: files.length - missing };
@@ -2193,13 +2326,15 @@
     else if (b.dataset.snippet) runSnippet(b.dataset.snippet);
   });
   $('insertBtn').onclick = openPalette;
-  const menus = { exportBtn: 'exportMenu', themeBtn: 'themeMenu', viewBtn: 'viewMenu', suggestBtn: 'suggestMenu' };
+  const menus = { exportBtn: 'exportMenu', libBtn: 'libMenu', viewBtn: 'viewMenu', suggestBtn: 'suggestMenu' };
   for (const [btn, menu] of Object.entries(menus)) {
     $(btn).onclick = e => {
       e.stopPropagation();
       const open = $(menu).hidden;
       Object.values(menus).forEach(m => { $(m).hidden = true; });
       $(menu).hidden = !open;
+      // the Library and Import rows stand for the sidebar's buttons (still used by the phone's page drawer): same counts
+      if (open) $(menu).querySelectorAll('[data-count]').forEach(c => { c.textContent = $(c.dataset.count).textContent; });
       // phones: the menu is pinned across the screen (app.css), just under the header, which may wrap
       const head = $(btn).closest('header');
       if (head) $(menu).style.top = innerWidth <= 620 ? Math.round(head.getBoundingClientRect().bottom + 6) + 'px' : '';
@@ -2208,27 +2343,39 @@
   $('themeMenu').addEventListener('click', e => {
     e.stopPropagation();
     const b = e.target.closest('button');
-    if (b?.dataset.themePick) applyTheme(b.dataset.themePick, renderOpts.mode);
+    if (b?.dataset.themePick) pickLook(b.dataset.themePick);
     if (b?.dataset.modePick) applyTheme(renderOpts.theme, b.dataset.modePick);
-    if (b?.dataset.typePick) { renderOpts.types[renderOpts.theme] = b.dataset.typePick; applyTheme(); }
-    if (b?.id === 'moreLooks') { $('themeMenu').hidden = true; window.VersoStore?.open('look'); }
+    if (b?.dataset.typePick) { pickType(b.dataset.typePick); applyTheme(); }
+    if (b?.dataset.colorPick !== undefined) pickColor(b.dataset.colorPick);
+    if (b?.id === 'moreLooks') { $('viewMenu').hidden = true; window.VersoStore?.open('look'); }
   });
   document.addEventListener('click', () => { Object.values(menus).forEach(m => { $(m).hidden = true; }); });
-  // Every drop-down (Theme, View, Export, Suggestions, the AI add-on's, Move to…) closes on a press anywhere
+  // Every drop-down (View, Export, Suggestions, the AI add-on's, Move to…) closes on a press anywhere
   // outside it and its button. Capture phase, so a click that stops on its way (page rows) still counts.
   // A click in the preview lands in another document: the window loses focus instead, so close on that too.
   function closeMenusOutside(target) {
     document.querySelectorAll('.menu:not([hidden])').forEach(m => {
-      if (m.id === 'ctxMenu') return;              // the right-click menu has its own rules
+      if (m.closest('#ctxMenu')) return;              // the right-click menu has its own rules
       const wrap = m.closest('.menu-wrap') || m.parentElement;
       if (!target || !wrap.contains(target)) m.hidden = true;
     });
   }
+  /** A menu whose bar was just hidden (View › Show › Top bar) would still be open when the bar comes back. */
+  function closeLostMenus() { document.querySelectorAll('.menu:not([hidden])').forEach(m => { if (!m.getClientRects().length) m.hidden = true; }); }
   document.addEventListener('pointerdown', e => closeMenusOutside(e.target), true);
   addEventListener('blur', () => closeMenusOutside(null));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') Object.values(menus).forEach(m => { $(m).hidden = true; }); });
   $('moreBtn').onclick = openPalette;
-  $('exportMenu').addEventListener('click', e => { const b = e.target.closest('button'); if (b) doExport(b.dataset.export); });
+  $('exportMenu').addEventListener('click', e => { const b = e.target.closest('button'); if (b?.dataset.export) doExport(b.dataset.export); });
+  // Library menu + Import rows: each runs the sidebar button it names (they keep their handlers in one place)
+  for (const m of ['libMenu', 'exportMenu']) {
+    $(m).addEventListener('click', e => {
+      const b = e.target.closest('button[data-click]');
+      if (!b) return;
+      $(m).hidden = true;
+      $(b.dataset.click).click();
+    });
+  }
   document.querySelectorAll('.seg button').forEach(b => { b.onclick = () => setView(b.dataset.view); });
   $('toggleSidebar').onclick = () => toggleBar('sidebar');
   $('newDoc').onclick = () => newDoc();
@@ -2247,7 +2394,7 @@
   $('moveMenu').addEventListener('click', e => e.stopPropagation());
   $('bulkDelete').onclick = deleteSelected;
   $('bulkCopy').onclick = () => copyDocs([...state.selected]);
-  $('newFolder').onclick = () => newFolderInline();
+  $('newFolder').onclick = () => { needList(); newFolderInline(); };
   document.addEventListener('click', e => { if (!e.target.closest('#moveMenu, #bulkMove')) $('moveMenu').hidden = true; });
   $('sidebar').addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
@@ -2255,7 +2402,7 @@
   });
   $('docName').addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); src.focus(); }
-    if (e.key === 'Escape') { $('docName').value = state.current === GUIDE ? 'Verso guide' : state.current; src.focus(); }
+    if (e.key === 'Escape') { $('docName').value = state.current === GUIDE ? 'Verso guide' : pageLabel(state.current); src.focus(); }
   });
   $('docName').addEventListener('change', rename);
   $('renameBtn').onclick = startRename;
@@ -2275,7 +2422,7 @@
       // a locked page is never sent as typed: start the normal (encrypting) save, and the browser asks
       // "leave the page?" so there is time for it to finish
       if (state.conflict) { /* the conflict bar decides */ } else if (!docCodec.plain(state.current)) save();
-      else fetch(docUrl(state.current), { method: 'PUT', body: src.value, keepalive: true, headers: { 'X-Verso': '1', 'X-Base-Version': state.version || '0' } });
+      else fetch(docUrl(state.current), { method: 'PUT', body: src.value, keepalive: true, headers: { ...BASE_HEADERS, 'X-Base-Version': state.version || '0' } });
       e.preventDefault();
     }
   });
@@ -2288,13 +2435,16 @@
   // device, a replace-in-all-pages), the server refuses it (409) and keeps the refused text as a
   // version, so nothing typed is lost. Autosave pauses here until the user picks what to keep.
   function showConflict(data = {}) {
-    const deleted = /deleted/.test(data.error || '');
-    state.conflict = { deleted };
+    const deleted = /deleted/.test(data.error || ''), refused = !!data.refused;
+    state.conflict = { deleted, refused };
     clearTimeout(state.saveTimer);
-    $('conflictText').textContent = deleted
+    $('cfMine').hidden = refused;
+    $('conflictText').textContent = refused
+      ? 'You can’t change this page any more, so your latest typing here is not saved. Save it as a page of your own, or copy the text.'
+      : deleted
       ? 'This page was deleted in another window or on another device. What you type here is not saved.'
       : 'This page was changed in another window or on another device, so your latest typing here is not saved yet.';
-    $('cfTheirs').textContent = deleted ? 'Leave it deleted' : 'Use the other version';
+    $('cfTheirs').textContent = refused ? 'Drop my changes' : deleted ? 'Leave it deleted' : 'Use the other version';
     $('cfMine').textContent = deleted ? 'Save it again' : 'Keep mine';
     $('conflictBar').hidden = false;
     setStatus('Not saved', true);
@@ -2319,9 +2469,17 @@
     }
   }
 
+  /** Show the open page as it is now; one that is not shared any more makes way for another page. */
+  async function leaveShared() {
+    const name = state.current;
+    state.saved = src.value;
+    if (!isShared(name) || sharedInfo(name)) { src.readOnly = !mayChange(name); try { await reloadCurrent(false); setStatus(readOnly() ? 'Read only' : 'Saved'); return; } catch { /* gone */ } }
+    if (state.docs.length) await openDoc(state.docs[0].name); else await openGuide();
+  }
   $('cfTheirs').onclick = async () => {
     const c = state.conflict;
     if (!c) return;
+    if (c.refused) { state.saved = src.value; clearConflict(); await leaveShared(); return; }
     await keepMineInHistory();
     clearConflict();
     if (c.deleted) {
@@ -2348,7 +2506,7 @@
   };
   $('cfCopy').onclick = async () => {
     if (!state.conflict) return;
-    const text = src.value, name = uniqueName(`${state.current.slice(0, 90).trim()} (mine)`);
+    const text = src.value, name = uniqueName(`${pageLabel(state.current).slice(0, 90).trim()} (mine)`);
     // (a copy of a locked page stays locked, with the same password)
     try { await api('PUT', docUrl(name), await docCodec.write(state.current, text), { 'X-Base-Version': '0' }); } catch (e) { toast(e.message); return; }
     clearConflict();
@@ -2364,8 +2522,14 @@
     const name = state.current;
     if (!name || name === GUIDE || state.conflict || state.saving || document.hidden) return;
     let r;
-    try { r = await fetch(docUrl(name), { method: 'HEAD' }); } catch { return; }
+    try { r = await fetch(docUrl(name), { method: 'HEAD', headers: BASE_HEADERS }); } catch { return; }
+    if (r.status === 401 && WHO) { keepUnsaved(); location.reload(); return; }     // signed out, or someone else is in now
     if (name !== state.current || state.saving || state.conflict) return;
+    if (r.status === 404 && isShared(name)) {
+      if (unsaved()) showConflict({ refused: true });
+      else { state.shared = state.shared.filter(d => d.id !== name); toast(`“${pageLabel(name)}” is not shared with you any more`, 5000); await leaveShared(); }
+      return;
+    }
     if (r.status === 404) { if (state.docs.some(d => d.name === name)) await loadList(); if (name === state.current) showConflict({ error: 'deleted' }); return; }
     const v = r.headers.get('X-Version');
     if (!r.ok || !v || v === state.version) return;
@@ -2614,7 +2778,7 @@
   // --------------------------------------------------------------- backlinks
   async function loadBacklinks() {
     const box = $('backlinks'), name = state.current;
-    if (!name || name === GUIDE) { box.hidden = true; return; }
+    if (!name || name === GUIDE || isShared(name)) { box.hidden = true; return; }
     let links;
     try { links = (await (await api('GET', '/api/backlinks/' + encodeURIComponent(name))).json()).links; } catch { box.hidden = true; return; }
     if (name !== state.current) return;
@@ -2655,7 +2819,7 @@
   const hs = { versions: [], sel: -1, text: '', view: 'diff', name: '' };
 
   async function openHistory() {
-    if (!state.current || state.current === GUIDE) return;
+    if (!state.current || state.current === GUIDE || isShared(state.current)) return;
     await autoFlush();
     let r;
     try { r = await (await api('GET', '/api/history/' + encodeURIComponent(state.current))).json(); } catch (e) { toast(e.message); return; }
@@ -2945,12 +3109,15 @@
     syncView();
     return b;
   }
+  /** The page list, shown: the next step of what was picked in a menu is in there. */
+  function needList() { toggleBar('sidebar', true); }
   function toggleBar(id, on) {
     const b = bars.get(id);
     if (!b) return;
     const want = on ?? !b.shown();
     if (want === b.shown()) return;
     b.show(want);
+    closeLostMenus();
     if (!want) toast(`${b.label} hidden. ${b.keys ? prettyKeys(b.keys) : 'View menu'} shows it again (${prettyKeys(SHOW_ALL)}: all bars).`, 4500);
     syncView();
   }
@@ -2962,6 +3129,7 @@
   function hideAllBars() {
     if (!anyShown()) return;
     for (const b of bars.values()) if (b.shown()) b.show(false);
+    closeLostMenus();
     toast(`All bars hidden. ${prettyKeys(SHOW_ALL)} or a right-click brings them back.`, 5000);
     syncView();
   }
@@ -3021,41 +3189,87 @@
   // checked (shows a tick), danger }, '-' for a line, { head } for a heading, { note } for small print.
   // Focus stays where it was (the editor keeps its selection); arrows, Enter and Esc work while it is open.
   // Shift+right-click always gives the browser's own menu (spelling suggestions).
+  // { label, sub: [items] } opens a menu beside its row (nested in it, so ctx.contains() covers them all).
   const ctx = el('div', { className: 'menu ctx-menu', id: 'ctxMenu', role: 'menu', hidden: true });
   document.body.append(ctx);
-  let ctxButtons = [], ctxSel = -1;
-  const setCtxSel = i => { ctxSel = i; ctxButtons.forEach((b, k) => b.classList.toggle('on', k === i)); };
+  let ctxPanels = [];        // the open menus, outermost first: { el, rows: [{ b, it }], sel }
+  let ctxSide = null, ctxTimer = 0;
+  function setCtxSel(p, i) { p.sel = i; p.rows.forEach((r, k) => r.b.classList.toggle('on', k === i)); p.rows[i]?.b.scrollIntoView({ block: 'nearest' }); }
 
-  function openContextMenu(x, y, items, keyboard = false) {
-    ctx.textContent = ''; ctxButtons = [];
+  function fillPanel(box, items) {
+    const p = { el: box, rows: [], sel: -1 };
+    box.textContent = '';
     for (const it of items) {
       if (!it) continue;
-      if (it === '-') { if (ctx.lastChild && !ctx.lastChild.classList.contains('ctx-sep')) ctx.append(el('div', { className: 'ctx-sep', role: 'separator' })); continue; }
-      if (it.head) { ctx.append(el('p', { className: 'menu-label', textContent: it.head })); continue; }
-      if (it.note) { ctx.append(el('p', { className: 'ctx-note', textContent: it.note })); continue; }
+      if (it === '-') { if (box.lastChild && !box.lastChild.classList.contains('ctx-sep')) box.append(el('div', { className: 'ctx-sep', role: 'separator' })); continue; }
+      if (it.head) { box.append(el('p', { className: 'menu-label', textContent: it.head })); continue; }
+      if (it.note) { box.append(el('p', { className: 'ctx-note', textContent: it.note })); continue; }
       const b = el('button', { className: it.danger ? 'danger' : '', disabled: !!it.disabled, tabIndex: -1 },
         el('span', { className: 'ctx-tick', textContent: it.checked ? '✓' : '', ariaHidden: 'true' }),
-        el('span', { className: 'ctx-label', textContent: it.label }), el('kbd', { textContent: prettyKeys(it.keys) }));
+        el('span', { className: 'ctx-label', textContent: it.label }),
+        it.sub ? el('span', { className: 'ctx-more', textContent: '›', ariaHidden: 'true' }) : el('kbd', { textContent: prettyKeys(it.keys) }));
       b.setAttribute('role', it.checked === undefined ? 'menuitem' : 'menuitemcheckbox');
       if (it.checked !== undefined) b.setAttribute('aria-checked', String(!!it.checked));
-      b.onclick = e => { e.stopPropagation(); closeContextMenu(); it.run?.(); };
+      if (it.sub) { b.setAttribute('aria-haspopup', 'true'); b.setAttribute('aria-expanded', 'false'); }
+      const k = p.rows.length;
+      b.onclick = e => { e.stopPropagation(); if (it.sub) { openSub(p, k, !e.detail); return; } closeContextMenu(); it.run?.(); };
       if (!it.disabled) {
-        const k = ctxButtons.push(b) - 1;
-        b.onmousemove = () => { if (ctxSel !== k) setCtxSel(k); };
+        p.rows.push({ b, it });
+        b.onmousemove = () => {
+          if (p.sel === k) return;
+          setCtxSel(p, k);
+          // a moment's wait, so the pointer can cross other rows on its way into the menu beside them
+          clearTimeout(ctxTimer);
+          ctxTimer = setTimeout(() => { if (p.sel === k && !ctx.hidden) { if (it.sub) openSub(p, k); else closeSubs(p); } }, 180);
+        };
       }
-      ctx.append(b);
+      box.append(b);
     }
-    while (ctx.lastChild?.classList.contains('ctx-sep')) ctx.lastChild.remove();
+    while (box.lastChild?.classList.contains('ctx-sep')) box.lastChild.remove();
+    return p;
+  }
+  /** Close the menus opened from p (and theirs). */
+  function closeSubs(p) {
+    clearTimeout(ctxTimer);
+    for (const q of ctxPanels.splice(ctxPanels.indexOf(p) + 1)) q.el.remove();
+    p.rows.forEach(r => { if (r.it.sub) r.b.setAttribute('aria-expanded', 'false'); });
+  }
+  function openSub(p, k, keyboard = false) {
+    const { b, it } = p.rows[k];
+    closeSubs(p);
+    setCtxSel(p, k);
+    const box = el('div', { className: 'menu ctx-menu', role: 'menu' }), q = fillPanel(box, it.sub);
+    box.setAttribute('aria-label', it.label);
+    ctx.append(box);
+    ctxPanels.push(q);
+    b.setAttribute('aria-expanded', 'true');
+    const r = b.getBoundingClientRect(), w = box.offsetWidth;
+    placePanel(box, r.right + w > innerWidth - 4 && r.left - w >= 4 ? r.left - w : r.right, r.top - 5, 0);
+    // the pointer entering it keeps the row it came from lit
+    box.onmouseenter = () => { clearTimeout(ctxTimer); setCtxSel(p, k); };
+    if (keyboard && q.rows.length) setCtxSel(q, 0);
+  }
+  /** Put a menu at x, y, inside the window. When it does not fit below y it goes above it (up = 1) or just moves up. */
+  function placePanel(box, x, y, up) {
+    const w = box.offsetWidth, h = box.offsetHeight;
+    box.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px';
+    box.style.top = Math.max(4, y + h > innerHeight - 4 ? Math.min(up ? y - h : y, innerHeight - h - 4) : y) + 'px';
+  }
+
+  /** side: what ← and → do where no submenu takes them (a menu bar goes to the next menu): side(-1 | 1). */
+  function openContextMenu(x, y, items, keyboard = false, side = null) {
+    closeContextMenu();
+    const p = fillPanel(ctx, items);
     if (!ctx.childElementCount) return;
+    ctxPanels = [p]; ctxSide = side;
     Object.values(menus).forEach(m => { $(m).hidden = true; });
     ctx.hidden = false;
     ctx.style.left = ctx.style.top = '0px';
-    const w = ctx.offsetWidth, h = ctx.offsetHeight;
-    ctx.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px';
-    ctx.style.top = Math.max(4, y + h > innerHeight - 4 ? Math.min(y - h, innerHeight - h - 4) : y) + 'px';
-    setCtxSel(keyboard && ctxButtons.length ? 0 : -1);
+    placePanel(ctx, x, y, side ? 0 : 1);
+    ctx.scrollTop = 0;
+    if (keyboard && p.rows.length) setCtxSel(p, 0);
   }
-  function closeContextMenu() { ctx.hidden = true; ctxSel = -1; }
+  function closeContextMenu() { clearTimeout(ctxTimer); ctx.hidden = true; ctxPanels.slice(1).forEach(q => q.el.remove()); ctxPanels = []; ctxSide = null; }
   /** Use in a contextmenu listener: opens the menu at the pointer (or by the element, for the Menu key). */
   function contextMenu(e, items, at) {
     if (e.shiftKey || e.defaultPrevented) return false;
@@ -3072,10 +3286,14 @@
   document.addEventListener('mousedown', e => { if (!ctx.hidden && !ctx.contains(e.target)) closeContextMenu(); }, true);
   document.addEventListener('keydown', e => {
     if (ctx.hidden) return;
-    const n = ctxButtons.length;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (n) setCtxSel(ctxSel < 0 ? (e.key === 'ArrowDown' ? 0 : n - 1) : (ctxSel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n); }
-    else if (e.key === 'Home' || e.key === 'End') { if (n) setCtxSel(e.key === 'Home' ? 0 : n - 1); }
-    else if (e.key === 'Enter' || e.key === ' ') { if (ctxSel >= 0) ctxButtons[ctxSel].click(); else closeContextMenu(); }
+    if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+    const p = ctxPanels.at(-1), n = p.rows.length, row = p.rows[p.sel];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (n) setCtxSel(p, p.sel < 0 ? (e.key === 'ArrowDown' ? 0 : n - 1) : (p.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n); }
+    else if (e.key === 'Home' || e.key === 'End') { if (n) setCtxSel(p, e.key === 'Home' ? 0 : n - 1); }
+    else if (e.key === 'ArrowRight') { if (row?.it.sub) openSub(p, p.sel, true); else ctxSide?.(1); }
+    else if (e.key === 'ArrowLeft') { if (ctxPanels.length > 1) closeSubs(ctxPanels.at(-2)); else ctxSide?.(-1); }
+    else if (e.key === 'Enter' || e.key === ' ') { if (row) row.b.click(); else closeContextMenu(); }
+    else if (e.key === 'Escape' && ctxPanels.length > 1) closeSubs(ctxPanels.at(-2));
     else if (e.key === 'Escape' || e.key === 'Tab') closeContextMenu();
     else { closeContextMenu(); return; }   // any other key does its normal job
     e.preventDefault(); e.stopPropagation();
@@ -3085,7 +3303,7 @@
   document.addEventListener('scroll', e => { if (!ctx.contains(e.target)) closeContextMenu(); }, true);
 
   /** Extra items other layers add (the desktop app: "Open in a new tab"). */
-  const menuExtras = { page: [], editor: [], preview: [] };
+  const menuExtras = { page: [], folder: [], editor: [], preview: [] };
   const extras = (kind, ...args) => menuExtras[kind].flatMap(fn => fn(...args) || []);
   const showAllItem = () => (anyHidden() ? ['-', { label: 'Show all bars', keys: SHOW_ALL, run: showAllBars }] : []);
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
@@ -3113,12 +3331,12 @@
       '-',
       li && { label: 'Rename', run: () => renameDocInline(li, name) },
       { label: 'Make a copy', run: () => copyDocs([name]) },
-      { label: 'Move to a folder…', run: () => { selectOnly(name); openMoveMenu(); } },
+      { label: 'Move to a folder…', run: () => { needList(); selectOnly(name); openMoveMenu(); } },
       state.docs.find(d => d.name === name)?.pinned ? { label: 'Unpin', run: () => setPinned([name], false) }
         : { label: 'Pin to the top', run: () => setPinned([name], true) },
       '-',
-      { label: 'Select', run: () => toggleSelect(name, true) },
-      { label: 'Delete…', danger: true, run: () => { selectOnly(name); deleteSelected(); toast('Click “Delete 1?” below the list to move it to the bin', 4500); } },
+      { label: 'Select', run: () => { needList(); toggleSelect(name, true); } },
+      { label: 'Delete…', danger: true, run: () => { needList(); selectOnly(name); deleteSelected(); toast('Click “Delete 1?” below the list to move it to the bin', 4500); } },
     ];
   }
   function folderItems(g, docs, li, open) {
@@ -3137,6 +3355,7 @@
           ...(!targets.length && !parentOf(g) ? [{ note: 'There is no other folder to put it in yet.' }] : []),
         ], true);
       } },
+      ...extras('folder', g),
       { label: 'Select its pages', disabled: !docs.length, run: () => { docs.forEach(d => state.selected.add(d.name)); setSelecting(true); } },
       '-',
       { label: 'Remove folder…', danger: true, run: () => {
@@ -3159,8 +3378,12 @@
       '-',
       ...sortItems(),
       '-',
+      { label: 'From a template…', run: () => $('newTemplate').click() },
+      { label: 'Today’s page', run: () => $('todayBtn').click() },
+      { label: 'To-dos', run: () => $('todoBtn').click() },
       { label: 'Bin', run: () => $('binBtn').click() },
       '-',
+      { label: bars.get('tags')?.shown() ? 'Hide the tag filter' : 'Show the tag filter', run: () => toggleBar('tags') },
       { label: 'Hide the pages sidebar', keys: bars.get('sidebar')?.keys, run: () => toggleBar('sidebar', false) },
       ...showAllItem(),
     ];
@@ -3262,14 +3485,14 @@
   // The phone version (static/mobile.js) uses them too.
   function emit(type, detail) { window.dispatchEvent(new CustomEvent('verso:' + type, { detail })); }
   window.VersoApp = { state, GUIDE, src, frame, renderOpts, api, jpost, toast, openDoc, openGuide, newDoc, loadList, renderList,
-    save: flushSave, saveNow: save, leavePage, setAutosave, autosave: () => autosaveOn, setView, openFind, openPalette, openHistory, doExport, exportHtml, applyTheme, replaceRange, caretXY,
+    save: flushSave, saveNow: save, leavePage, setAutosave, autosave: () => autosaveOn, setView, openFind, openPalette, openHistory, doExport, exportHtml, applyTheme, pickLook, replaceRange, caretXY,
     jumpTo, checkExternal, loadBacklinks, uniqueName, renameDoc, startRename, titleName, preview: () => previewReady,
     lineDiff, esc, plural,     // lineDiff/esc/plural: also used by extensions/ai/ai.js
     renderStandalone, extensions: () => exts.slice(), activateExtension, deactivateExtension,   // static/store.js
-    openModal, closeModal, confirmClick, extHooks, docCodec, setStatus, setText,
+    isShared, sharedInfo, pageLabel, refreshAccess, restoreUnsaved, sayReadOnly, openModal, closeModal, confirmClick, extHooks, docCodec, setStatus, setText,
     // View menu and right-click menus (desktop/renderer/desktop.js adds bars, menu items and the menu bar)
     startChangeAll, CHANGE_ALL, wrapSelection, runSnippet, indentLines, registerBar, toggleBar, showAllBars, hideAllBars, setTextSize, setScrollSync, viewState, TEXT_SIZES, SHOW_ALL, HIDE_ALL,
-    openContextMenu, contextMenu, menuExtras, editorMenu, exportHooks };
+    openContextMenu, contextMenu, menuExtras, editorItems, viewItems, pageItems, editorMenu, exportHooks };
 
   // ------------------------------------------------------------------- boot
   (async () => {
@@ -3284,10 +3507,11 @@
     setView(localStorage.getItem('verso.view') || 'split');
     if (localStorage.getItem('verso.sidebar') === '0' || innerWidth < 900) main.classList.add('no-sidebar');
     setTextSize(textSize);
-    registerBar({ id: 'topbar', label: 'Top bar', keys: 'Ctrl+Shift+M', help: 'The bar at the top: the page name, Write / Side by side / Read, Theme, View and Export.' });
-    registerBar({ id: 'sidebar', label: 'Pages sidebar', keys: 'Ctrl+\\', help: 'Your pages and folders on the left, with search, New page and the Bin.',
+    registerBar({ id: 'topbar', label: 'Top bar', keys: 'Ctrl+Shift+M', help: 'The bar at the top: the page’s tab, Write / Side by side / Read, View, Library and Export / Import.' });
+    registerBar({ id: 'sidebar', label: 'Pages sidebar', keys: 'Ctrl+\\', help: 'Your pages and folders on the left, with search, New page and New folder.',
       shown: () => !main.classList.contains('no-sidebar'),
       show: on => { main.classList.toggle('no-sidebar', !on); localStorage.setItem('verso.sidebar', on ? '1' : '0'); } });
+    registerBar({ id: 'tags', label: 'Tag filter', help: 'The #tag buttons above the page list. Clicking one shows only the pages with that tag. They come from a tags: line at the top of a page, e.g. tags: work, ideas' });
     registerBar({ id: 'toolbar', label: 'Formatting buttons', keys: 'Ctrl+Shift+B', help: 'The row of buttons above your text: Bold, Italic, Link, Heading, List and More…' });
     registerBar({ id: 'panehead', label: 'Pane titles', keys: 'Ctrl+Shift+L', help: 'The small titles above the text and the preview, with the preview’s zoom buttons.' });
     registerBar({ id: 'statusbar', label: 'Status bar', keys: 'Ctrl+Shift+F', help: 'The line under your text: where the cursor is, the word count and Suggestions.' });

@@ -3,26 +3,30 @@
  * the layout, wording and shape of every control come from app.css.
  */
 html[data-theme="letterpress"] {
-  --app-bg: #141414; --app-fg: #f1ece2; --app-muted: #a39d92; --line: #3d3c39; --brand: #84cc16;
-  --page: #fbf9f4; --page-fg: #141414; --page-muted: #5b574f; --page-line: #d6cfc1; --page-soft: #f1ece2;
-  --accent: #4d7c0f; --accent-fg: #fff; --hi: #d9f99d; --hi-fg: #141414; --danger: #c62f12; --primary: #84cc16; --primary-fg: #141414;
-  --menu-bg: #fbf9f4; --menu-fg: #141414; --menu-line: #141414; --menu-hover: #ebe5d8;
+  --app-bg: #f3f3f2; --app-fg: #141414; --app-muted: #5c5c5a; --line: #dcdcda; --brand: #4d7c0f;
+  --on: #d8d8d6; --fill: #e6e6e4;   /* a light grey frame, so the white page stands out; what is selected is a darker grey */
+  --page: #ffffff; --page-fg: #141414; --page-muted: #5c5c5a; --page-line: #dcdcda; --page-soft: #f1f1f0;
+  --accent: #4d7c0f; --accent-fg: #fff; --hi: #d9f99d; --hi-fg: #141414; --danger: #c62f12; --primary: #84cc16; --primary-fg: #141414; --own: #84cc16; --own-fg: #141414;
+  --menu-bg: #e9e9e7; --menu-fg: #141414; --menu-line: #cdcdcb; --menu-hover: #dcdcda;
   --sel: rgba(132,204,22,.28);
   --tok-kw: #4d7c0f; --tok-head: #141414; --tok-mark: #4d7c0f; --tok-link: #1f4fa8; --tok-var: #6b3fa0;
-  --tok-str: #1d6b8a; --tok-com: #7a756c; --tok-em: rgba(132,204,22,.18);
+  --tok-str: #1d6b8a; --tok-com: #757572; --tok-em: rgba(132,204,22,.18);
   --ui: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif; --ui-head: "Bricolage Grotesque", "Arial Black", sans-serif;
   --head-weight: 800; --head-size: 1.08; --head-track: -.02em;
-  --ed-lh: 24px; --radius: 0px; --bw: 2px; --ctl-line: transparent; --card-line: transparent;
-  --card-shadow: none; --pop-shadow: 6px 6px 0 #84cc16;
+  --ed-lh: 24px; --radius: 0px;
   color-scheme: light;
 }
 html[data-theme="letterpress"][data-dark="1"] {
   --app-bg: #0b0b0b; --app-fg: #ece6da; --app-muted: #aaa397; --line: #34322e; --brand: #a3e635;
+  --on: color-mix(in srgb, var(--page), var(--page-fg) 13%); --fill: color-mix(in srgb, var(--app-fg) 9%, transparent);
   --page: #181818; --page-fg: #ece6da; --page-muted: #aaa397; --page-line: #3a3b3e; --page-soft: #222120;
-  --accent: #a3e635; --accent-fg: #141414; --hi: #3d5214; --hi-fg: #ece6da; --danger: #ff7a5c; --primary: #a3e635; --primary-fg: #141414;
-  --menu-bg: #181818; --menu-fg: #ece6da; --menu-line: #ece6da; --menu-hover: #26252a;
+  --accent: #a3e635; --accent-fg: #141414; --hi: #3d5214; --hi-fg: #ece6da; --danger: #ff7a5c; --primary: #a3e635; --primary-fg: #141414; --own: #a3e635; --own-fg: #141414;
+  --menu-bg: #242322; --menu-fg: #ece6da; --menu-line: #3f3d3a; --menu-hover: #302f2d;
   --sel: rgba(163,230,53,.25);
   --tok-kw: #a3e635; --tok-head: #f5c451; --tok-mark: #a3e635; --tok-link: #8fc3ff; --tok-var: #8fc3ff;
   --tok-str: #7dd3c0; --tok-com: #8a857b; --tok-em: rgba(255,255,255,.08);
   color-scheme: dark;
 }
+/* the second colour (static/app.css has the hues) */
+html[data-theme="letterpress"][data-color], html[data-theme="letterpress"] .color-dot[data-color] { --primary: oklch(var(--fl) var(--fc) var(--h)); --primary-fg: #141414; --brand: var(--accent); --accent: oklch(.5 calc(var(--fc) * .8) var(--h)); --hi: oklch(.92 calc(var(--fc) * .45) var(--h)); --tok-kw: var(--accent); --tok-mark: var(--accent); --sel: oklch(var(--fl) var(--fc) var(--h) / .28); --tok-em: oklch(var(--fl) var(--fc) var(--h) / .18); }
+html[data-theme="letterpress"][data-dark="1"][data-color], html[data-theme="letterpress"][data-dark="1"] .color-dot[data-color] { --primary: oklch(calc(var(--fl) * .75 + .2) var(--fc) var(--h)); --primary-fg: #141414; --brand: var(--primary); --accent: var(--primary); --hi: oklch(.41 calc(var(--fc) * .4) var(--h)); --tok-kw: var(--primary); --tok-mark: var(--primary); --sel: oklch(calc(var(--fl) * .75 + .2) var(--fc) var(--h) / .25); }

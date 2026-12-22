@@ -21,7 +21,7 @@ fi
 py="$(command -v python3)"
 mkdir -p "$app" "$data"
 chmod 700 "$data"
-install -m 0644 "$src"/engine.py "$src"/config.py "$src"/prompts.py "$app/"
+install -m 0644 "$src"/engine.py "$src"/config.py "$src"/prompts.py "$src"/connect.py "$app/"
 install -m 0755 "$src"/helper.py "$src"/verso_mcp.py "$app/"
 install -m 0644 "$src/../static/guide.verso" "$app/guide.verso"
 rm -rf "$app/__pycache__"
@@ -50,4 +50,5 @@ systemctl --user daemon-reload
 systemctl --user enable verso-ai.service >/dev/null 2>&1
 systemctl --user restart verso-ai.service
 echo "Verso AI helper running on http://127.0.0.1:8472 (verso-ai.service). It stays off until you"
-echo "turn it on in Verso: AI > AI settings."
+echo "turn it on in Verso: the AI button. AI settings are in the desktop app, or in the web app opened at"
+echo "http://localhost:8470; a web app on another address asks once to be connected."

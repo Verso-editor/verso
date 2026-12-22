@@ -5,6 +5,9 @@
 .ai-menu > button:disabled { opacity: .45; cursor: default; }
 .ai-menu > button:disabled:hover { background: none; }
 .ai-menu .menu-note { margin: 6px 10px; font-size: calc(12.5px * var(--ts)); opacity: .8; }
+.ai-setup { margin: 4px 4px 6px; padding: 12px; background: var(--field); border-radius: calc(var(--radius) / 2); font-size: calc(13.5px * var(--ts)); }
+.ai-setup p { margin: 0 0 10px; }
+.ai-menu.ai-waiting > :not(.ai-setup, [data-ai="settings"], [data-ai="disconnect"]) { display: none; }
 .ai-modal .version-diff { min-height: 16rem; }
 .ai-text { flex: 1; min-height: 18rem; margin: 0; padding: 12px 14px; border: 0; resize: none; background: var(--menu-bg); color: var(--menu-fg);
   font: calc(13px * var(--ts))/1.55 var(--ed-font); outline: none; }
@@ -15,8 +18,10 @@
 .ai-small { width: min(620px, 100%); }
 .ai-form { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px; overflow-y: auto; }
 .ai-form textarea, .ai-form input:not([type]), .ai-form select, .ai-row input {
-  font: inherit; padding: 6px 9px; border: 1px solid var(--menu-line); border-radius: calc(var(--radius) / 2 + 2px);
-  background: var(--page); color: var(--page-fg); min-width: 0; }
+  font: inherit; padding: 7px 10px; border: 0; border-radius: calc(var(--radius) / 2 + 2px);
+  background: var(--field); color: inherit; min-width: 0; }
+:is(.ai-form, .ai-row) :is(textarea, input, select):focus { background: var(--field-on); }
+:is(.ai-form, .ai-row) option { background: var(--menu-bg); color: var(--menu-fg); }
 .ai-form textarea { resize: vertical; }
 .ai-row { display: flex; align-items: center; gap: 8px; }
 .ai-row input { flex: 1; }
@@ -26,7 +31,7 @@
 .ai-count.full { color: var(--danger); opacity: 1; }
 .ai-count:empty { display: none; }
 .ai-check { display: flex; align-items: center; gap: 8px; font-size: calc(14px * var(--ts)); }
-.ai-form fieldset { border: 1px solid var(--menu-line); border-radius: calc(var(--radius) / 2 + 2px); padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+.ai-form fieldset { border: 0; margin: 0; background: var(--field); border-radius: calc(var(--radius) / 2 + 2px); padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
 .ai-form legend { font-size: calc(12.5px * var(--ts)); font-weight: 700; opacity: .7; padding: 0 4px; }
 .ai-grid { display: grid; grid-template-columns: 9rem 1fr; gap: 6px 10px; align-items: center; margin-left: 26px; font-size: calc(13.5px * var(--ts)); }
 .ai-answer { font-size: calc(14.5px * var(--ts)); line-height: 1.55; max-height: 50vh; overflow-y: auto; }

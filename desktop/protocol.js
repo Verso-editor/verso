@@ -16,7 +16,7 @@ const { MAX_BACKUP } = require(`${CORE}/api`);
 
 // The desktop layer: loaded after app.js, so window.VersoApp exists when it runs.
 const INJECT = '<link rel="stylesheet" href="/static/desktop.css">\n'
-  + ['desktop', 'desktop-tabs', 'desktop-nav', 'desktop-write', 'desktop-graph'].map(f => `<script src="/static/${f}.js"></script>\n`).join('');
+  + ['desktop', 'desktop-titlebar', 'desktop-tabs', 'desktop-nav', 'desktop-write', 'desktop-graph'].map(f => `<script src="/static/${f}.js"></script>\n`).join('');
 const notFound = () => new Response('not found', { status: 404, headers: { 'Content-Type': 'text/plain' } });
 
 /** A backup to restore goes to a temp file, not into memory. */

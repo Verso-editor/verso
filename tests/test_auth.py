@@ -25,8 +25,11 @@ os.environ.setdefault("VERSO_DATA", tempfile.mkdtemp(prefix="verso-auth-test-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import auth  # noqa: E402
 import server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mailer"))
+import mailer  # noqa: E402
 
 PW = "correct horse battery"
+RECOVERY = "owner@example.com"
 ORIGIN = "http://localhost"
 
 
@@ -74,6 +77,14 @@ class AuthTest(unittest.TestCase):
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         cls.sink = Sink(("127.0.0.1", 0), SmtpHandler)
         threading.Thread(target=cls.sink.serve_forever, daemon=True).start()
+        # Verso's mail service: the real mailer.py, handing its mail to the sink (never the live service)
+        cls.old_mailer = auth.MAILER
+        cfg = {**mailer.settings(), "host": "127.0.0.1", "port": 0, "smtp_host": "127.0.0.1",
+               "smtp_port": cls.sink.server_address[1]}
+        cls.limits = mailer.Limits(3, 0, 0, 0)
+        cls.mailer = mailer.serve(cfg, cls.limits)
+        threading.Thread(target=cls.mailer.serve_forever, daemon=True).start()
+        auth.MAILER = f"http://127.0.0.1:{cls.mailer.server_address[1]}"
 
     @classmethod
     def tearDownClass(cls):
@@ -81,6 +92,9 @@ class AuthTest(unittest.TestCase):
         cls.srv.server_close()
         cls.sink.shutdown()
         cls.sink.server_close()
+        cls.mailer.shutdown()
+        cls.mailer.server_close()
+        auth.MAILER = cls.old_mailer
         server.DATA = server.AUTH.data = cls.old_data
 
     def setUp(self):
@@ -93,7 +107,7 @@ class AuthTest(unittest.TestCase):
 
     def off(self):
         server.AUTH.reset()
-        server.uninstall_signin()
+        (Path(server.DATA) / "extensions.json").unlink(missing_ok=True)
 
     # ------------------------------------------------------------ helpers
     def req(self, method, path, body=None, cookie=None, headers=None, write=True):
@@ -121,11 +135,14 @@ class AuthTest(unittest.TestCase):
         m = re.search(auth.COOKIE + r"=([^;]*)", r.getheader("Set-Cookie") or "")
         return m.group(1) if m else None
 
-    def setup_account(self):
-        self.assertEqual(self.post("/api/extensions", {"action": "install", "id": "signin"})[0], 200)
-        st, data, r = self.post("/api/auth/setup", {"user": "Owner", "password": PW})
+    def setup_account(self, confirm=True):
+        st, data, r = self.post("/api/auth/setup", {"user": "Owner", "password": PW, "email": RECOVERY})
         self.assertEqual((st, data), (200, {"ok": True}))
         self.cookie = self.token(r)
+        if confirm:
+            a = server.AUTH.load()
+            a["recovery_ok"] = True                    # as if the code sent at set-up was typed
+            server.AUTH.save(a)
         return self.cookie
 
     def login(self, user="owner", password=PW):
@@ -141,29 +158,27 @@ class AuthTest(unittest.TestCase):
         return secret, data["backup"]
 
     # ------------------------------------------------------------ the lock
-    def test_open_until_installed_and_account_made(self):
+    def test_open_until_an_account_is_made(self):
         self.assertEqual(self.req("GET", "/api/docs")[0], 200)
-        self.post("/api/extensions", {"action": "install", "id": "signin"})
-        self.assertEqual(self.req("GET", "/api/docs")[0], 200)            # installed, no account yet
-        self.assertEqual(self.req("GET", "/api/auth/state")[1], {"installed": True, "account": False, "signedIn": False})
+        self.assertEqual(self.req("GET", "/api/auth/state")[1], {"account": False, "signedIn": False})
         self.assertEqual(self.post("/api/auth/totp", {"action": "start"})[0], 400)   # nothing to change yet
-        st, data, r = self.post("/api/auth/setup", {"user": "Owner", "password": PW})
+        st, data, r = self.post("/api/auth/setup", {"user": "Owner", "password": PW, "email": RECOVERY})
         cookie = r.getheader("Set-Cookie")
         self.assertIn("HttpOnly", cookie)
         self.assertIn("SameSite=Strict", cookie)
         self.assertNotIn("Secure", cookie)                                     # http://localhost
-        self.assertEqual(self.post("/api/auth/setup", {"user": "x", "password": PW + "x"})[0], 409)
+        self.assertEqual(self.post("/api/auth/setup", {"user": "x", "password": PW + "x", "email": RECOVERY})[0], 409)
         self.assertEqual(oct((Path(server.DATA) / "auth.json").stat().st_mode & 0o777), "0o600")
         saved = (Path(server.DATA) / "auth.json").read_text()
         self.assertNotIn(PW, saved)
         self.assertNotIn(self.token(r), saved)                                 # sessions only as hashes
 
     def test_setup_rules(self):
-        self.post("/api/extensions", {"action": "install", "id": "signin"})
         self.assertEqual(self.post("/api/auth/setup", {"user": "Owner", "password": "short"})[0], 400)
-        self.assertEqual(self.post("/api/auth/setup", {"user": "a<b>", "password": PW})[0], 400)
-        self.off()
-        self.assertEqual(self.post("/api/auth/setup", {"user": "Owner", "password": PW})[0], 400)  # not installed
+        self.assertEqual(self.post("/api/auth/setup", {"user": "a<b>", "password": PW, "email": RECOVERY})[0], 400)
+        self.assertEqual(self.post("/api/auth/setup", {"user": "Owner", "password": PW})[0], 400)       # an email is needed
+        self.assertEqual(self.post("/api/auth/setup", {"user": "Owner", "password": PW, "email": "a@b\r\nBcc: x@y.z"})[0], 400)
+        self.assertFalse(server.AUTH.has_account())
 
     def test_everything_locked_without_a_session(self):
         self.req("PUT", "/api/docs/Secret", b"top secret")
@@ -174,7 +189,7 @@ class AuthTest(unittest.TestCase):
                                    ("GET", "/api/extensions", None), ("PUT", "/api/docs/Secret", b"x"), ("DELETE", "/api/docs/Secret", None),
                                    ("POST", "/api/rename", {"from": "Secret", "to": "S"}), ("POST", "/api/media", b"x"),
                                    ("POST", "/api/extensions", {"action": "remove", "id": "signin"}),
-                                   ("POST", "/api/auth/totp", {"action": "start"}), ("POST", "/api/auth/remove", {"password": PW})]:
+                                   ("POST", "/api/auth/totp", {"action": "start"})]:
             st, data, _ = self.req(method, path, body)
             self.assertEqual((st, data.get("signin")), (401, True), f"{method} {path}")
             st, _, _ = self.req(method, path, body, cookie="made-up-token")
@@ -187,7 +202,7 @@ class AuthTest(unittest.TestCase):
         st, page, r = self.req("GET", "/static/index.html", write=False)
         self.assertNotIn(b"app.js", page)
         self.assertIn("frame-ancestors 'none'", r.getheader("Content-Security-Policy"))
-        for path in ("/static/app.css", "/static/theme-boot.js", "/ext/signin/login.js", "/favicon.ico", "/api/auth/state"):
+        for path in ("/static/app.css", "/static/theme-boot.js", "/static/signin/login.js", "/favicon.ico", "/api/auth/state"):
             self.assertEqual(self.req("GET", path, write=False)[0], 200, path)
         self.assertEqual(self.req("GET", "/api/docs/Secret", cookie=self.cookie)[1], b"top secret")
         self.assertIn(b"app.js", self.req("GET", "/", cookie=self.cookie, write=False)[1])
@@ -221,23 +236,36 @@ class AuthTest(unittest.TestCase):
             st, data, _ = self.req("GET", path, write=False)
             self.assertIn(st, (400, 401), path)
             self.assertNotIn(b"top secret", data if isinstance(data, bytes) else json.dumps(data).encode(), path)
-        # signed in, a dotted path can't skip the password check for removing Sign in
-        st, _, _ = self.post("/api/x/../extensions", {"action": "remove", "id": "signin"}, self.cookie)
-        self.assertEqual(st, 400)
-        self.assertTrue(server.AUTH.has_account())
 
-    def test_failed_removal_keeps_the_account(self):
-        from unittest import mock
+    def test_only_the_account_decides_never_the_extensions_list(self):
+        """Sign in was an extension until 2026-12-22: what the list says about it must not open the lock."""
         self.setup_account()
-        with mock.patch.object(server.CORE_PROC, "ensure", side_effect=RuntimeError("core is starting")):
-            st, _, r = self.post("/api/extensions", {"action": "remove", "id": "signin", "password": PW}, self.cookie)
-        self.assertEqual(st, 503)
-        self.assertTrue(server.AUTH.has_account(), "the core did not remove the add-on: the account stays")
-        self.assertIsNone(r.getheader("Set-Cookie"))
-        st, _, r = self.post("/api/extensions", {"action": "remove", "id": "signin", "password": PW}, self.cookie)
-        self.assertEqual(st, 200)
-        self.assertFalse(server.AUTH.has_account())
-        self.assertIn("Max-Age=0", r.getheader("Set-Cookie"))
+        lst = Path(server.DATA) / "extensions.json"
+        for old in ('{"installed": {"signin": {"version": "1.0.0"}}}', '{"installed": {}}', "broken", None):
+            lst.unlink(missing_ok=True)
+            if old is not None:
+                lst.write_text(old)
+            self.assertEqual(self.req("GET", "/api/docs")[0], 401, old)
+        self.assertEqual(self.post("/api/extensions", {"action": "remove", "id": "signin"})[0], 401)
+        self.post("/api/extensions", {"action": "remove", "id": "signin"}, self.cookie)
+        self.assertEqual(self.req("GET", "/api/docs")[0], 401, "removing the old extension changes nothing")
+        ids = [x["id"] for x in self.req("GET", "/api/extensions", cookie=self.cookie)[1]["extensions"]]
+        self.assertNotIn("signin", ids)
+
+    def test_a_damaged_account_file_stays_locked(self):
+        # regression: an unreadable auth.json opened Verso to everyone, 2026-12-22
+        self.setup_account()
+        (Path(server.DATA) / "auth.json").write_text("{half a fi")
+        self.assertEqual(self.req("GET", "/api/docs")[0], 401)
+        self.assertEqual(self.post("/api/auth/setup", {"user": "Eve", "password": PW, "email": RECOVERY})[0], 409)
+        server.AUTH.reset()
+        self.assertEqual(self.req("GET", "/api/docs")[0], 200)
+
+    def test_the_editor_brings_the_account_button_by_itself(self):
+        page = self.req("GET", "/", write=False)[1]
+        for f in (b"/static/signin/signin.js", b"/static/signin/people.js", b"/static/signin/signin.css"):
+            self.assertIn(f, page)
+            self.assertEqual(self.req("GET", f.decode(), write=False)[0], 200)
 
     def test_login_with_password_only(self):
         self.setup_account()
@@ -419,6 +447,313 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(self.post("/api/auth/email", {"action": "smtp", "smtp": self.smtp()}, self.cookie)[0], 403)
         self.assertEqual(self.post("/api/auth/email", {"action": "smtp", "smtp": self.smtp(), "password": PW}, self.cookie)[0], 200)
 
+    def email_on(self, reset=True):
+        self.assertEqual(self.post("/api/auth/email", {"action": "smtp", "smtp": self.smtp()}, self.cookie)[0], 200)
+        server.AUTH.pending.clear()
+        self.assertEqual(self.post("/api/auth/email", {"action": "start", "address": "me@example.com"}, self.cookie)[0], 200)
+        st, data, _ = self.post("/api/auth/email", {"action": "confirm", "code": self.code_in_last_mail()}, self.cookie)
+        self.assertEqual(st, 200, data)
+        if reset:
+            self.assertEqual(self.post("/api/auth/email", {"action": "reset", "on": True, "password": PW}, self.cookie)[0], 200)
+        return data["backup"]
+
+    def forgot(self, user="owner", mails=1):
+        """Ask for a reset code; the email goes out in the background, so wait for `mails` more of them."""
+        server.AUTH.forgot_reset()
+        want = len(Sink.mails) + mails
+        out = self.post("/api/auth/forgot", {"user": user})
+        for _ in range(100):
+            if len(Sink.mails) >= want:
+                break
+            time.sleep(0.02)
+        return out
+
+    def wait_mails(self, n=0.3):
+        time.sleep(n)
+
+    def test_forgot_password_by_email(self):
+        self.setup_account()
+        other = self.token(self.login()[2])
+        self.email_on()
+        Sink.mails.clear()
+        # a wrong name gets the same answer, but no email
+        st, data, _ = self.forgot("someone else", mails=0)
+        self.assertEqual((st, data["ok"]), (200, True))
+        self.wait_mails()
+        self.assertEqual(Sink.mails, [])
+        st, data, _ = self.forgot()
+        self.assertEqual((st, data["ok"]), (200, True))
+        self.assertIn("Subject: Verso password reset code: ", Sink.mails[-1])
+        self.assertIn("To: " + RECOVERY, Sink.mails[-1])                      # the recovery address, not the codes one
+        code = self.code_in_last_mail()
+        wrong = "999999" if code != "999999" else "111111"
+        new = "a brand new password"
+        # too short, wrong code, wrong name: refused
+        self.assertEqual(self.post("/api/auth/reset", {"user": "owner", "code": code, "password": "short"})[0], 400)
+        self.assertEqual(self.post("/api/auth/reset", {"user": "owner", "code": wrong, "password": new})[0], 401)
+        server.AUTH.wait_until = 0
+        self.assertEqual(self.post("/api/auth/reset", {"user": "nobody", "code": code, "password": new})[0], 401)
+        server.AUTH.wait_until = 0
+        st, data, r = self.post("/api/auth/reset", {"user": "Owner", "code": code, "password": new})
+        self.assertEqual((st, data), (200, {"ok": True}))
+        self.assertIsNone(self.token(r))                                       # not signed in by it
+        # every device signed out, old password gone, the code works once
+        self.assertEqual(self.req("GET", "/api/docs", cookie=other)[0], 401)
+        self.assertEqual(self.req("GET", "/api/docs", cookie=self.cookie)[0], 401)
+        self.assertEqual(self.login()[0], 401)
+        server.AUTH.wait_until = 0
+        self.assertEqual(self.login(password=new)[1]["methods"], ["email"])   # the second step still asked
+        self.assertEqual(self.post("/api/auth/reset", {"user": "owner", "code": code, "password": "another new password"})[0], 401)
+
+    def own_mail_server(self):
+        self.assertEqual(self.post("/api/auth/email", {"action": "smtp", "smtp": self.smtp()}, self.cookie)[0], 200)
+
+    def test_reset_with_only_a_password(self):
+        """No second step at all: the recovery address given at set-up is enough, as the owner chose."""
+        self.setup_account()
+        self.own_mail_server()
+        self.assertEqual(self.req("GET", "/api/auth/state", cookie=self.cookie)[1]["email"]["recovery"], RECOVERY)
+        self.assertEqual(self.forgot()[0], 200)
+        self.assertIn("To: " + RECOVERY, Sink.mails[-1])
+        st, _, _ = self.post("/api/auth/reset", {"user": "owner", "code": self.code_in_last_mail(), "password": "a brand new password"})
+        self.assertEqual(st, 200)
+        self.assertEqual(self.login(password="a brand new password")[1], {"ok": True})
+
+    def test_old_account_without_a_recovery_address(self):
+        self.setup_account()
+        a = server.AUTH.load()
+        a.pop("recovery")
+        a["email"].pop("reset")
+        server.AUTH.save(a)
+        st, data, _ = self.forgot(mails=0)
+        self.assertEqual(st, 400)
+        self.assertIn("reset-password", data["error"])
+
+    def test_changing_the_recovery_address(self):
+        self.setup_account()
+        self.own_mail_server()
+        self.assertEqual(self.forgot()[0], 200)
+        old_code = self.code_in_last_mail()
+        new = {"action": "start", "address": "new@example.com"}
+        self.assertEqual(self.post("/api/auth/recovery", new, self.cookie)[0], 403)                 # needs the password
+        self.assertEqual(self.post("/api/auth/recovery", {**new, "password": "wrong"}, self.cookie)[0], 403)
+        self.assertEqual(self.post("/api/auth/recovery", {**new, "address": "not an address", "password": PW}, self.cookie)[0], 400)
+        self.assertEqual(self.post("/api/auth/recovery", {**new, "password": PW}, self.cookie)[0], 200)
+        self.assertIn("To: new@example.com", Sink.mails[-1])
+        self.assertIn("Subject: Verso recovery address code: ", Sink.mails[-1])
+        code = self.code_in_last_mail()
+        self.assertEqual(self.post("/api/auth/recovery", {"action": "confirm", "code": "999999" if code != "999999" else "111111"}, self.cookie)[0], 400)
+        self.assertEqual(self.req("GET", "/api/auth/state", cookie=self.cookie)[1]["email"]["recovery"], RECOVERY)   # not yet
+        self.assertEqual(self.post("/api/auth/recovery", {"action": "confirm", "code": code}, self.cookie)[0], 200)
+        self.assertEqual(self.req("GET", "/api/auth/state", cookie=self.cookie)[1]["email"]["recovery"], "new@example.com")
+        # a code sent to the old address stops working
+        server.AUTH.wait_until = 0
+        self.assertEqual(self.post("/api/auth/reset", {"user": "owner", "code": old_code, "password": "a brand new password"})[0], 401)
+        self.assertEqual(self.forgot()[0], 200)
+        self.assertIn("To: new@example.com", Sink.mails[-1])
+
+    def test_owner_resets_password_on_the_server(self):
+        self.setup_account()
+        self.totp_on()
+        with unittest.mock.patch("getpass.getpass", side_effect=["short", "short"]), unittest.mock.patch("builtins.print") as said:
+            self.assertEqual(server.reset_password(), 1)
+        self.assertIn("at least", said.call_args[0][0])
+        with unittest.mock.patch("getpass.getpass", side_effect=["the owner's new one", "the owner's new one"]), \
+                unittest.mock.patch("builtins.print"):
+            self.assertEqual(server.reset_password(), 0)
+        self.assertEqual(self.req("GET", "/api/docs", cookie=self.cookie)[0], 401)          # every device signed out
+        self.assertEqual(self.login()[0], 401)
+        server.AUTH.wait_until = 0
+        self.assertEqual(self.login(password="the owner's new one")[1]["methods"], ["totp"])   # second step kept
+
+    def test_owner_resets_second_steps_on_the_server(self):
+        self.setup_account()
+        self.totp_on()
+        self.email_on()
+        with unittest.mock.patch("builtins.print") as said:
+            self.assertEqual(server.reset_second_steps(), 0)
+        self.assertIn("password only", said.call_args[0][0])
+        a = server.AUTH.load()
+        self.assertEqual((a["totp"]["on"], a["totp"]["secret"], a["email"]["on"], a["passkey"]["keys"], a["backup"], a["sessions"]),
+                         (False, "", False, [], [], {}))
+        self.assertEqual(a["recovery"], RECOVERY)                              # the recovery address stays
+        self.assertEqual(self.login()[1], {"ok": True})
+
+    def test_recovery_address_from_set_up_works_only_once_proven(self):
+        self.setup_account(confirm=False)
+        self.own_mail_server()
+        state = self.req("GET", "/api/auth/state", cookie=self.cookie)[1]["email"]
+        self.assertEqual((state["recovery"], state["recoveryOk"]), (RECOVERY, False))
+        Sink.mails.clear()
+        self.assertEqual(self.forgot(mails=0)[0], 400)                         # a typo'd address gets nothing
+        self.assertEqual(Sink.mails, [])
+        self.assertEqual(self.post("/api/auth/recovery", {"action": "start", "address": RECOVERY, "password": PW}, self.cookie)[0], 200)
+        self.assertEqual(self.post("/api/auth/recovery", {"action": "confirm", "code": self.code_in_last_mail()}, self.cookie)[0], 200)
+        self.assertTrue(self.req("GET", "/api/auth/state", cookie=self.cookie)[1]["email"]["recoveryOk"])
+        self.assertEqual(self.forgot()[0], 200)
+
+    def test_no_reset_without_a_way_to_send_mail(self):
+        self.setup_account()
+        with unittest.mock.patch.object(auth, "MAILER", ""):
+            st, data, _ = self.forgot(mails=0)
+            self.assertEqual(st, 400)
+            self.assertEqual(server.AUTH.forgot_sends, [])
+
+    def test_same_mailbox_for_codes_and_recovery_needs_a_backup_code(self):
+        """Email codes going to the recovery mailbox: that mailbox alone must not be enough."""
+        self.setup_account()
+        self.own_mail_server()
+        server.AUTH.pending.clear()
+        self.assertEqual(self.post("/api/auth/email", {"action": "start", "address": RECOVERY}, self.cookie)[0], 200)
+        backup = self.post("/api/auth/email", {"action": "confirm", "code": self.code_in_last_mail()}, self.cookie)[1]["backup"]
+        self.assertEqual(self.forgot()[0], 200)
+        code, new = self.code_in_last_mail(), "a brand new password"
+        st, data, _ = self.post("/api/auth/reset", {"user": "owner", "code": code, "password": new})
+        self.assertEqual((st, data.get("second")), (401, True))
+        self.assertIn("backup", data["error"])
+        self.assertEqual(self.post("/api/auth/reset", {"user": "owner", "code": code, "password": new, "second": backup[0]})[0], 200)
+
+    def test_server_commands_end_what_the_running_server_holds(self):
+        """reset-password runs in another process: the server must drop its half-done sign-ins and reset codes."""
+        self.setup_account()
+        self.own_mail_server()
+        self.totp_on()
+        ticket = self.login()[1]["ticket"]
+        self.assertEqual(self.forgot()[0], 200)
+        code = self.code_in_last_mail()
+        with unittest.mock.patch("getpass.getpass", side_effect=["the owner's new one"] * 2), unittest.mock.patch("builtins.print"):
+            self.assertEqual(server.reset_password(), 0)
+        st, data, _ = self.post("/api/auth/verify", {"ticket": ticket, "method": "backup", "code": "AAAAA-AAAAA"})
+        self.assertEqual((st, data.get("restart")), (401, True))
+        server.AUTH.wait_until = 0
+        self.assertEqual(self.post("/api/auth/reset", {"user": "owner", "code": code, "password": "attacker's password"})[0], 401)
+
+    def test_auth_file_lock_is_shared_between_processes(self):
+        import fcntl
+        self.setup_account()
+        other = auth.Auth(server.DATA)
+        with other.lock:
+            with open(server.DATA / "auth.json.lock", "a") as f:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_forgot_password_limits(self):
+        self.setup_account()
+        self.email_on()
+        Sink.mails.clear()
+        self.assertEqual(self.forgot()[0], 200)
+        # 30 s between emails: the same answer, but no second email (an answer that differed would give the name away)
+        self.assertEqual(self.post("/api/auth/forgot", {"user": "owner"})[0], 200)
+        self.wait_mails()
+        self.assertEqual(len(Sink.mails), 1)
+        # wrong names never use up the owner's emails
+        server.AUTH.forgot_reset()
+        for _ in range(auth.RESET_MAX + 1):
+            self.assertEqual(self.post("/api/auth/forgot", {"user": "nobody"})[0], 200)
+        server.AUTH.forgot_last = 0
+        self.assertEqual(self.post("/api/auth/forgot", {"user": "owner"})[0], 200)
+        self.wait_mails()
+        self.assertEqual(len(Sink.mails), 2)
+        # a code dies after FREE_TRIES wrong tries
+        code = self.code_in_last_mail()
+        wrong = "999999" if code != "999999" else "111111"
+        for _ in range(auth.FREE_TRIES):
+            server.AUTH.wait_until = 0
+            self.post("/api/auth/reset", {"user": "owner", "code": wrong, "password": "a brand new password"})
+        server.AUTH.wait_until = 0
+        self.assertEqual(self.post("/api/auth/reset", {"user": "owner", "code": code, "password": "a brand new password"})[0], 401)
+        # wrong tries share the sign-in lockout
+        server.AUTH.wait_until = time.time() + 60
+        self.assertEqual(self.post("/api/auth/reset", {"user": "owner", "code": code, "password": "a brand new password"})[0], 429)
+        server.AUTH.wait_until = 0
+        # an old code runs out
+        self.assertEqual(self.forgot()[0], 200)
+        server.AUTH.forgot["t"] -= auth.CODE_TTL + 1
+        st, data, _ = self.post("/api/auth/reset", {"user": "owner", "code": self.code_in_last_mail(), "password": "a brand new password"})
+        self.assertEqual(st, 401)
+        server.AUTH.wait_until = 0
+        self.assertEqual(self.login()[1]["methods"], ["email"])                # password unchanged
+
+    def test_forgot_password_needs_the_other_second_step_too(self):
+        self.setup_account()
+        backup = self.email_on()
+        secret, _ = self.totp_on()
+        self.assertEqual(self.forgot()[0], 200)
+        code, new = self.code_in_last_mail(), "a brand new password"
+        st, data, _ = self.post("/api/auth/reset", {"user": "owner", "code": code, "password": new})
+        self.assertEqual(st, 401)
+        self.assertEqual(data.get("second"), True)                            # asks for an app or backup code
+        server.AUTH.wait_until = 0
+        self.assertEqual(self.post("/api/auth/reset", {"user": "owner", "code": code, "password": new, "second": "000000"})[0], 401)
+        server.AUTH.wait_until = 0
+        st, _, _ = self.post("/api/auth/reset", {"user": "owner", "code": code, "password": new, "second": backup[0]})
+        self.assertEqual(st, 200)
+        self.assertEqual(server.AUTH.load()["backup"].count(auth.sha(auth.norm_backup(backup[0]))), 0)   # spent
+        # and with an app code
+        self.assertEqual(self.forgot()[0], 200)
+        app = auth.hotp(auth.totp_secret_bytes(secret), int(time.time() // 30) + 1)
+        st, _, _ = self.post("/api/auth/reset", {"user": "owner", "code": self.code_in_last_mail(), "password": "third password here", "second": app})
+        self.assertEqual(st, 200)
+        self.assertEqual(self.login(password="third password here")[0], 200)
+
+    def test_forgot_password_off_until_turned_on(self):
+        """Accounts made before this (no "reset" saved) must not get it switched on silently."""
+        self.setup_account()
+        self.email_on(reset=False)
+        a = server.AUTH.load()
+        a["email"].pop("reset", None)
+        a.pop("recovery", None)
+        server.AUTH.save(a)
+        self.assertFalse(self.req("GET", "/api/auth/state", cookie=self.cookie)[1]["email"]["reset"])
+        Sink.mails.clear()
+        self.assertEqual(self.forgot(mails=0)[0], 400)
+        self.wait_mails()
+        self.assertEqual(Sink.mails, [])
+
+    def test_forgot_password_answer_never_gives_the_name_away(self):
+        self.setup_account()
+        self.email_on()
+        with unittest.mock.patch.object(auth, "send_mail", side_effect=OSError("mail server down")):
+            self.assertEqual(self.forgot("owner", mails=0)[1], self.forgot("nobody", mails=0)[1])
+            self.assertEqual(self.forgot("owner", mails=0)[0], 200)
+
+    def test_reset_code_dies_when_the_owner_acts(self):
+        self.setup_account()
+        self.email_on()
+        for act in ({"action": "reset", "on": False}, "password"):
+            if act == "password":
+                self.post("/api/auth/email", {"action": "reset", "on": True, "password": PW}, self.cookie)
+            self.assertEqual(self.forgot()[0], 200)
+            code = self.code_in_last_mail()
+            if act == "password":
+                self.assertEqual(self.post("/api/auth/password", {"current": PW, "new": "changed by the owner"}, self.cookie)[0], 200)
+            else:
+                self.assertEqual(self.post("/api/auth/email", act, self.cookie)[0], 200)
+                self.post("/api/auth/email", {"action": "reset", "on": True, "password": PW}, self.cookie)
+            server.AUTH.wait_until = 0
+            self.assertEqual(self.post("/api/auth/reset", {"user": "owner", "code": code, "password": "the attacker's one"})[0], 401)
+
+    def test_reset_guesses_without_a_code_do_not_lock_the_owner_out(self):
+        self.setup_account()
+        self.email_on()
+        for _ in range(auth.FREE_TRIES + 2):
+            self.assertEqual(self.post("/api/auth/reset", {"user": "a", "code": "0", "password": "xxxxxxxxxxxx"})[0], 401)
+        self.assertEqual(server.AUTH.wait(), 0)
+
+    def test_forgot_password_can_be_turned_off(self):
+        self.setup_account()
+        self.email_on()
+        self.assertEqual(self.post("/api/auth/email", {"action": "reset", "on": False}, self.cookie)[0], 200)
+        self.assertFalse(self.req("GET", "/api/auth/state", cookie=self.cookie)[1]["email"]["reset"])
+        Sink.mails.clear()
+        st, data, _ = self.forgot(mails=0)
+        self.assertEqual(st, 400)
+        self.assertEqual(Sink.mails, [])
+        # turning it back on is a weakening: needs the password
+        self.assertEqual(self.post("/api/auth/email", {"action": "reset", "on": True}, self.cookie)[0], 403)
+        self.assertEqual(self.post("/api/auth/email", {"action": "reset", "on": True, "password": PW}, self.cookie)[0], 200)
+        self.assertEqual(self.forgot()[0], 200)
+
     def test_mail_server_down(self):
         self.setup_account()
         dead = {**self.smtp(), "port": 1}
@@ -426,6 +761,54 @@ class AuthTest(unittest.TestCase):
         st, data, _ = self.post("/api/auth/email", {"action": "test", "address": "me@example.com"}, self.cookie)
         self.assertEqual(st, 502)
         self.assertEqual(data["error"], auth.MAIL_FAILED)
+
+    def test_mail_service(self):
+        """No mail server saved = Verso's mail service: setup, test and sign-in codes all go through it."""
+        self.setup_account()
+        self.limits.addresses.clear()
+        state = self.req("GET", "/api/auth/state", cookie=self.cookie)[1]
+        self.assertEqual((state["email"]["smtp"], state["email"]["service"]), (None, "127.0.0.1"))
+        self.assertEqual(self.post("/api/auth/email", {"action": "test", "address": "me@example.com"}, self.cookie)[0], 200)
+        self.assertIn("Subject: Verso: test email", Sink.mails[-1])
+        self.assertIn("From: Verso <no-reply@versoeditor.co.za>", Sink.mails[-1])
+        server.AUTH.pending.clear()
+        self.assertEqual(self.post("/api/auth/email", {"action": "start", "address": "me@example.com"}, self.cookie)[0], 200)
+        self.assertIn("Subject: Verso code: ", Sink.mails[-1])
+        self.assertEqual(self.post("/api/auth/email", {"action": "confirm", "code": self.code_in_last_mail()}, self.cookie)[0], 200)
+        ticket = self.login()[1]["ticket"]
+        self.assertEqual(self.post("/api/auth/email-code", {"ticket": ticket})[0], 200)
+        self.assertIn("Subject: Verso sign-in code: ", Sink.mails[-1])
+        self.assertEqual(self.post("/api/auth/verify", {"ticket": ticket, "method": "email", "code": self.code_in_last_mail()})[0], 200)
+        # the service's limit (3 a day per address here) reaches the user in its own words
+        ticket = self.login()[1]["ticket"]
+        st, data, _ = self.post("/api/auth/email-code", {"ticket": ticket})
+        self.assertEqual(st, 429)
+        self.assertEqual(data["error"], mailer.REFUSED["address"])
+        # own mail server, then back to the service (email codes are on: needs the password)
+        self.assertEqual(self.post("/api/auth/email", {"action": "smtp", "smtp": self.smtp(), "password": PW}, self.cookie)[0], 200)
+        self.assertEqual(self.post("/api/auth/email", {"action": "smtp", "smtp": {"service": True}}, self.cookie)[0], 403)
+        self.assertEqual(self.post("/api/auth/email", {"action": "smtp", "smtp": {"service": True}, "password": PW}, self.cookie)[0], 200)
+        self.assertIsNone(self.req("GET", "/api/auth/state", cookie=self.cookie)[1]["email"]["smtp"])
+        # the service turned off later: a clear answer, not "the mail server said no"
+        with unittest.mock.patch.object(auth, "MAILER", ""):
+            ticket = self.login()[1]["ticket"]
+            st, data, _ = self.post("/api/auth/email-code", {"ticket": ticket})
+            self.assertEqual((st, data["error"]), (503, auth.MAIL_SERVICE_OFF))
+
+    def test_mail_service_off(self):
+        self.setup_account()
+        with unittest.mock.patch.object(auth, "MAILER", ""):
+            state = self.req("GET", "/api/auth/state", cookie=self.cookie)[1]
+            self.assertEqual(state["email"]["service"], "")
+            self.assertEqual(self.post("/api/auth/email", {"action": "smtp", "smtp": {"service": True}}, self.cookie)[0], 400)
+            self.assertEqual(self.post("/api/auth/email", {"action": "test", "address": "me@example.com"}, self.cookie)[0], 400)
+        self.assertEqual(Sink.mails, [])
+
+    def test_mail_service_setting(self):
+        for value, want in [("", auth.MAILER_DEFAULT), ("off", ""), ("OFF", ""), ("https://mail.example.com/", "https://mail.example.com"),
+                            ("http://127.0.0.1:9000", "http://127.0.0.1:9000"), ("http://mail.example.com", ""), ("ftp://x", "")]:
+            with unittest.mock.patch.dict(os.environ, {"VERSO_MAILER": value}):
+                self.assertEqual(auth.mail_service(), want, value)
 
     # -------------------------------------------------------------- passkeys
     def lh(self):
@@ -538,21 +921,12 @@ class AuthTest(unittest.TestCase):
         server.AUTH.save(a)
         self.assertEqual(self.req("GET", "/api/docs", cookie=self.cookie)[0], 401)
 
-    def test_removing_needs_the_password(self):
+    def test_the_app_cannot_turn_sign_in_off(self):
+        # sign-in is part of the web app (user, 2026-12-22): only the server's owner can reset it, on the server
         self.setup_account()
-        body = {"action": "remove", "id": "signin"}
-        self.assertEqual(self.post("/api/extensions", body, self.cookie)[0], 403)
-        self.assertEqual(self.post("/api/extensions", {**body, "password": "wrong"}, self.cookie)[0], 403)
-        st, _, r = self.post("/api/extensions", {**body, "password": PW}, self.cookie)
-        self.assertEqual(st, 200)
-        self.assertIn("Max-Age=0", r.getheader("Set-Cookie"))
-        self.assertFalse((Path(server.DATA) / "auth.json").exists())
-        self.assertEqual(self.req("GET", "/api/docs")[0], 200)                 # open again
-        # and from the settings
-        self.setup_account()
-        self.assertEqual(self.post("/api/auth/remove", {"password": "wrong"}, self.cookie)[0], 403)
-        self.assertEqual(self.post("/api/auth/remove", {"password": PW}, self.cookie)[0], 200)
-        self.assertNotIn("signin", server.load_installed()["installed"])
+        self.assertEqual(self.post("/api/auth/remove", {"password": PW}, self.cookie)[0], 404)
+        self.assertTrue((Path(server.DATA) / "auth.json").exists())
+        self.assertEqual(self.req("GET", "/api/docs")[0], 401)
 
     def test_reset_command(self):
         self.setup_account()
@@ -561,10 +935,6 @@ class AuthTest(unittest.TestCase):
         self.assertIn("Sign-in removed", said.call_args[0][0])
         self.assertEqual(self.req("GET", "/api/docs")[0], 200)
         self.assertFalse(server.AUTH.has_account())
-
-    def test_only_offered_to_the_web_app(self):
-        m = json.loads((server.HERE / "extensions" / "signin" / "manifest.json").read_text())
-        self.assertEqual(m["platforms"], ["web"])
 
 
 class AuthUnitTest(unittest.TestCase):

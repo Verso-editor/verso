@@ -13,7 +13,7 @@
   const ol = el('ol', { className: 'dt-outline-list' });
   const outline = el('aside', { className: 'dt-outline', id: 'dtOutline', hidden: localStorage.getItem('verso.desktop.outline') !== '1' },
     el('p', { className: 'dt-side-head', textContent: 'Outline' }), ol);
-  $('editorPane').before(outline);
+  $('work').before(outline);
   let heads = [];
 
   /** Headings with their line numbers, skipping code/html/css blocks (a # there is not a heading). */

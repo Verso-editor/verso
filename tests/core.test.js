@@ -26,7 +26,7 @@ function client(dir) {
 }
 const LOCKED = 'locked: verso 1\nThis page is locked with a password. Open it in Verso to read it.\ndata: eyJ2IjoxfQ==\n';
 
-test('add-on manifests: only well-formed ones, and Sign in only for the web app', () => {
+test('add-on manifests: only well-formed ones; sign-in is part of the web app and never in the desktop app', () => {
   const d = tmp();
   const mk = (name, m) => { fs.mkdirSync(path.join(d, name)); fs.writeFileSync(path.join(d, name, 'manifest.json'), JSON.stringify(m)); return readManifest(path.join(d, name)); };
   const face = [{ id: 'f', families: ['F'] }];
@@ -38,8 +38,11 @@ test('add-on manifests: only well-formed ones, and Sign in only for the web app'
   fs.mkdirSync(path.join(d, 'broken')); fs.writeFileSync(path.join(d, 'broken', 'manifest.json'), '{nope');
   assert.strictEqual(readManifest(path.join(d, 'broken')), null);
   const lib = new Store(tmp()), catalog = path.join(__dirname, '..', 'extensions');
-  assert.ok(makeExtensions(catalog, lib, 'web').catalog().signin);
-  assert.ok(!makeExtensions(catalog, lib, 'desktop').catalog().signin);
+  const page = '<!-- verso:extensions --><!-- verso:extension-scripts -->';
+  assert.ok(!makeExtensions(catalog, lib, 'web').catalog().signin);
+  assert.match(makeExtensions(catalog, lib, 'web').indexHtml(page), /signin\/signin\.js/);
+  assert.doesNotMatch(makeExtensions(catalog, lib, 'desktop').indexHtml(page), /signin/);
+  assert.strictEqual(mk('webonly', { id: 'webonly', kind: 'tool', platforms: ['web'] }), null, 'readManifest is for the desktop unless told');
   assert.ok(makeExtensions(catalog, lib, 'web').loginHtml().includes('login.js'));
 });
 
@@ -101,10 +104,14 @@ test('core/serve.js answers only with its token, and stops when its stdin closes
   });
   assert.strictEqual((await get('/api/docs'))[0], 403);
   assert.strictEqual((await get('/api/docs', { 'X-Verso-Core': 'k'.repeat(63) + 'x' }))[0], 403);
-  const [st, body] = await get('/api/docs', { 'X-Verso-Core': token });
+  assert.strictEqual((await get('/api/docs', { 'X-Verso-Core': token }))[0], 401, 'nobody signed in');
+  assert.strictEqual((await get('/api/docs', { 'X-Verso-Core': token, 'X-Verso-User': 'u0123456789ab' }))[0], 401, 'not on the list');
+  assert.strictEqual((await get('/', { 'X-Verso-Core': token }))[0], 401);
+  const mine = { 'X-Verso-Core': token, 'X-Verso-User': 'owner' };
+  const [st, body] = await get('/api/docs', mine);
   assert.deepStrictEqual([st, JSON.parse(body)], [200, []]);
   for (const bad of ['/static/../api/docs', '/static/%2e%2e/api/docs', '/static\\..\\api/docs']) assert.strictEqual((await get(bad, { 'X-Verso-Core': token }))[0], 400, bad);
-  const [st2, html, h] = await get('/', { 'X-Verso-Core': token });
+  const [st2, html, h] = await get('/', mine);
   assert.ok(st2 === 200 && html.includes('<html') && h['content-security-policy'].includes("frame-ancestors 'none'"));
   const exited = new Promise(resolve => child.once('exit', resolve));
   child.stdin.end();

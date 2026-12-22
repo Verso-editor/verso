@@ -3,14 +3,18 @@
   "name": "Sync",
   "version": "1.0.0",
   "kind": "tool",
-  "summary": "Keep your pages the same on all your devices",
-  "description": "Pair your devices once with a code, and your pages, folders and pins stay the same on all of them, at home or away, like Syncthing. Devices talk to each other directly, encrypted end to end: the relay that connects them passes the data on but cannot read it. When a page was changed on two devices at once, the newer text wins and the other is kept in the page's History, so nothing is lost. Deleted pages go to the Bin on the other devices.",
+  "summary": "Keep the pages you choose the same on your devices",
+  "description": "Pair your devices once with a code, then choose which folders and pages sync with each of them, or everything. They stay the same on both, at home or away, and a mark in the page list shows what has arrived. Devices talk to each other directly, encrypted end to end: the relay that connects them passes the data on but cannot read it. When a page was changed on two devices at once, the newer text wins and the other is kept in the page's History, so nothing is lost. Deleted pages go to the Bin on the other devices.",
   "author": "Verso",
   "icon": "⇅",
-  "editorCss": ["sync.css"],
-  "scripts": ["sync.js"],
+  "editorCss": [
+    "sync.css"
+  ],
+  "scripts": [
+    "sync.js"
+  ],
   "permissions": [
-    "Your pages, folders and pins are copied to the devices you pair, and only those. Pictures, History and the Bin stay on each device for now.",
+    "The folders and pages you choose, with their pictures and History, are copied to the devices you choose them for, and only those. Nothing is sent before you choose.",
     "Devices meet through a relay on the internet (relay.versoeditor.co.za unless you pick another). Everything is encrypted between your devices, so the relay cannot read it; it does see this device's internet address and when it syncs, and it keeps no logs of them.",
     "Each device gets its own key, kept in the sync folder inside your Verso data. Removing the add-on stops syncing; your pages stay where they are."
   ]

@@ -10,7 +10,7 @@ Two parts, so the web app and the desktop app share ONE copy of everything that 
     127.0.0.1 port with a random token, passes each checked request on, and restarts it if it stops.
 
 Data lives in $VERSO_DATA (default ~/Appdata/verso); see core/store.js for the layout. auth.json (the sign-in
-account) is only ever read and written here.
+account) and users.json (more people: people.py) are only ever written here; the core reads users.json.
 """
 import http.client
 import json
@@ -28,6 +28,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import auth
+import people
 
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("VERSO_DATA") or Path.home() / "Appdata" / "verso")
@@ -39,7 +40,8 @@ ALLOWED_HOSTS = {"localhost", "127.0.0.1", "[::1]"} | {
 CORE = HERE / "core" / "serve.js"
 MAX_BODY = 60 * 1024 * 1024                  # pages, uploads, JSON (the core checks its own limits too)
 MAX_RESTORE = 4 * 1024 * 1024 * 1024         # a backup to restore (no zip64: at most 4 GB)
-AUTH = auth.Auth(DATA)
+AUTH = auth.Auth(DATA)                       # the owner's sign-in; everyone else's: PEOPLE
+PEOPLE = people.People(AUTH)
 # Response headers passed back from the core (everything else it sends is about the connection).
 PASS_HEADERS = {"content-type", "content-length", "etag", "content-security-policy", "content-disposition",
                 "cache-control", "x-version", "x-modified", "x-content-type-options", "referrer-policy", "x-robots-tag"}
@@ -75,20 +77,10 @@ def load_installed():
     return {"installed": {}}
 
 
-def signin_installed():
-    # Only the installed list counts, not the catalog: if the add-on's folder went missing, the lock stays on
-    return auth.EXT_ID in load_installed()["installed"]
-
-
 def signin_on():
-    """Sign-in is enforced: the add-on is installed and its account has been made."""
-    return signin_installed() and AUTH.has_account()
-
-
-def uninstall_signin():
-    x = load_installed()
-    x["installed"].pop(auth.EXT_ID, None)
-    write_atomic(DATA / "extensions.json", json.dumps(x, indent=1, sort_keys=True).encode())
+    """Sign-in is enforced from the moment its account exists (auth.json); nothing else can turn it off.
+    A damaged auth.json locks too: `python3 server.py reset-signin` is the way out."""
+    return AUTH.path.exists() or AUTH.has_account()
 
 
 # ------------------------------------------------------------------- the core
@@ -181,12 +173,12 @@ PUBLIC_GET_PREFIXES = ("/static/", "/ext/", "/s/")   # /s/<token>: a page shared
 PUBLIC_GETS = {"/", "/favicon.ico", "/api/auth/state"}   # "/" (and /static/index.html) = the sign-in page
 
 
-class Handler(auth.AuthRoutes, BaseHTTPRequestHandler):
+class Handler(people.PeopleRoutes, auth.AuthRoutes, BaseHTTPRequestHandler):
     server_version = "Verso"
     protocol_version = "HTTP/1.1"
     AUTH = AUTH
-    signin_installed = staticmethod(signin_installed)
-    uninstall_signin = staticmethod(uninstall_signin)
+    PEOPLE = PEOPLE
+    uid = people.OWNER          # who is asking (guard); the core gets it as X-Verso-User
 
     def log_message(self, fmt, *args):
         if os.environ.get("VERSO_QUIET") != "1":
@@ -265,9 +257,18 @@ class Handler(auth.AuthRoutes, BaseHTTPRequestHandler):
             self.error(400, "bad path")
             return False
         # Sign-in (auth.py): without a session only the sign-in page and its files are answered.
-        self.sess, self.locked = None, False
+        self.sess, self.locked, self.AUTH, self.uid = None, False, AUTH, people.OWNER
         if signin_on():
-            self.sess = AUTH.session(self.cookie_token())
+            token = self.cookie_token()
+            self.AUTH = PEOPLE.by_token(token) or AUTH
+            self.sess = self.AUTH.session(token)
+            self.uid = getattr(self.AUTH, "uid", people.OWNER) if self.sess else None
+            # A tab still open from before someone else signed in with this browser: its page names and texts
+            # belong to another library, so it gets nothing and loads again (app.js api()).
+            who = self.headers.get("X-Verso-Who")
+            if self.sess and who and who != self.uid:
+                self.error(401, "Someone else is signed in now.", signin=True)
+                return False
             if not self.sess:
                 path = unquote(urlsplit(self.path).path)
                 if self.command in ("GET", "HEAD"):
@@ -301,7 +302,9 @@ class Handler(auth.AuthRoutes, BaseHTTPRequestHandler):
             conn.putrequest(self.command, path or (u.path + ("?" + u.query if u.query else "")), skip_host=True, skip_accept_encoding=True)
             conn.putheader("Host", "core")
             conn.putheader("X-Verso-Core", CORE_PROC.token)
-            for h in ("Content-Type", "X-Verso", "X-Base-Version", "X-Snapshot", "X-Filename", "If-None-Match"):
+            if self.uid:                 # nobody (signed out): the core answers only its public paths
+                conn.putheader("X-Verso-User", self.uid)
+            for h in ("Content-Type", "X-Verso", "X-Base-Version", "X-Snapshot", "X-Filename", "X-Shared-Page", "If-None-Match"):
                 if self.headers.get(h) is not None:
                     conn.putheader(h, self.headers[h])
             data = body if body is not None else None
@@ -354,6 +357,8 @@ class Handler(auth.AuthRoutes, BaseHTTPRequestHandler):
         path = self.route()
         if path.startswith("/api/auth/"):
             return self.auth_get(path)
+        if path == "/api/people":
+            return self.people_get()
         if path in ("/", "/static/index.html") and self.locked:
             return self.proxy("/__login")
         if path == "/__login":
@@ -374,39 +379,73 @@ class Handler(auth.AuthRoutes, BaseHTTPRequestHandler):
         path = self.route()
         if path.startswith("/api/auth/"):
             return self.auth_post(path)
-        if path == "/api/extensions":
-            # removing Sign in unlocks everything: only with the password (auth.py a_remove does the rest)
-            req = self.json_body()
-            if req is None:
-                return
-            if req.get("id") == auth.EXT_ID and req.get("action") == "remove" and AUTH.has_account():
-                if not self.password_ok(AUTH.load(), req):
-                    return
-
-                def removed(status):        # the account goes only once the add-on really is removed
-                    if status != 200:
-                        return {}
-                    AUTH.reset()
-                    auth.log("sign-in removed (from Extensions)")
-                    return self.cookie(None)
-                return self.proxy(body=json.dumps(req).encode(), extra=removed)
-            return self.proxy(body=json.dumps(req).encode())
+        if path == "/api/people":
+            return self.people_post()
         self.proxy()
 
 
 def reset_signin():
     """`python3 server.py reset-signin`: forgot the password or lost the phone. Removes the sign-in
-    account and the add-on (anyone who can run this can read the files anyway). Pages stay."""
+    account (anyone who can run this can read the files anyway). Pages stay."""
     had = AUTH.has_account()
     AUTH.reset()
-    uninstall_signin()
-    print("Sign-in removed: Verso opens without a password. Install Sign in again from Extensions to set it up anew."
+    print("Sign-in removed: Verso opens without a password. Set up sign-in at the top of the page makes a new account."
           if had else "There was no sign-in account. Verso opens without a password.")
+
+
+def reset_password():
+    """`python3 server.py reset-password`: the owner of the server sets a new password (asked twice, never
+    on the command line). Every device is signed out; second steps stay. Returns the exit code."""
+    import getpass
+    A = auth.Auth(DATA)               # its own: the running server notices the change through auth.json
+    with A.lock:
+        if not A.has_account():
+            print("There is no sign-in account.")
+            return 1
+    pw = getpass.getpass("New password: ")
+    if pw != getpass.getpass("The new password again: "):
+        print("The two passwords are not the same. Nothing changed.")
+        return 1
+    if not auth.MIN_PASSWORD <= len(pw) <= 1024:
+        print(f"The password needs at least {auth.MIN_PASSWORD} characters. Nothing changed.")
+        return 1
+    with A.lock:
+        a = A.load()
+        a["pw"] = auth.hash_password(pw)
+        A.end_sessions(a)
+        A.forgot_reset()
+        A.save(a)
+    print("Password changed. Every device is signed out; sign in with the new password (second steps stay as they were).")
+    return 0
+
+
+def reset_second_steps():
+    """`python3 server.py reset-2fa`: lost the phone, the passkeys and the backup codes. Turns every second
+    step off (app code, email codes, passkeys, backup codes) and signs every device out; password and
+    recovery address stay. Returns the exit code."""
+    A = auth.Auth(DATA)
+    with A.lock:
+        a = A.load()
+        if not a:
+            print("There is no sign-in account.")
+            return 1
+        a["totp"] = {"on": False, "secret": "", "last": 0}
+        a["email"]["on"] = False
+        a["passkey"] = {"on": False, "keys": []}
+        a["backup"] = []
+        A.end_sessions(a)
+        A.save(a)
+    print("Two-step sign-in is off: Verso asks for the name and password only. Turn second steps on again in Sign-in settings.")
+    return 0
 
 
 def main():
     if sys.argv[1:] == ["reset-signin"]:
         return reset_signin()
+    if sys.argv[1:] == ["reset-password"]:
+        sys.exit(reset_password())
+    if sys.argv[1:] == ["reset-2fa"]:
+        sys.exit(reset_second_steps())
     move_legacy_library()
     dirs()
     srv = ThreadingHTTPServer((HOST, PORT), Handler)

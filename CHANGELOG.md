@@ -3,6 +3,115 @@
 What changed in Verso (called Plume before 2026-12-16), newest first. From 2.1.0 on, entries go by
 version and date; older entries go by the date the change was made (those changes are in v2.0.0).
 
+## 2.3.0 - 2026-12-22
+
+- **The menus in the desktop app look like the rest of Verso.** *File*, *Edit*, *View* and the others, and the right-click
+  menu in the text, were drawn by your system. Now they have the colours and lettering of the look you picked. The
+  arrow keys go through them and from one menu to the next, and *Text size* and *Show* open beside their row.
+- The one ☰ button of a narrow web app window opens each menu beside its name too.
+- Fixed: with text selected, the bar under *Write* could go onto two lines, so it no longer lined up with *Preview*.
+- **Sync: you choose what goes to which device.** Pairing two devices only connects them now; nothing is copied until
+  you tick folders or pages. A window for that opens right after pairing, and later it is under *Sync › Choose…* or a
+  right-click on a page or folder (*Sync with …*). Each device can get something different. *Everything* keeps two
+  libraries the same, as before, and devices you paired earlier stay on that. Unticking stops the syncing and deletes
+  nothing. Both devices need this version.
+- **See what is synced**: a small mark on each page and folder. Green tick = the other device has it, yellow = on its
+  way, grey = the other device does not take it. No mark = not synced.
+- **A menu bar in the web app**: File, Edit, View, Page, Extensions and Help at the top, like the desktop app. In a
+  narrow window it folds into one ☰ button. *View › Show* hides it.
+- **To-dos** has its own button above *New page* in the page list, with the number still open.
+- **Help is behind an ⓘ now.** Tips no longer pop up when you move over a button or a setting. What has help shows a small
+  ⓘ at its side: point at it, click it or tap it. With the keyboard, Tab shows the help as before.
+- *View › Colour* no longer shows a look's own colour twice (green in Letterpress, yellow in Notebook, red in Manuscript).
+- **Notebook**: no more coloured stripe under titles and big headings, in the app and in exported pages.
+- The colours of Manuscript are further apart now (orange, yellow and green looked alike).
+- Fixed: hiding the top bar from its own *View* menu left that menu open when the bar came back.
+- Fixed: *New folder*, *Move to a folder…* and *Delete…* seemed to do nothing while the page list was hidden. It opens now.
+- **Tabs like an index book.** The page's name is now a tab on top of the page itself, in the page's own colour. In
+  the desktop app every open page has one, and the ones behind are a shade darker. Double-click the tab (or F2) to
+  rename. *Saved*, *Rename*, *History*, *Lock* and *Share* sit at the right end of the same line.
+- **Tidier top.** The feather and the word Verso above the page list are gone, and search and tags moved up into that
+  space. The button that shows or hides the page list has its own icon now.
+- **One round button for you** (web app): the first letter of your name, with a coloured dot for Sync: green = in
+  step, grey = your other devices are off, yellow = connecting or paused, red = a problem. No Sync, no dot. Sync,
+  sign-in settings, people and signing out are in its menu. On a phone it is in the top bar too. The desktop app,
+  which has no accounts, shows a round Sync button with the same dot.
+- **Pick a second colour**: *View › Colour* has seven colours besides the look's own. Each look mixes them its own
+  way (highlighter in Notebook, ink in Manuscript, solid print in Letterpress) and remembers its own choice.
+  Your pages and exports follow.
+- **Changing the look keeps your typeface.**
+- **Notebook is blue now**: a deep dark blue frame in light mode, almost black midnight blue in dark mode, and blue
+  links and keywords instead of teal.
+- **Letterpress is white in light mode**: your pages are white on a very light grey frame, so you can see where the page
+  ends, and the buttons are a darker grey. Code blocks and table headings are light grey instead of black. The black is
+  for dark mode now.
+- A long menu scrolls by itself when the window is low, instead of the whole window, and only up and down.
+- **The lines line up.** Side by side, the line under *Write* and the one under *Preview* are at the same height now, and
+  so are the ones above the two bottom bars. The formatting buttons sit under that line.
+- **No folder icon** next to folder names: their colour already sets them apart. The arrow is now a **+** (closed) or **−** (open),
+  and *New page* and *New folder* lost their +.
+- **No more shadows** around pages, menus, windows, boxes and cards, in any look. Menus and windows are a shade darker
+  than the page instead (lighter in dark mode). A picture you mark `shadow` still has one.
+- **"Not saved" is easier to see**: a filled red label instead of red text.
+- **Extensions** moved: in the desktop app it is in the menu bar (it replaces *Tools*), in the web app under *Library*.
+- **Sign-in is part of the web app now**, not an extension. Nothing changes if you already use it. If not, set it up
+  with the round 🔒 button at the top right. The button to turn sign-in off again is gone; the server owner can still
+  do it with `python3 server.py reset-signin`.
+- **AI: from greyed out to one button.** The AI menu now shows the one thing that is still missing, with a button that
+  does it: turn AI on, connect, or copy the sign-in command. A web app on its own address could not reach the AI on
+  your computer at all and wrongly said it was not running: press *Connect…*, then *Allow*, once. *AI settings* lists
+  the connected addresses, with *Disconnect*. A web app on another address can rewrite, write, convert and draw, but it
+  can't use *Ask your notes* (that reads the pages on your own computer) or change the AI settings: those work only in
+  Verso on the computer itself.
+- **Security fix in the AI helper:** a page or a request with a file name written as `@/some/file` in it could make Claude Code
+  read that file and send it along. Now the text stays text. Update the AI helper too if you installed it on its own.
+- **More than one person** (web app, *Sign in*): add people under *your name › People and groups* with
+  their name and email address. Verso emails them a one-time link; they pick their own password with it and have
+  their own pages, pictures, History and Bin. Nobody else sees them in Verso, not even the owner. If the email
+  can't be sent, Verso says why and shows the link so you can pass it on yourself.
+  They also type their own email address: it can reset a forgotten password once it is proven to be theirs.
+- **Admin or member**: an admin helps to manage the app (people, groups, extensions, lockout rules); a member
+  manages only their own pages and sign-in. Making someone an admin asks for your password. Only the owner can
+  change, pause or remove an admin, choose the mail server, or use Sync.
+- **What each person may do** is a tick box each: make and change pages, add pictures and files, share
+  pages with people here, make public links. **Groups** hold ticks too, and count for everyone in them.
+- **Share a page with people** (the *Share* window): choose for each person or group *Can read* or *Can
+  edit*. They find it under *Shared with you* in the page list. Earlier versions stay in the owner's History.
+- You can pause someone, send a new password link, or remove them. A paused person who signs in with the right
+  password is told that their access is paused. Removing never deletes pages: they move to `removed-users/` in
+  the data folder. Sync works for the owner's pages only.
+- **Look, typeface and light or dark are in the View menu** now. The separate *Theme* button is gone.
+- **Desktop: menus in the title bar.** The File, Edit, View… menus and the tool buttons share the top line of the
+  window. Alt plus the first letter of a menu still opens it (*Extensions*: Alt+X), and hiding them (*View › Show ›
+  Menus and tools*) leaves one ☰ button. Prefer the old look? *View › Use the system title bar* (asks to restart).
+- **No more outlines, in every look.** Tabs, pages in the sidebar, menus, windows, buttons and text boxes have no
+  coloured edges or lines around them. What is selected is filled in and bold instead. In your pages, boxes, cards,
+  tabs and code blocks lose their coloured edges too: cards now have a light tint of their colour. Exported pages
+  look the same as the preview. A button you write with `outline` still has one.
+- **Library and Export / Import menus in the top bar.** *From a template…*, *Today*, *Bin*
+  and *How to write in Verso* moved from the bottom of the sidebar into a new **Library** menu.
+  **Export** is now **Export / Import** and also holds *Import notes…* and *Backup and restore…*.
+  On the phone they stay in the side drawer.
+- **Hide the tag filter**: *View › Tag filter* (or right-click the sidebar) hides the row of #tag chips.
+- The "Pages" heading above the page list is gone, which leaves more room for your pages.
+- **Forgot password?** (web app, *Sign in*): setting up sign-in now asks for a recovery email, and
+  Verso sends a code to it right away to check the address. If you forget the password, the
+  *Forgot password?* link on the sign-in page emails a 6-digit code there and you choose a new password
+  with it. If an authenticator app, a passkey, or email codes to the same mailbox are on as well, it
+  also asks for an app code or a backup code, so your mailbox alone is not enough. Every device is
+  signed out afterwards. You can change the recovery email (with your password and a code) or turn
+  reset by email off under *Sign-in settings*. Accounts made before this have it off until you turn it
+  on there.
+- **The server owner can reset sign-in**: `python3 server.py reset-password` sets a new password, and
+  `python3 server.py reset-2fa` turns off the second steps (app, email codes, passkeys, backup codes)
+  when they are all lost. Both sign every device out.
+- **Codes by email with nothing to set up** (web app, *Sign in*): sign-in codes can now be sent by
+  Verso's own mail service (`smtp.versoeditor.co.za`) instead of a mail account you set up yourself.
+  It is the new standard choice under *Sign-in settings › Code by email › Send codes through*; *My own
+  mail server* still works as before, and if you already set one up, Verso keeps using it. The service
+  only sends Verso's own fixed emails, keeps no addresses or codes, and has daily limits so nobody can flood
+  an address. Details in `docs/mail.md`.
+
 ## 2.2.1 - 2026-12-20
 
 - **Save automatically, or by hand**: *View › Saving › Save automatically as you type* is on as before;

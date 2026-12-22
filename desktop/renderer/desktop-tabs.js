@@ -1,6 +1,7 @@
 /* Verso desktop - tabs: every page you open gets a tab; they come back when the app starts again.
  * Click to switch, middle-click or × to close, drag to reorder, Ctrl+Tab / Ctrl+Shift+Tab to cycle,
- * Ctrl+W closes, Ctrl+Shift+T reopens. The strip also holds the buttons for the desktop features. */
+ * Ctrl+W closes, Ctrl+Shift+T reopens. The open page's tab is the shared editor's own index tab (#docTab, with the
+ * page name in it: double-click or F2 renames); the others stand behind it. The strip also holds the buttons for the desktop features. */
 (() => {
   'use strict';
   const { P, $, el, command, run, pretty, commands } = window.Desktop;
@@ -10,12 +11,22 @@
   const persist = () => localStorage.setItem(KEY, JSON.stringify({ tabs: t.tabs, active: t.active }));
   const label = n => (n === P.GUIDE ? 'Verso guide' : n);
 
-  const strip = el('div', { className: 'dt-strip', id: 'dtStrip' });
+  const strip = $('tabRow'), docTab = $('docTab'), docName = $('docName');
+  strip.classList.add('dt-strip');
   const list = el('div', { className: 'dt-tabs', role: 'tablist', id: 'dtTabs' });
   const newBtn = el('button', { className: 'dt-new', title: 'New page (Ctrl+N)', textContent: '+', onclick: () => run('new-page') });
   const tools = el('div', { className: 'dt-tools' });
-  strip.append(list, newBtn, el('span', { className: 'dt-gap' }), tools);
-  $('main').before(strip);
+  list.append(docTab);
+  strip.prepend(list, newBtn);
+  // Verso's own title bar holds the tool buttons (desktop-titlebar.js); with the system's they end the tab row
+  if (window.Desktop.placeTools) window.Desktop.placeTools(tools);
+  else strip.append(tools);
+  // Renaming happens in the tab itself. Until then the name lets the mouse through, so the tab can be dragged.
+  docTab.ondblclick = e => { if (!e.target.closest('.dt-x')) P.startRename(); };
+  docName.addEventListener('focus', () => { docTab.draggable = false; docTab.classList.add('naming'); });
+  docName.addEventListener('blur', () => { docTab.draggable = true; docTab.classList.remove('naming'); });
+  const docX = el('button', { className: 'dt-x', title: 'Close tab (Ctrl+W)', textContent: '×' });
+  docTab.append(docX);
 
   /** Visible buttons for the desktop features (filled in by the other files through Desktop.tool). */
   function tool(id, text, extra = {}) {
@@ -27,16 +38,22 @@
   }
 
   function render() {
-    list.replaceChildren(...t.tabs.map((n, i) => {
+    // The open page's tab stays where it is in the document (moving it would end a rename): the others go around it.
+    const at = t.tabs.indexOf(t.active);
+    docTab.hidden = at < 0;
+    const made = t.tabs.map((n, i) => {
       const on = n === t.active;
       const dirty = on && n !== P.GUIDE && P.src.value !== P.state.saved;
-      const tab = el('div', { className: 'dt-tab' + (on ? ' on' : '') + (dirty ? ' dirty' : '') + (n === P.GUIDE ? ' guide' : ''), role: 'tab', title: label(n), draggable: true });
+      const tab = on ? docTab : el('div');
+      tab.className = 'dt-tab' + (on ? ' page-tab on' : '') + (dirty ? ' dirty' : '') + (n === P.GUIDE ? ' guide' : '') + (on && document.activeElement === docName ? ' naming' : '');
+      Object.assign(tab, { role: 'tab', title: label(n), draggable: !tab.classList.contains('naming') });
       tab.setAttribute('aria-selected', on);
-      tab.append(el('span', { className: 'dt-tab-name', textContent: label(n) }),
-        el('button', { className: 'dt-x', title: 'Close tab (Ctrl+W)', textContent: '×', onclick: e => { e.stopPropagation(); close(i); } }));
+      if (!on) tab.append(el('span', { className: 'dt-tab-name', textContent: label(n) }), el('button', { className: 'dt-x', title: 'Close tab (Ctrl+W)', textContent: '×' }));
+      tab.querySelector('.dt-x').onclick = e => { e.stopPropagation(); close(i); };
       tab.onclick = () => activate(n);
-      tab.onauxclick = e => { if (e.button === 1) { e.preventDefault(); close(i); } };
-      tab.oncontextmenu = e => P.contextMenu(e, () => [
+      // (in the name box, while renaming, the mouse belongs to the text: middle-click pastes, right-click is the text menu)
+      tab.onauxclick = e => { if (e.button === 1 && e.target !== docName) { e.preventDefault(); close(i); } };
+      tab.oncontextmenu = e => e.target === docName || P.contextMenu(e, () => [
         { label: 'Close tab', keys: n === t.active ? 'Ctrl+W' : '', run: () => close(t.tabs.indexOf(n)) },
         { label: 'Close the other tabs', disabled: t.tabs.length < 2, run: () => { t.tabs = [n]; activate(n); persist(); render(); } },
         { label: 'Close the tabs to the right', disabled: t.tabs.indexOf(n) === t.tabs.length - 1, run: () => {
@@ -58,7 +75,10 @@
         persist(); render();
       };
       return tab;
-    }));
+    });
+    for (const old of [...list.children]) if (old !== docTab) old.remove();
+    if (at < 0) list.append(...made);
+    else { docTab.before(...made.slice(0, at)); docTab.after(...made.slice(at + 1)); }
     list.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 

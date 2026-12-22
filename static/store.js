@@ -58,7 +58,7 @@
         : `<button class="pbtn primary" id="storeInstall">Install</button>`)
       + `</div><p class="store-desc">${esc(x.description || x.summary || '')}</p>`;
     if (x.kind === 'look' && x.typefaces) {
-      html += `<h4>Typefaces</h4><p class="store-desc">Starts in ${esc(x.typefaces[0].label || x.typefaces[0].id)}. Every look can use all of Verso's typefaces: pick one under Theme once it is installed.</p>`;
+      html += `<h4>Typefaces</h4><p class="store-desc">Made with ${esc(x.typefaces.map(t => t.label || t.id).join(' and '))} in mind. It keeps the typeface you use now; every look can use all of them (View menu).</p>`;
     }
     if (x.permissions?.length) html += `<h4>What it does with your pages</h4><ul class="store-perms">${x.permissions.map(p => `<li>${esc(p)}</li>`).join('')}</ul>`;
     if (x.requires) {
@@ -67,17 +67,15 @@
     }
     box.innerHTML = html;
     if ($('storeInstall')) $('storeInstall').onclick = () => install(x);
-    // an add-on may handle its own removal (Sign in asks for the password: extensions/signin/signin.js)
-    const hook = V.extHooks?.[x.id]?.remove;
-    if ($('storeRemove')) $('storeRemove').onclick = () => V.confirmClick($('storeRemove'), 'Remove it?', async () => { if (!hook || (await hook()) === null) remove(x); });
-    if ($('storeUse')) $('storeUse').onclick = () => { V.applyTheme(x.id); renderDetail(); toast(`Now using ${x.name}.`); };
+    if ($('storeRemove')) $('storeRemove').onclick = () => V.confirmClick($('storeRemove'), 'Remove it?', () => remove(x));
+    if ($('storeUse')) $('storeUse').onclick = () => { V.pickLook(x.id); renderDetail(); toast(`Now using ${x.name}.`); };
     if (x.requires?.check) checkNeed(x);
   }
 
   /** Is the thing an add-on needs (e.g. the AI helper) running? Any answer counts; no answer = not running. */
   async function checkNeed(x) {
     let ok = false;
-    try { await fetch(x.requires.check, { headers: x.requires.headers || {} }); ok = true; } catch { /* not running */ }
+    try { await fetch(x.requires.check, { mode: 'no-cors' }); ok = true; } catch { /* not running */ }
     if (st.sel !== x.id || !$('storeNeed')) return;
     $('storeNeed').textContent = ok ? 'running on this computer.' : 'not found on this computer.';
     $('storeNeed').classList.toggle('bad', !ok);
@@ -91,7 +89,7 @@
       const r = await V.jpost('/api/extensions', { action: 'install', id: x.id });
       st.list = r.extensions;
       await V.activateExtension(r.extension);
-      toast(x.kind === 'look' ? `${x.name} installed: press “Use this look”, or pick it under Theme.` : `${x.name} installed.`, 4500);
+      toast(x.kind === 'look' ? `${x.name} installed: press “Use this look”, or pick it under View.` : `${x.name} installed.`, 4500);
     } catch (e) {
       toast(`Could not install ${x.name}: ${e.message}`, 6000);
     } finally { st.busy = false; render(); }

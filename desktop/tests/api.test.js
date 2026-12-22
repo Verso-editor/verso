@@ -199,7 +199,7 @@ test('nested folders: paths, parents, moving a folder with its contents, removin
   assert.ok(groups().includes('Other'));
 });
 
-test('web-only add-ons (Sign in) are not offered here, and an install made by the web app is left alone', () => {
+test('an extension this version does not have (Sign in, once one) is not offered, and its entry in the list is left alone', () => {
   const { makeExtensions } = require('../../core/extensions');
   const ext = makeExtensions(path.join(__dirname, '..', '..', 'extensions'), store);
   const ids = ext.list().map(x => x.id);

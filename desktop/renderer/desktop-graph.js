@@ -96,7 +96,7 @@
     const c = canvas.getContext('2d'), dpr = devicePixelRatio;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, canvas.width, canvas.height);
-    const fg = css('--menu-fg') || '#222', accent = css('--accent') || '#0f766e', line = css('--menu-line') || '#ccc';
+    const fg = css('--menu-fg') || '#222', accent = css('--accent') || '#364fc7', line = css('--menu-line') || '#ccc';
     const near = g.hover ? new Set(g.edges.flatMap(e => (e.a === g.hover ? [e.b] : e.b === g.hover ? [e.a] : []))) : null;
     c.lineWidth = 1.2;
     for (const { a, b } of g.edges) {

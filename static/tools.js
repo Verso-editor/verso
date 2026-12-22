@@ -208,6 +208,7 @@
   const UNDO_MAX = 200, TYPING_PAUSE = 1500;
   function openGrid(index) {
     if (V.state.current === V.GUIDE) { toast('The guide cannot be changed: save a copy first'); return; }
+    if (src.readOnly) { V.sayReadOnly(); return; }
     const text = src.value, node = tableNodes(text)[index];
     if (!node) { toast('Could not find that table in the text'); return; }
     const lines = text.split('\n'), at = tableSource(lines, node);
@@ -338,7 +339,7 @@
   const tableIndex = (doc, table) => [...doc.querySelectorAll('table.table')].indexOf(table);
   V.menuExtras.preview.push(e => {
     const t = e.target.closest?.('table.table');
-    if (!t || V.state.current === V.GUIDE) return [];
+    if (!t || V.state.current === V.GUIDE || src.readOnly) return [];
     const k = tableIndex(t.ownerDocument, t);
     return k < 0 ? [] : ['-', { label: 'Edit this table…', run: () => openGrid(k) }];
   });
