@@ -1,19 +1,20 @@
 # Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
-[SignPath Foundation](https://signpath.org/).
+**Verso's Windows releases are not code-signed yet.** The plan is to apply to
+[SignPath Foundation](https://signpath.org/), which signs open source projects for free. The signing
+parts of this page describe how it will work once that is in place; the privacy part applies today.
 
-## What is signed
+## What will be signed
 
 The Windows desktop app: `Verso.exe`, the installer (`Verso-Setup-*.exe`) and the portable `.exe`
 (`Verso-Portable-*.exe`), for x64 and ARM64, as published on the
-[Releases page](https://github.com/Verso-editor/verso/releases). The `.zip` contains the same signed
+[Releases page](https://github.com/Verso-editor/verso/releases). The `.zip` will contain the same signed
 `Verso.exe`.
 
-Every signed file is built from the source in this repository by GitHub Actions
+Every signed file will be built from the source in this repository by GitHub Actions
 ([`.github/workflows/windows.yml`](.github/workflows/windows.yml)), on GitHub-hosted runners. Nothing
-built on a personal computer is signed. The other files in the app folder (Electron's DLLs) are
-Electron's own and are not signed by this project.
+built on a personal computer will be signed. The other files in the app folder (Electron's DLLs) are
+Electron's own and will not be signed by this project.
 
 ## Team roles
 
@@ -21,8 +22,7 @@ Electron's own and are not signed by this project.
 - Approvers: [owners of the Verso-editor organization](https://github.com/orgs/Verso-editor/people?query=role%3Aowner)
 
 Changes from anyone outside the team, by pull request, are reviewed by a committer before they are
-merged. Each signing request is approved by hand by an approver. Team members use multi-factor
-authentication on GitHub and SignPath.
+merged. Each signing request will be approved by hand by an approver.
 
 ## Privacy
 
@@ -43,9 +43,8 @@ no logs of them. How the relay works: [docs/relay.md](docs/relay.md).
 ## How Verso is written
 
 The code, tests and docs are written with AI ([Claude Code](https://claude.com/claude-code)),
-directed and reviewed by the author, and released only through the build and approval steps above.
+directed and reviewed by the author, and released only through the GitHub Actions build above.
 
 ## Reporting
 
-To report a signed file that seems wrong, open an issue in this repository or write to
-support@signpath.io.
+To report a release file that seems wrong, open an issue in this repository.
