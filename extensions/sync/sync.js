@@ -93,12 +93,13 @@
       <div class="modal sync-modal sync-pick" role="dialog" aria-modal="true" aria-labelledby="spTitle">
         <header class="modal-head"><b id="spTitle"></b><button class="find-close" data-close aria-label="Close">✕</button></header>
         <div class="sp-top">
-          <label class="sp-row"><input type="checkbox" id="spAll"><span ${help('Every page and folder, also the ones you make later. When both devices have this on, pins and the Bin sync as well.')}>Everything</span></label>
+          <label class="sp-row"><input type="checkbox" id="spAll"><span ${help('Ticks every page and folder there is now. A page you make later syncs when it is in a ticked folder.')}>Everything here now</span></label>
           <input id="spFilter" class="sp-filter" autocomplete="off" spellcheck="false" placeholder="Filter…" aria-label="Filter pages and folders">
         </div>
         <ul class="sp-list" id="spList" aria-label="Folders and pages"></ul>
         <div class="sp-foot">
           <p class="sync-small" id="spHeld" hidden></p>
+          <label class="sp-row"><input type="checkbox" id="spNew"><span ${help('Off: a new page or folder outside the ticked folders stays on this device until you tick it. On: it syncs by itself. When both devices have everything and this ticked, pins and the Bin sync as well.')}>Also new pages and folders outside the ticked ones</span></label>
           <label class="sp-row"><input type="checkbox" id="spTake"><span id="spTakeText" ${help('When someone ticks a page or folder for this device on the other one, it arrives here by itself. Off: only what is ticked here syncs.')}></span></label>
           <p class="sync-small">Unticking never deletes anything: both devices keep their copy, and changes stop travelling.</p>
           <p class="sync-msg bad" id="spMsg" role="status"></p>
@@ -273,7 +274,7 @@
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k), low = s => s.toLowerCase();
   const inside = (f, g) => f === g || f.startsWith(g + '/');
   const parentOf = g => (g.includes('/') ? g.slice(0, g.lastIndexOf('/')) : '');
-  const folderOn = (p, g) => { for (let f = low(g || ''); f; f = parentOf(f)) if (has(p.folders, f)) return p.folders[f]; return p.all; };
+  const folderOn = (p, g) => { for (let f = low(g || ''); f; f = parentOf(f)) if (has(p.folders, f)) return p.folders[f]; return p.every || undefined; };
   const pageOn = (p, n, g) => (has(p.pages, n) ? p.pages[n] : folderOn(p, g));
   const pagesIn = g => V.state.docs.filter(d => d.group && inside(low(d.group), low(g)));
   function setPage(p, d, on) { delete p.pages[d.name]; if (pageOn(p, d.name, d.group) !== on) p.pages[d.name] = on; }
@@ -282,13 +283,35 @@
     for (const d of pagesIn(g)) delete p.pages[d.name];
     if (folderOn(p, g) !== on) p.folders[low(g)] = on;
   }
-  /** "Everything", "2 folders and 3 pages", "nothing yet". */
+  const ticked = p => ({ groups: V.state.groups.filter(g => folderOn(p, g) === true), docs: V.state.docs.filter(d => pageOn(p, d.name, d.group) === true) });
+  /** Is every page and folder there is now ticked? */
+  function allOn(p) {
+    const on = ticked(p);
+    return on.groups.length + on.docs.length > 0 && on.groups.length === V.state.groups.length && on.docs.length === V.state.docs.length;
+  }
+  /** Tick or untick every page and folder there is now. Unticked is "left out" when new pages sync (or did until now), else just not chosen. */
+  function setAll(p, on) {
+    const bare = !on && !p.every && !pk.base.every;
+    if (on) for (const m of [p.folders, p.pages]) for (const k of Object.keys(m)) if (m[k] === false) delete m[k];      // also of pages that are gone: nothing is left out now
+    for (const g of V.state.groups.filter(x => !parentOf(x))) { setFolder(p, g, on); if (bare) delete p.folders[low(g)]; }
+    for (const d of V.state.docs) { if (!d.group) setPage(p, d, on); if (bare) delete p.pages[d.name]; }
+  }
+  /** New pages and folders too, or not: what is there now stays as it is (sync/picks.js setNew). */
+  function setNew(p, on) {
+    const was = ticked(p), off = pk.off;
+    p.every = on;
+    if (!on) for (const k of ['folders', 'pages']) for (const n of off[k]) if (p[k][n] === false) delete p[k][n];      // only written when it was switched on just now
+    for (const g of [...V.state.groups].sort((a, b) => a.length - b.length)) { const v = was.groups.includes(g); if ((folderOn(p, g) === true) !== v) { p.folders[low(g)] = v; if (!v) off.folders.push(low(g)); } }
+    const pages = new Set(was.docs.map(d => d.name));
+    for (const d of V.state.docs) { const v = pages.has(d.name); if ((pageOn(p, d.name, d.group) === true) !== v) { p.pages[d.name] = v; if (!v) off.pages.push(d.name); } }
+  }
+  /** "everything here now", "2 folders and 3 pages, and what is new", "nothing yet". */
   function summary(d) {
-    const p = d.pick, off = [...Object.values(p.folders), ...Object.values(p.pages)].filter(v => v === false).length;
-    if (p.all) return off ? `everything except ${plural(off, 'item')}` : 'everything';
-    const f = V.state.groups.filter(g => folderOn(p, g) === true && folderOn(p, parentOf(g)) !== true).length;
-    const n = V.state.docs.filter(x => pageOn(p, x.name, x.group) === true && folderOn(p, x.group) !== true).length;
-    return [f && plural(f, 'folder'), n && plural(n, 'page')].filter(Boolean).join(' and ') || 'nothing yet';
+    const p = d.pick, { groups, docs } = ticked(p);
+    if (allOn(p)) return p.every ? 'everything, and what is new' : 'everything here now';
+    const f = groups.filter(g => !parentOf(g) || folderOn(p, parentOf(g)) !== true).length;
+    const n = docs.filter(x => !x.group || folderOn(p, x.group) !== true).length;
+    return [[f && plural(f, 'folder'), n && plural(n, 'page')].filter(Boolean).join(' and '), p.every && 'what is new'].filter(Boolean).join(', and ') || 'nothing yet';
   }
 
   const pk = { id: null, pick: null, open: new Set() }, pickModal = $('syncPick');
@@ -296,8 +319,9 @@
     const d = (st.s && st.s.devices || []).find(x => x.id === id);
     if (!d) return;
     pk.id = id; pk.open.clear();
-    pk.pick = { all: d.pick.all, take: d.pick.take !== false, folders: { ...d.pick.folders }, pages: { ...d.pick.pages } };
+    pk.pick = { every: d.pick.every, take: d.pick.take !== false, folders: { ...d.pick.folders }, pages: { ...d.pick.pages } };
     pk.base = JSON.parse(JSON.stringify(pk.pick));
+    pk.off = { folders: [], pages: [] };
     pk.held = new Set(d.held || []);
     $('spTitle').textContent = `What to sync with ${d.name}`;
     $('spTakeText').textContent = `Also take what ${d.name} shares with this device`;
@@ -313,8 +337,9 @@
   function drawPick() {
     const p = pk.pick, q = low($('spFilter').value.trim()), list = $('spList'), at = list.scrollTop, rows = [];
     const focus = list.contains(document.activeElement) ? document.activeElement.closest('li').dataset.key + '|' + document.activeElement.tagName : '';
-    const some = Object.values(p.folders).includes(false) || Object.values(p.pages).includes(false);
-    $('spAll').checked = !!p.all && !some; $('spAll').indeterminate = !!p.all && some;
+    const on = ticked(p), n = on.docs.length;
+    $('spAll').checked = allOn(p); $('spAll').indeterminate = !allOn(p) && n + on.groups.length > 0;
+    $('spNew').checked = !!p.every;
     $('spTake').checked = p.take;
     const line = (key, depth, name, on, mixed, set, fold) => {
       const li = document.createElement('li'); li.dataset.key = key; li.style.setProperty('--ind', depth * 20 + 'px');
@@ -347,10 +372,10 @@
     if (!rows.length) { const li = document.createElement('li'); li.className = 'sp-none'; li.textContent = q ? 'No matches' : 'No pages yet'; list.append(li); }
     list.scrollTop = at;
     if (focus) { const i = focus.lastIndexOf('|'), li = rows.find(r => r.dataset.key === focus.slice(0, i)); if (li) li.querySelector(focus.slice(i + 1).toLowerCase())?.focus(); }
-    const n = V.state.docs.filter(d => pageOn(p, d.name, d.group) === true).length;
     $('spSum').textContent = `${n} of ${plural(V.state.docs.length, 'page')} chosen`;
   }
-  $('spAll').onchange = () => { const p = pk.pick; if ($('spAll').checked) p.all = true; else delete p.all; p.folders = {}; p.pages = {}; drawPick(); };
+  $('spAll').onchange = () => { setAll(pk.pick, $('spAll').checked); drawPick(); };
+  $('spNew').onchange = () => { setNew(pk.pick, $('spNew').checked); drawPick(); };
   $('spTake').onchange = () => { pk.pick.take = $('spTake').checked; };
   $('spFilter').oninput = drawPick;
   $('spCancel').onclick = closePick;

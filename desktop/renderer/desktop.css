@@ -24,10 +24,9 @@ html[data-theme] :is(.dt-tabs, .dt-tools) { scrollbar-width: none; }   /* a bar 
 .dt-tab.dirty .dt-x:hover::before { content: none; }
 .dt-new { flex: none; margin-bottom: 3px; width: 26px; height: 26px; font-size: calc(18px * var(--ts)); border-radius: var(--radius); color: var(--app-muted); }
 .dt-new:hover { color: var(--app-fg); background: var(--fill); }
-.dt-tools { display: flex; gap: 2px; padding: 3px; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; background: var(--fill); border-radius: var(--radius); }
-.dt-tool { padding: 3px 10px; font-size: calc(13px * var(--ts)); white-space: nowrap; color: var(--app-muted); border-radius: max(0px, calc(var(--radius) - 3px)); }
-.dt-tool:hover { color: var(--app-fg); }
-.dt-tool.on { background: var(--on); color: var(--page-fg); font-weight: 700; }
+.dt-tools { display: flex; gap: 2px; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+.dt-tool { height: calc(28px * var(--ts)); }
+.dt-tool.on, .dt-tool.on:hover { background: var(--on); color: var(--page-fg); }
 
 /* ------------------------------------------------------------------ outline */
 /* a chrome column beside the sidebar, styled like the page list */
@@ -74,8 +73,8 @@ html.dt-focus .dt-focus-exit { display: block; position: fixed; top: 10px; right
 html.dt-focus .dt-focus-exit:hover { opacity: 1; }
 
 /* ------------------------------------------------------- hideable bars */
-/* the row also holds the save status and the page's buttons: those stay until the top bar is hidden too */
-html.hide-tabs .dt-strip :is(.dt-tabs, .dt-new, .dt-tools), html.hide-tabs.hide-topbar .dt-strip { display: none; }
+/* while the page list is hidden the row also holds the page's buttons (app.js placeHead): those stay until the top bar is hidden too */
+html.hide-tabs .dt-strip :is(.dt-tabs, .dt-new, .dt-tools), html.hide-tabs .dt-strip:not(:has(> .doc-head)), html.hide-tabs.hide-topbar .dt-strip { display: none; }
 html.hide-tabs .tabrow + .panes > .pane { border-top-left-radius: var(--radius); }
 html.hide-topbar.is-desktop .main { padding-top: 8px; }
 

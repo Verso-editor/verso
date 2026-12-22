@@ -1,4 +1,4 @@
-/* Verso desktop - its own title bar (main.js TITLEBAR, on unless View > Use the system title bar is ticked).
+/* Verso desktop - its own title bar (main.js TITLEBAR, on unless Preferences > Use the system title bar is ticked).
  * It holds the app menus (File, Edit, View…: what main.js has in them, drawn like Verso's other menus; Extensions opens
  * its window at once), a free area to drag the window by, and the tool buttons (desktop-tabs.js). Electron draws the
  * minimise / maximise / close buttons on the right in the look's colours. The tabs sit on the page itself.

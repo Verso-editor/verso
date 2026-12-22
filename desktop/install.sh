@@ -22,7 +22,7 @@ refresh() {
 
 if [[ "${1:-}" == "--uninstall" ]]; then
   rm -rf "$DEST"
-  rm -f "$BIN" "$APPS/verso-desktop.desktop" "$ICONS/verso-desktop.svg"
+  rm -f "$BIN" "$APPS/verso-desktop.desktop" "$ICONS/verso-desktop.svg" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/verso-desktop.desktop"
   refresh
   say "removed. Your pages (~/Appdata/verso) and app settings (~/Appdata/verso-desktop) were left alone."
   exit 0
@@ -30,9 +30,11 @@ fi
 [[ $# -eq 0 ]] || { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 ELECTRON="$HERE/node_modules/electron/dist"
-if [[ ! -x "$ELECTRON/electron" ]]; then
+WANT="$(sed -n 's/^ *"electron": "\(.*\)".*/\1/p' "$HERE/package.json")"
+if [[ ! -x "$ELECTRON/electron" || "$(cat "$ELECTRON/version" 2>/dev/null)" != "$WANT" ]]; then
   say "fetching Electron (npm ci)..."
   (cd "$HERE" && npm ci --no-audit --no-fund && node node_modules/electron/install.js)
+  [[ "$(cat "$ELECTRON/version" 2>/dev/null)" == "$WANT" ]] || { echo "Electron $WANT could not be fetched" >&2; exit 1; }
 fi
 [[ -f "$HERE/../static/index.html" ]] || { echo "the shared editor (../static) is missing" >&2; exit 1; }
 
@@ -41,7 +43,7 @@ NEW="$DEST.new"
 rm -rf "$NEW"
 mkdir -p "$NEW/app"
 cp -a --reflink=auto "$ELECTRON" "$NEW/electron"
-cp -a "$HERE"/{package.json,main.js,preload.js,protocol.js,site.js,menu.js,ai-helper.js,library.js,updates.js} "$NEW/app/"
+cp -a "$HERE"/{package.json,main.js,preload.js,protocol.js,site.js,menu.js,ai-helper.js,library.js,updates.js,autostart.js} "$NEW/app/"
 # the library code shared with the web app
 mkdir -p "$NEW/app/core"
 (cd "$HERE/../core" && cp -a app.js api.js extensions.js paths.js store.js sync-host.js zipfile.js "$NEW/app/core/")
@@ -51,7 +53,7 @@ mkdir -p "$NEW/app/sync"
 cp -a "$HERE/renderer" "$NEW/app/renderer"
 # the shared editor, minus things only the source tree needs
 mkdir -p "$NEW/app/shared"
-(cd "$HERE/../static" && cp -a --parents index.html app.js store.js zip.js convert.js tools.js picker.js templates.js importer.js lock.js share.js menubar.js mobile.js app.css mobile.css verso.js verso.css theme-boot.js guide.verso favicon.svg manifest.webmanifest apple-touch-icon.png fonts "$NEW/app/shared/")
+(cd "$HERE/../static" && cp -a --parents index.html icons.js app.js store.js zip.js convert.js tools.js prefs.js about.js picker.js templates.js importer.js lock.js share.js menubar.js mobile.js app.css mobile.css verso.js verso.css theme-boot.js guide.verso favicon.svg manifest.webmanifest apple-touch-icon.png fonts "$NEW/app/shared/")
 # the Store's catalog (looks, AI): main.js finds it beside the app
 cp -a "$HERE/../extensions" "$NEW/app/extensions"
 # every /static/ file index.html loads must be in the copy (ai.js was once left out: no AI button)

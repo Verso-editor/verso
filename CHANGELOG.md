@@ -3,6 +3,88 @@
 What changed in Verso (called Plume before 2026-12-16), newest first. From 2.1.0 on, entries go by
 version and date; older entries go by the date the change was made (those changes are in v2.0.0).
 
+## 2.9.1 - 2026-12-22
+
+- Security: the desktop app now runs on **Electron 45.8.2**, with the latest fixes in the browser it is built on. The web app's container moved from Node.js 20, which gets no more fixes, to **Node.js 24**. The tools that make the installers are up to date too.
+- Changed: newer versions of the libraries Verso uses are now looked for and tested by a script (`tools/deps.py`), so fixes like these reach a new version of Verso sooner.
+- Fixed: with *Sync*, **locking a page** cleared its old, readable versions from *History* on the device where you locked it, but one could stay behind on another device if the page had been renamed. Now it goes there too. Update Verso on all your devices for this.
+- Fixed: **importing Markdown** now gets bold, italic and crossed-out text right when they are inside each other or inside a word (for example half a word in bold), and `*`, `_`, `~` and `/` that are ordinary characters stay as they are.
+- Fixed: a heading that ends in #, such as *Notes on C#*, lost the #.
+- Fixed: **yellow ink** in drawings and handwritten notes turned brown in the dark looks. Now it is gold.
+
+The last release before this one was 2.3.0. Also new since then (the details are in the entries below): **handwritten notes and drawings** with a pen, a finger or the mouse, also on a PDF or picture (the *Draw* extension); **icons in the bars** instead of words; one window for **Preferences**; a **Bin that can clear itself**; starting with the computer; and with *Sync*, a new page only syncs when it is in a folder that syncs.
+
+## 2.9.0 - 2026-12-22
+
+- Changed: **icons instead of words** in the bars. Write, Side by side and Read, *Insert*, *AI*, *View*, *Library* and *Export or import* are icons now, and in the desktop app also *Open*, *Today*, *Outline*, *Link map*, *Focus* and *Commands*. Rest the mouse on one, or go to it with Tab, to read what it is and its shortcut.
+- Changed: the **page list has more room**. Under it is one row of icons: *+* for everything new (note, handwritten note, folder, from a template, today's note), the to-dos with how many are open, and the buttons of the page you have open: saved or not, rename, *History*, *Lock* and *Share*. While the page list is hidden they are at the end of the row with the page's name. If a page can't be saved, the reason is still written out in red.
+- Changed: **search** is a magnifying glass above the list. The box opens when you click it and goes away when you leave it empty or press Esc. *Select* and *Sort* are icons beside it.
+- Changed: *New page* is now called **New note** everywhere, and the page for today is *Today's note* everywhere.
+- New: **white ink** in handwritten notes and the *Draw* window, to write on a solid shape, a photo or over other ink. In the dark it is black, as black ink is white there.
+- New: **About Verso**, under *Help* and *Library* (on a phone in the ⋯ menu): the version, and in the desktop app where your library is.
+- New: on a phone the *Bin* is in the ⋯ menu.
+- Fixed: in the dark looks you could not read the choices of a **drop-down list**, such as *The button on your pen* in Preferences.
+- Fixed: a name you were typing in the page list (renaming a page or folder, or a new folder) was lost if Verso saved at that moment.
+- Fixed: with *Save automatically* off, a save that failed did not keep saying why. Now the reason stays until you type or save again.
+
+## 2.8.0 - 2026-12-22
+
+- Changed: **a new page no longer syncs by itself** unless it is in a folder that already syncs. This was so for every device set to *Everything*, also when folders were left out of it. After the update everything that is in your library now stays ticked and keeps syncing, but a new page or folder outside the ticked ones stays on the device until you tick it (right-click it, or *Sync* > *Choose…*). A page you move out of a folder that syncs stops syncing too, unless it has its own tick; both devices keep their copy.
+- New: *Sync* > *Choose…* has a tick box for each: *Everything here now*, and *Also new pages and folders outside the ticked ones*. Tick the second one on both devices, with everything ticked, if you want them to be exact copies: then pins and the Bin sync as well, which they no longer do without it.
+- New: **solid shapes** in handwritten notes and the *Draw* window. Choose *Shape*, then *Box*, *Circle* or *Triangle*, and press *Solid*. You can write on a solid shape and rub that out again without losing the shape. An older Verso shows a note with a solid shape in it as text and does not change it.
+- Fixed: **scrolling a handwritten note**. There is now always empty paper below what you wrote, so also a new note scrolls. *Hand*, next to *Select*, lets you drag the paper with one finger, the pen or the mouse, and it rolls on when you let go of it with a finger. Two fingers still work with every tool. The mouse wheel pressed down drags the paper too, and Page Up, Page Down, Home, End, Space and the arrow keys scroll it.
+- Fixed: in a **handwritten note**, clicking on the paper to close a menu made a mark, or the menu stayed open. Now that click only closes the menu. The same goes for the *Draw* window.
+
+## 2.7.0 - 2026-12-22
+
+- New: **Preferences** (under *Library* and *File*, on a phone in the ⋯ menu, or Ctrl+,). One window for what you choose once: saving by itself, scrolling Write and Read together, suggestions while typing, pasting, the button on your pen and the Bin. In the desktop app also starting with the computer, looking for updates and the system title bar. These moved there from the File, View and Help menus and the line under the text; how they were set stays as it was.
+- New: the **Bin can clear itself** after 7, 30, 90 or 365 days. Off until you choose it, and it waits one day after you do. The Bin shows how long each thing has left.
+- Fixed: **handwritten notes on a phone** could open without any drawing buttons, or with colours and *Undo* out of sight. A note now always opens on its paper, with pens, colours, thickness and Undo on the screen; *Add PDF or picture* and *Paper* are in the ⋯ menu.
+
+## 2.6.0 - 2026-12-22
+
+More for handwritten notes (the *Draw* extension). The tools also work in the *Draw* window, except adding a PDF or picture.
+
+- **Write on a PDF or a picture**: *Add PDF or picture* in a handwritten note, or drop or paste one on the paper. Every page of
+  a PDF becomes paper to write on, and in the dark it follows the look. A photo keeps its own colours, and so does what you write
+  on it. They are in *Read*, exports, shared pages, backups and Sync. The PDF itself is not kept, and nothing is sent anywhere to
+  read it. In a locked note the handwriting is encrypted but a PDF or picture is not: Verso asks before adding one.
+- **Select**: draw a loop round something, or tap it. Then drag it, make it bigger or smaller with the dot at its corner, give it
+  another colour or thickness, copy, paste (also into another note) or delete it. Tapping a picture or a page takes what is written on it along.
+- **Straight lines and shapes**: *Shape* draws a line, arrow, box, circle or triangle. Hold Shift for an even one.
+- **Zoom** from 50% to 400%: the buttons, Ctrl and the wheel, Ctrl with + and -, or two fingers.
+- **Pen button**: once you use a pen, a button in the bar lets you choose what the button on its side does: erase (as it is at
+  first), select or nothing. The other end of a pen always rubs out.
+- Plain, lined or squared is now one *Paper* button.
+
+## 2.5.0 - 2026-12-22
+
+- **Handwritten notes** (with the *Draw* extension): *New handwritten note*, above *New page*, opens a page of paper you
+  write on with a pen, a finger or the mouse. It saves by itself after every line and gets longer as you write. It is a page
+  like any other: it can go in folders, be renamed, locked, shared and synced, and has *History*. *Read* shows the finished page. You
+  also find it in the *File* menu and when you right-click a folder. `/draw` still puts a drawing in a typed page.
+- **Drawings follow your look.** The paper takes the colour of the page, and in dark mode black ink turns white and the other
+  colours get lighter. This also works for drawings you already made, and in exported and shared pages. Printing stays dark ink on white.
+- Handwriting goes into Word and Markdown exports as pictures.
+
+## 2.4.0 - 2026-12-22
+
+- **New extension: Draw.** Write and sketch in your pages with a pen, a finger or the mouse. Install it from *Extensions*,
+  then press *Draw* next to *Picture*, or type `/draw`. There is a pen, a highlighter and an eraser, seven colours, three
+  thicknesses, and plain, lined or squared paper that gets longer as you write. A pen that feels pressure makes thicker
+  and thinner lines, and once you use one, a resting hand draws nothing: a finger scrolls instead.
+- Double-click a drawing in the preview to carry on with it. The old drawing is kept, so Ctrl+Z and *History* bring it
+  back. Drawings are ordinary pictures: they are in exports, backups, shared pages and Sync.
+- **Start Verso with the computer** (desktop app): *File › Start Verso with the computer* opens Verso when you sign in. It is
+  off until you tick it.
+- **Use your phone as a passkey** (web app): *Sign-in settings › Passkey › Use my phone* shows a QR code to scan. After that,
+  signing in on this computer asks your phone for your fingerprint, face or PIN. Bluetooth must be on for both.
+- Fixed: a device that was still signed in got the sign-in page when Verso was opened from the home screen, a link or
+  another app. It opens your notes now.
+- Fixed: signing in again on the same device counted as one more device in *Sign-in settings*.
+- Word files now show .svg pictures. They used to be left out.
+- Fixed: adding a picture while text was selected stuck that text onto the picture's name. It goes after the text now.
+
 ## 2.3.0 - 2026-12-22
 
 - **The menus in the desktop app look like the rest of Verso.** *File*, *Edit*, *View* and the others, and the right-click

@@ -1,7 +1,7 @@
 /* Verso desktop - getting around: one picker used for
  *   Ctrl+P        quick open (type part of a name; Enter on no match creates the page; ">" = commands)
  *   Ctrl+Shift+P  command palette (every action, with its shortcut)
- *   Ctrl+Shift+N  new page from a template (built-in ones + your pages in a folder called "Templates")
+ *   Ctrl+Shift+N  new note from a template (built-in ones + your pages in a folder called "Templates")
  *   Ctrl+Shift+D  today's daily note (folder "Daily"; uses Templates/Daily if you have one)
  *   File > Export pages as a website (all pages or one folder) */
 (() => {
@@ -21,7 +21,7 @@
     const docs = P.state.docs;   // newest first
     const out = rank(q, docs, d => d.name).map(({ x, at }) => ({ label: x.name, at, detail: x.group, hint: x.name === P.state.current ? 'open' : '', run: () => P.openDoc(x.name) }));
     if (q && !docs.some(d => d.name.toLowerCase() === q.toLowerCase())) {
-      out.push({ label: `Create page “${q}”`, detail: 'new', run: () => P.newDoc(q).then(() => P.toast(`Created “${q}”`)) });
+      out.push({ label: `New note “${q}”`, detail: 'new', run: () => P.newDoc(q).then(() => P.toast(`Created “${q}”`)) });
     }
     if (!q || fuzzy(q, 'verso guide')) out.push({ label: 'Verso guide', detail: 'help', run: () => P.openGuide() });
     return out;
@@ -47,9 +47,12 @@
   command('quick-open', 'Open a page…', 'Ctrl+P', () => openPicker({ title: 'Open a page', placeholder: 'Type part of a page name · > for commands', source: pageItems }), 'Go');
   command('palette', 'Command palette…', 'Ctrl+Shift+P', () => openPicker({ title: 'Commands', placeholder: 'What do you want to do?', source: q => commandItems(q) }), 'Go');
   command('shortcuts', 'Keyboard shortcuts', '', () => openPicker({ title: 'Keyboard shortcuts (Enter runs one)', placeholder: 'Filter', source: q => commandItems(q, true) }), 'Help');
-  command('new-page', 'New page', 'Ctrl+N', () => P.newDoc(), 'File');
-  command('new-template', 'New page from a template…', 'Ctrl+Shift+N', () => window.VersoTemplates.pick(), 'File');
-  command('new-daily', 'Today’s daily note', 'Ctrl+Shift+D', () => window.VersoTemplates.today(), 'File');
+  const inkCommand = () => { if (P.menuExtras.new.length) command('new-ink', 'New handwritten note', '', () => P.menuExtras.new[0]('')[0].run(), 'File'); };
+  inkCommand();
+  addEventListener('verso:newkinds', inkCommand);      // the Draw add-on came later
+  command('new-page', 'New note', 'Ctrl+N', () => P.newDoc(), 'File');
+  command('new-template', 'New note from a template…', 'Ctrl+Shift+N', () => window.VersoTemplates.pick(), 'File');
+  command('new-daily', 'Today’s note', 'Ctrl+Shift+D', () => window.VersoTemplates.today(), 'File');
   command('export-site', 'Export pages as a website…', '', () => openPicker({ title: 'Export as a website: which pages?', placeholder: 'All pages or one folder', source: siteItems }), 'File');
 
   Object.assign(window.Desktop, { openPicker, closePicker, fuzzy });

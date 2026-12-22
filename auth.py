@@ -578,6 +578,13 @@ class Auth:
                 self.save(a)
             return h if s else None
 
+    def end_session(self, h):
+        with self.lock:
+            a = self.load()
+            if a and a["sessions"].pop(h, None):
+                self.pending.pop(h, None)
+                self.save(a)
+
     def end_sessions(self, a, keep=None):
         a["sessions"] = {k: v for k, v in a["sessions"].items() if k == keep}
         self.pending = {k: v for k, v in self.pending.items() if k == keep}
@@ -697,6 +704,12 @@ class AuthRoutes:
     def signed_in(self, a, how, more=None):
         A = self.AUTH
         A.succeeded()
+        tok = self.cookie_token()
+        old, before = sha(tok or ""), self.PEOPLE.by_token(tok) if tok else None      # this browser was signed in before: the new session takes its place
+        a["sessions"].pop(old, None)
+        A.pending.pop(old, None)
+        if before and before is not A:             # someone else was: on its own thread, as A's lock is held here
+            threading.Thread(target=before.end_session, args=(old,), daemon=True).start()
         token = A.new_session(a, self.headers.get("User-Agent"))
         A.save(a)
         log(f"signed in ({how})")

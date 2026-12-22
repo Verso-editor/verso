@@ -159,11 +159,11 @@
   command('graph', 'Link map (how pages link to each other)', 'Ctrl+Shift+G', () => (back.hidden ? open() : close()), 'View');
 
   // ------------------------------------------------ visible desktop buttons
-  tool('quick-open', 'Open…');
-  tool('new-daily', 'Today');
-  tool('outline', 'Outline');
-  tool('graph', 'Link map');
-  tool('focus', 'Focus');
-  tool('palette', 'Commands');
+  tool('quick-open', 'open');
+  tool('new-daily', 'today');
+  tool('outline', 'outline');
+  tool('graph', 'graph');
+  tool('focus', 'focus');
+  tool('palette', 'commands');
   window.Desktop.syncTool();
 })();

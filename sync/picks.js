@@ -1,13 +1,15 @@
 'use strict';
 /*
  * What a paired device gets: each device's "pick" in sync/config.json, chosen by the user (Sync > Choose…).
- *   all      true = every page (and folders, pins and the Bin), absent = only what is ticked
+ *   every    true = also pages and folders made later (and folders, pins and the Bin); else only what is ticked.
+ *            false = the user said so: nothing switches it on by itself (share.js hello)
  *   take     false = don't take pages the other device shares that nobody chose here (absent = take them)
  *   folders  { "work/projects": true|false }   lower case; counts for everything inside
  *   pages    { "Page name": true|false }
  *   gone     { "Old name": true }   pages renamed here: only the news that the old name is gone is still sent
  *   went     [{ f, to, k, t }]      folders renamed (k 'folder') or removed (k 'gone') here, until the device knows
- * The closest choice wins: the page, its folder, the folders above that, then `all`. Without any: undefined.
+ * The closest choice wins: the page, its folder, the folders above that, then `every`. Without any: undefined.
+ * Until 2.7 there was `all` (everything, also what was made later): agent.js loadConfig turns it into ticks.
  *
  * Each side decides for itself what leaves it. A page is only ever sent when it is chosen HERE; one that came
  * from the other device is chosen here from then on, so that changes to it go back.
@@ -20,7 +22,7 @@ const MAX = 50000;
 function clean(p, validName, validGroup) {
   const out = { folders: {}, pages: {} };
   if (!p || typeof p !== 'object') return out;
-  if (p.all === true) out.all = true;
+  if (typeof p.every === 'boolean') out.every = p.every;
   if (p.take === false) out.take = false;
   for (const [field, ok, key] of [['folders', validGroup, low], ['pages', validName, s => s]]) {
     if (!p[field] || typeof p[field] !== 'object') continue;
@@ -43,11 +45,11 @@ function folder(p, g) {
     if (own(p.folders, f)) return p.folders[f];
     f = f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '';
   }
-  return p.all;
+  return p.every || undefined;
 }
 const page = (p, name, g) => (own(p.pages, name) ? p.pages[name] : folder(p, g));
 /** Everything, with nothing left out: then folders, pins and the Bin sync as well. */
-const whole = p => p.all === true && !Object.values(p.folders).includes(false) && !Object.values(p.pages).includes(false);
+const whole = p => p.every === true && !Object.values(p.folders).includes(false) && !Object.values(p.pages).includes(false);
 
 const inside = (f, g) => f === g || f.startsWith(g + '/');
 /** Tick or untick a page. */
@@ -62,6 +64,14 @@ function setFolder(p, g, on, pages = []) {
   for (const n of pages) delete p.pages[n];
   if (folder(p, g) !== on) p.folders[f] = on;
 }
+/** New pages and folders too, or not: what is there now stays as it is, ticked or not. groups: all folders. docs: { page: its folder }. */
+function setNew(p, on, groups, docs) {
+  const was = [...groups].sort((a, b) => a.length - b.length).map(g => [g, folder(p, g) === true]);      // a folder before those in it
+  const pages = Object.entries(docs).map(([n, g]) => [n, g, page(p, n, g) === true]);
+  p.every = on;
+  for (const [g, v] of was) if ((folder(p, g) === true) !== v) p.folders[low(g)] = v;
+  for (const [n, g, v] of pages) if ((page(p, n, g) === true) !== v) p.pages[n] = v;
+}
 /** A page was renamed here (g1, g2: its folder before and now): what was chosen for it goes along, also that it stays here. */
 function pageRenamed(p, from, to, g1, g2) {
   const was = page(p, from, g1);
@@ -69,6 +79,10 @@ function pageRenamed(p, from, to, g1, g2) {
   if (was !== undefined && page(p, to, g2) !== was) p.pages[to] = was;
   if (was === false) p.pages[from] = false;                 // its old name is not told either
   if (was === true) (p.gone = p.gone || {})[from] = true;
+}
+/** Pages were put in folder g here. In one that is left out they stay here as well: a tick of their own does not go along. */
+function pagesMoved(p, names, g) {
+  if (folder(p, g) === false) for (const n of names) if (own(p.pages, n) && p.pages[n]) delete p.pages[n];
 }
 /** A folder was renamed or moved here. */
 function folderRenamed(p, from, to) {
@@ -116,7 +130,7 @@ function followed(p, w, docs, { existed = false, keep = false, folders = [] } = 
 
 /** The Choose window was opened with `base` and saved as `next`: only what the user changed is changed in p. */
 function merge(p, base, next) {
-  if ((next.all === true) !== (base.all === true)) { if (next.all) p.all = true; else delete p.all; }
+  if ((next.every === true) !== (base.every === true) || (next.every === false && p.every === undefined)) p.every = next.every === true;
   if ((next.take === false) !== (base.take === false)) { if (next.take === false) p.take = false; else delete p.take; }
   for (const f of ['folders', 'pages']) for (const k of new Set([...Object.keys(base[f]), ...Object.keys(next[f])])) {
     if (own(next[f], k) && next[f][k] !== base[f][k]) p[f][k] = next[f][k];
@@ -124,4 +138,4 @@ function merge(p, base, next) {
   }
 }
 
-module.exports = { clean, cleanWent, followed, merge, folder, page, whole, setPage, setFolder, pageRenamed, folderRenamed, folderGone };
+module.exports = { clean, cleanWent, followed, merge, folder, page, whole, setPage, setFolder, setNew, pageRenamed, pagesMoved, folderRenamed, folderGone };

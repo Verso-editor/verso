@@ -13,9 +13,10 @@ const SOURCE_URL = 'https://github.com/Verso-editor/verso';
 
 /** id -> [label, accelerator]. desktop.js has the same ids in its COMMANDS table. */
 const ITEMS = {
-  'new-page': ['New page', 'CmdOrCtrl+N'],
-  'new-daily': ['Today’s daily note', 'CmdOrCtrl+Shift+D'],
-  'new-template': ['New page from a template…', 'CmdOrCtrl+Shift+N'],
+  'new-ink': ['New handwritten note', ''],
+  'new-page': ['New note', 'CmdOrCtrl+N'],
+  'new-daily': ['Today’s note', 'CmdOrCtrl+Shift+D'],
+  'new-template': ['New note from a template…', 'CmdOrCtrl+Shift+N'],
   'quick-open': ['Open page…', 'CmdOrCtrl+P'],
   'close-tab': ['Close tab', 'CmdOrCtrl+W'],
   'reopen-tab': ['Reopen closed tab', 'CmdOrCtrl+Shift+T'],
@@ -44,12 +45,14 @@ const ITEMS = {
   'history': ['Page history', ''],
   'bin': ['Bin', ''],
   'guide': ['How to write in Verso', 'F1'],
+  'about': ['About Verso', ''],
   'shortcuts': ['Keyboard shortcuts', ''],
+  'preferences': ['Preferences…', 'CmdOrCtrl+,'],
   'store': ['Extensions…', 'CmdOrCtrl+Shift+X'],
 };
 
 /** What Electron does itself, in the app's own words ("Select all", not "Select All"). */
-const ROLES = { undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select all', zoomIn: 'Zoom in',
+const ROLES = { cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select all', zoomIn: 'Zoom in',
   zoomOut: 'Zoom out', resetZoom: 'Normal size', togglefullscreen: 'Full screen', toggleDevTools: 'Developer tools' };
 const role = (id, more = {}) => ({ role: id, label: ROLES[id], ...more });
 
@@ -57,11 +60,18 @@ const role = (id, more = {}) => ({ role: id, label: ROLES[id], ...more });
 const accel = keys => (keys ? keys.replace(/^Ctrl\b/, 'CmdOrCtrl') : undefined);
 const SIZES = { small: 'Small', medium: 'Medium', large: 'Large' };
 
-/** view: the page's View state ({ textSize, scrollSync, bars: [{ id, label, keys, shown }] }, from preload setViewState).
- *  actions: jobs main.js does itself ({ changeLibrary, checkUpdates, autoUpdates, setAutoUpdates, systemTitleBar, setSystemTitleBar }); missing ones are greyed out. */
+/** view: the page's View state ({ textSize, bars: [{ id, label, keys, shown }] }, from preload setViewState).
+ *  actions: jobs main.js does itself ({ changeLibrary, checkUpdates }); missing ones are greyed out. */
 function buildMenu(send, view = { textSize: 'medium', bars: [] }, actions = {}) {
   const item = id => ({ label: ITEMS[id][0], accelerator: ITEMS[id][1] || undefined, registerAccelerator: false, click: () => send(id) });
   const sep = { type: 'separator' };
+  // on the paper of a handwritten note the page undoes a stroke; anywhere else it is the text box's own undo
+  const undo = back => ({ label: back ? 'Undo' : 'Redo', accelerator: back ? 'CmdOrCtrl+Z' : 'CmdOrCtrl+Shift+Z', registerAccelerator: false, click: async (item, win) => {
+    if (!win) return;
+    const wc = win.webContents;
+    if (await wc.executeJavaScript(`window.VersoApp?.extHooks.undo?.(${back}) === true`).catch(() => false)) return;
+    if (back) wc.undo(); else wc.redo();
+  } });
   const textSize = { label: 'Text size', submenu: Object.entries(SIZES).map(([id, label]) =>
     ({ label, type: 'radio', checked: view.textSize === id, click: () => send('text-' + id) })) };
   const show = { label: 'Show', submenu: [
@@ -69,27 +79,22 @@ function buildMenu(send, view = { textSize: 'medium', bars: [] }, actions = {}) 
       click: () => send(b.id === 'sidebar' ? 'toggle-sidebar' : 'bar-' + b.id) })),
     sep, { label: 'Show all bars', accelerator: 'CmdOrCtrl+Shift+A', registerAccelerator: false, enabled: view.bars.some(b => !b.shown), click: () => send('show-all-bars') },
     { label: 'Hide all bars', accelerator: 'CmdOrCtrl+Shift+H', registerAccelerator: false, enabled: view.bars.some(b => b.shown), click: () => send('hide-all-bars') }] };
-  const scrollSync = { label: 'Scroll Write and Read together', type: 'checkbox', checked: view.scrollSync !== false, click: () => send('scroll-sync') };
-  const titleBar = { label: 'Use the system title bar', type: 'checkbox', checked: !!actions.systemTitleBar, enabled: !!actions.setSystemTitleBar,
-    click: m => actions.setSystemTitleBar(m.checked) };
-  const autosave = { label: 'Save automatically', type: 'checkbox', checked: view.autosave !== false, click: () => send('autosave') };
   return Menu.buildFromTemplate([
-    { label: '&File', submenu: [item('new-page'), item('new-daily'), item('new-template'), sep, item('save'), autosave, sep, item('quick-open'),
+    { label: '&File', submenu: [...(view.handwriting ? [item('new-ink')] : []), item('new-page'), item('new-daily'), item('new-template'), sep, item('save'), sep, item('quick-open'),
       item('close-tab'), item('reopen-tab'), sep, item('export-html'), item('export-pdf'), item('export-site'), item('print'), sep,
       item('import'), item('show-library'),
-      { label: 'Change library folder…', enabled: !!actions.changeLibrary, click: () => actions.changeLibrary() }, sep, { role: 'quit', label: 'Quit', accelerator: 'CmdOrCtrl+Q' }] },
-    { label: '&Edit', submenu: [role('undo'), role('redo'), sep, role('cut'), role('copy'), role('paste'),
+      { label: 'Change library folder…', enabled: !!actions.changeLibrary, click: () => actions.changeLibrary() }, sep,
+      item('preferences'), sep, { role: 'quit', label: 'Quit', accelerator: 'CmdOrCtrl+Q' }] },
+    { label: '&Edit', submenu: [undo(true), undo(false), sep, role('cut'), role('copy'), role('paste'),
       role('selectAll'), sep, item('find'), item('replace'), item('change-all'), item('insert'), sep, item('palette')] },
-    { label: '&View', submenu: [item('view-write'), item('view-split'), item('view-read'), scrollSync, sep, textSize, show, titleBar, sep,
+    { label: '&View', submenu: [item('view-write'), item('view-split'), item('view-read'), sep, textSize, show, sep,
       item('outline'), item('graph'), item('focus'), sep, item('next-tab'), item('prev-tab'), sep,
       role('zoomIn'), role('zoomOut'), role('resetZoom'), role('togglefullscreen')] },
     { label: '&Page', submenu: [item('rename'), item('history'), sep, item('bin')] },
     { label: 'E&xtensions', submenu: [item('store')] },
     { label: '&Help', submenu: [item('guide'), item('shortcuts'), sep,
-      { label: 'Check for updates…', enabled: !!actions.checkUpdates, click: () => actions.checkUpdates() },
-      { label: 'Check for updates when Verso starts', type: 'checkbox', checked: !!actions.autoUpdates,
-        enabled: !!actions.setAutoUpdates, click: m => actions.setAutoUpdates(m.checked) }, sep,
-      { label: 'Source code (AGPL v3)', click: () => shell.openExternal(SOURCE_URL) }, sep, role('toggleDevTools')] },
+      { label: 'Check for updates…', enabled: !!actions.checkUpdates, click: () => actions.checkUpdates() }, sep,
+      { label: 'Source code (AGPL v3)', click: () => shell.openExternal(SOURCE_URL) }, sep, role('toggleDevTools'), sep, item('about')] },
   ]);
 }
 

@@ -1,7 +1,7 @@
 /* Verso on a phone: the web app's editor with a phone layout (mobile.css), in the spirit of a notes app on a
  * phone. html.phone is set by theme-boot.js; this file adds the phone's own buttons and gestures:
- *   top bar     ☰ pages · page name · Write/Read · ⋯ menu (Find, Insert, Rename, History, Look, Export…)
- *   bottom bar  back · forward · search pages · new page; while typing: formatting buttons above the keyboard
+ *   top bar     ☰ pages · page name · Write/Read · ⋯ menu (Find, Insert, Rename, History, Look, Preferences, Export…)
+ *   bottom bar  back · forward · search pages · new note; while typing: formatting buttons above the keyboard
  *   page list   a drawer from the left: ☰, or swipe right; swipe left or tap outside to close
  *   back        the phone's back button/gesture closes a menu or the drawer first, then goes to the last page
  * It only calls the editor's own functions (window.VersoApp), so the phone writes and saves exactly like
@@ -16,54 +16,12 @@
   const isPhone = () => root.classList.contains('phone');
   const isRead = () => main.classList.contains('view-read');
 
-  // ------------------------------------------------------------- icons
-  // Simple line icons drawn here (24 × 24, stroke = the text colour), so they follow every look.
-  const ICONS = {
-    pencil: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
-    book: 'M3 5h6a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H3zM21 5h-6a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h7z',
-    more: 'M5 12h.01M12 12h.01M19 12h.01',
-    back: 'M15 18l-6-6 6-6', forward: 'M9 18l6-6-6-6',
-    search: 'M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0zM20 20l-4.3-4.3',
-    plus: 'M12 5v14M5 12h14',
-    link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
-    page: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
-    list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
-    check: 'M4 4h16v16H4zM8 12l3 3 5-6',
-    note: 'M4 5h16v11H9l-5 4z',
-    table: 'M3 5h18v14H3zM3 10h18M3 15h18M9 5v14M15 5v14',
-    picture: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15.5 9.5h.01',
-    indent: 'M4 6h16M11 12h9M4 18h16M4 9l3 3-3 3', outdent: 'M4 6h16M11 12h9M4 18h16M7 9l-3 3 3 3',
-    undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3',
-    insert: 'M4 4h16v16H4zM12 8v8M8 12h8',
-    find: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0zM18 18l-3.5-3.5M14 20h6',
-    rename: 'M4 20h4L19 9l-4-4L4 16zM14 20h6',
-    history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',
-    lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
-    save: 'M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7',
-    share: 'M12 3v12M7 8l5-5 5 5M5 13v7h14v-7',
-    look: 'M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-1.4-1.2-1.6-1.2-2.9 0-1 .8-1.5 1.8-1.5H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8zM7.5 11h.01M10 7.5h.01M15 7.5h.01',
-    view: 'M4 7V5h16v2M9 19h6M12 5v14',
-    export: 'M12 15V3M7 10l5 5 5-5M4 15v5h16v-5',
-    extensions: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7',
-    help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01',
-    install: 'M7 3h10v18H7zM12 7v7M9.5 11.5L12 14l2.5-2.5M10.5 18h3',
-    import: 'M12 3v12M7 10l5 5 5-5M4 15v5h16v-5M4 3h4',
-    backup: 'M4 7h16v13H4zM4 7l2-4h12l2 4M10 12h4',
-  };
-  const NS = 'http://www.w3.org/2000/svg';
-  function icon(name) {
-    const svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
-    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
-    path.setAttribute('d', ICONS[name]);
-    if (name === 'more') path.setAttribute('stroke-width', '3');
-    svg.append(path);
-    return svg;
-  }
+  const { has: isIcon, svg: icon } = window.VersoIcons;
   /** A round phone button with an icon (or a text label) and a spoken name. */
   function btn(iconName, label, run, cls = '') {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'phone-btn ' + cls; b.setAttribute('aria-label', label); b.title = label;
-    if (ICONS[iconName]) b.append(icon(iconName)); else b.innerHTML = iconName;   // text labels are fixed strings in this file
+    if (isIcon(iconName)) b.append(icon(iconName)); else b.innerHTML = iconName;   // text labels are fixed strings in this file
     if (run) b.addEventListener('click', run);
     return b;
   }
@@ -80,10 +38,12 @@
   top.append(modeBtn, moreWrap);
 
   const phoneView = () => (localStorage.getItem('verso.phoneView') === 'write' ? 'write' : 'read');   // Read first: no keyboard in the way
-  /** Write or Read. Only the button changes the phone's remembered choice: pages open in it, new pages in Write. */
+  const note = () => !!P.extHooks.handwritten?.();      // paper, not text: always opens on Write, where its pens are
+  const viewFor = () => (note() ? 'write' : phoneView());
+  /** Write or Read. Only the button changes the phone's remembered choice: pages open in it, new notes in Write. */
   function setMode(v, { remember = false, keyboard = false } = {}) {
     P.setView(v);
-    if (remember) localStorage.setItem('verso.phoneView', v);
+    if (remember && !note()) localStorage.setItem('verso.phoneView', v);
     if (v === 'write' && !keyboard) src.blur();   // tap where you want to type; the keyboard stays down until then
     syncMode();
   }
@@ -101,23 +61,27 @@
     moreMenu.hidden = !open;
     if (!open) return;
     const items = [
-      !$('saveBtn').hidden && ['save', 'Save', () => P.saveNow()],   // only when saving automatically is off
-      ['find', 'Find in this page', () => P.openFind(false)],
-      ['insert', 'Insert a block…', () => P.openPalette()],
+      root.classList.contains('manual-save') && !$('saveBtn').hidden && ['save', 'Save', () => P.saveNow()],   // only when saving automatically is off
+      ...(P.extHooks.phoneMenu?.() || []),
+      !note() && ['find', 'Find in this page', () => P.openFind(false)],
+      !note() && ['insert', 'Insert a block…', () => P.openPalette()],
       '-',
       !$('renameBtn').hidden && ['rename', 'Rename this page', () => P.startRename()],
       !$('historyBtn').hidden && ['history', 'History', () => $('historyBtn').click()],
-      !$('lockBtn').hidden && ['lock', $('lockBtn').textContent.trim() || 'Lock', () => $('lockBtn').click()],
-      !$('shareBtn').hidden && ['share', 'Share', () => $('shareBtn').click()],
+      !$('lockBtn').hidden && ['lock', P.nameOf($('lockBtn')), () => $('lockBtn').click()],
+      !$('shareBtn').hidden && ['share', P.nameOf($('shareBtn')), () => $('shareBtn').click()],
       '-',
-      ['look', 'Look, text size and saving', () => $('viewBtn').click()],
+      ['look', 'Look and text size', () => $('viewBtn').click()],
       ['export', 'Export', () => $('exportBtn').click()],
+      ['prefs', 'Preferences', () => window.VersoPrefs.open()],
       !$('storeBtn').hidden && ['extensions', 'Extensions', () => $('storeBtn').click()],
       '-',
       ['import', 'Import notes…', () => $('importBtn').click()],
-      ['backup', 'Backup…', () => $('backupBtn').click()],
+      ['backup', 'Backup and restore…', () => $('backupBtn').click()],
+      ['bin', 'Bin', () => $('binBtn').click()],
       installItem(),
       ['help', 'How to write in Verso', () => P.openGuide()],
+      ['about', 'About Verso', () => $('aboutBtn').click()],
     ].filter(Boolean);
     moreMenu.replaceChildren(...items.map(it => {
       if (it === '-') return document.createElement('hr');
@@ -146,7 +110,7 @@
   const backBtn = btn('back', 'Back', () => history.back());
   const fwdBtn = btn('forward', 'Forward', () => history.forward());
   const nav = Object.assign(document.createElement('div'), { className: 'phone-nav' });
-  nav.append(backBtn, fwdBtn, btn('search', 'Search pages', openSearch), btn('plus', 'New page', () => $('newDoc').click()));
+  nav.append(backBtn, fwdBtn, btn('search', 'Search pages', openSearch), btn('plus', 'New note', () => $('newDoc').click()));
   const strip = Object.assign(document.createElement('div'), { className: 'phone-fmt', role: 'toolbar' });
   strip.setAttribute('aria-label', 'Formatting');
   strip.append(
@@ -176,27 +140,21 @@
       if (q.trim()) {
         out.push({ label: `Search inside pages for “${q}”`, detail: 'words', run: () => searchInside(q) });
         if (!P.state.docs.some(d => d.name.toLowerCase() === q.trim().toLowerCase())) {
-          out.push({ label: `New page “${q.trim()}”`, detail: 'new', run: () => P.newDoc(q.trim()) });
+          out.push({ label: `New note “${q.trim()}”`, detail: 'new', run: () => P.newDoc(q.trim()) });
         }
       }
       return out;
     } });
   }
   function searchInside(q) {
-    const box = $('search');
-    box.value = q;
-    box.dispatchEvent(new Event('input', { bubbles: true }));
     setDrawer(true);
+    P.openSearch(q);
   }
 
   // ------------------------------------------------------------- page list drawer
   const scrim = Object.assign(document.createElement('div'), { className: 'phone-scrim' });
   document.body.append(scrim);
   const side = $('sidebar');
-  // pack the buttons under the list into two small grids on a phone (display: contents everywhere else)
-  const wrapIn = (cls, ...els) => { const w = Object.assign(document.createElement('div'), { className: cls }); els[0].before(w); w.append(...els); };
-  wrapIn('phone-new', $('newDoc'), $('newFolder'));
-  wrapIn('phone-tools', document.querySelector('.new-row'), document.querySelector('.side-foot'));
   const drawerOpen = () => !main.classList.contains('no-sidebar');
   // straight on the class: the View menu's way (toggleBar) would also say "sidebar hidden, Ctrl+\\ shows it"
   function setDrawer(on) { main.classList.toggle('no-sidebar', !on); if (on) $('search').blur(); }
@@ -244,8 +202,8 @@
     else if (cur.vdoc !== name) history.pushState(st, '');
     cur = st;
     syncNav();
-    // pages open in the phone's chosen mode; a new page (empty, or only the title line New page writes) in Write
-    if (isPhone() && !same) setMode(name !== P.GUIDE && /^\s*(title:[^\n]*)?\s*$/.test(src.value) ? 'write' : phoneView());
+    // pages open in the phone's chosen mode; a new note (empty, or only the title line it starts with) in Write
+    if (isPhone() && !same) setMode(name !== P.GUIDE && /^\s*(title:[^\n]*)?\s*(handwriting:[^\n]*)?\s*$/.test(src.value) ? 'write' : viewFor());
   });
   addEventListener('verso:rename', e => { if (cur && cur.vdoc === e.detail.from) { cur = { vdoc: e.detail.to }; history.replaceState(cur, ''); } });
   addEventListener('popstate', async e => {
@@ -297,20 +255,15 @@
 
   // ------------------------------------------------------------- phone or not
   // Turning a phone sideways or resizing a browser window can cross the line: follow it.
-  /** The page name: in the top bar on a phone, else on the page's index tab. */
-  function placeName() {
-    if (isPhone()) { $('toggleSidebar').after($('docHead')); $('docHead').prepend($('docTab')); }
-    else { $('tabRow').append($('docHead')); $('tabRow').prepend($('docTab')); }
-  }
   function follow() {
     const on = phone.matches;
     root.classList.toggle('phone', on);
-    placeName();
-    if (on) { setDrawer(false); setMode(phoneView()); } else root.classList.remove('phone-drawer', 'phone-typing');
+    P.placeHead();
+    if (on) { setDrawer(false); setMode(viewFor()); } else root.classList.remove('phone-drawer', 'phone-typing');
   }
   phone.addEventListener('change', follow);
   if (isPhone()) {
-    placeName();
+    P.placeHead();
     setDrawer(false);
     setMode(phoneView());
     src.placeholder = 'Start writing… the buttons above the keyboard add lists, boxes, tables and more.';

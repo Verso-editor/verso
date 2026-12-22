@@ -173,6 +173,19 @@ class AuthTest(unittest.TestCase):
         self.assertNotIn(PW, saved)
         self.assertNotIn(self.token(r), saved)                                 # sessions only as hashes
 
+    def test_signing_in_again_in_the_same_browser_is_still_one_device(self):
+        # regression: each new sign-in of one phone counted as one more device, 2026-12-22
+        old = self.setup_account()
+        count = lambda c: self.req("GET", "/api/auth/state", cookie=c)[1]["sessions"]
+        st, _, r = self.post("/api/auth/login", {"user": "owner", "password": PW}, old)
+        new = self.token(r)
+        self.assertEqual((st, count(new)), (200, 1))
+        self.assertEqual(self.req("GET", "/api/docs", cookie=old)[0], 401)      # replaced, not left behind
+        other = self.token(self.login()[2])                                     # another browser: no cookie yet
+        self.assertEqual(count(other), 2)
+        self.assertEqual(self.post("/api/auth/login", {"user": "owner", "password": "wrong wrong"}, new)[0], 401)
+        self.assertEqual(self.req("GET", "/api/docs", cookie=new)[0], 200)      # a wrong try signs nobody out
+
     def test_setup_rules(self):
         self.assertEqual(self.post("/api/auth/setup", {"user": "Owner", "password": "short"})[0], 400)
         self.assertEqual(self.post("/api/auth/setup", {"user": "a<b>", "password": PW, "email": RECOVERY})[0], 400)

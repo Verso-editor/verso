@@ -25,6 +25,8 @@ const REASONS = new Set(['auto', 'restore', 'replace', 'conflict', 'overwrite', 
 const MEDIA_GRACE = tune('VERSO_TEST_MEDIA_GRACE', 60);
 const DOCLINK_RE = /\[\[([^\]\n]*)\]\]/g;
 const TRASH_DOC_RE = /^(.*) \((\d{8}-\d{6})(?:-\d+)?\)\.verso$/;
+const TRASH_STAMP_RE = / \((\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)(?:-\d+)?\)\.verso$/;
+const BIN_DAYS = [0, 7, 30, 90, 365], DAY = 86400000, APART = 30 * DAY;       // after how many days the Bin may clear itself; 0 = never. APART: see clearOldBin
 // Names Windows keeps for devices: "con.verso" cannot be a file there. Refused everywhere, so a
 // library made on Linux still opens on Windows.
 const RESERVED_RE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
@@ -265,6 +267,74 @@ class Store {
     idx[path.basename(dest)] = { name, group: group || '', deleted: Date.now() / 1000 };
     this.saveTrashIndex(idx);
   }
+  /** Delete these Bin items ([{ id, kind, name }]) for good; a page with no other copy takes its History along. One that can't be
+   *  deleted (another program holds it) stays and does not keep the others. Returns { done, failed: [error], over: [page names with no copy left] }. */
+  purgeTrash(items, keepHistory = false) {
+    const done = [], failed = [];
+    for (const it of items) try { fs.rmSync(this.p('trash', it.id), { force: true }); done.push(it); } catch (e) { failed.push(e); }
+    const left = new Set([...this.trashItems().filter(i => i.kind === 'page').map(i => i.name), ...this.liveNames()].map(n => n.toLowerCase()));
+    const over = [...new Set(done.filter(it => it.kind === 'page' && !left.has(it.name.toLowerCase()) && Store.validName(it.name)).map(it => it.name))];
+    if (!keepHistory) for (const n of over) try { fs.rmSync(this.histDir(n), { recursive: true, force: true }); } catch (e) { failed.push(e); }
+    const idx = this.loadTrashIndex();
+    for (const it of done) delete idx[it.id];
+    this.writeAtomic(this.p('trash', 'index.json'), JSON.stringify(idx, null, 1));
+    return { done: done.length, failed, over };
+  }
+
+  // The Bin can clear itself: bin.json = { days, since }. Off until chosen; a file that can't be read is off too.
+  /** { days, since, history }: days 0 = never; since = when it was chosen (ms); history: page -> when its Bin copy went. */
+  binClearing() {
+    let days = 0, since = 0, history = {};
+    try {
+      const f = JSON.parse(fs.readFileSync(this.p('bin.json'), 'utf8'));
+      if (f.days && BIN_DAYS.includes(f.days) && Number.isFinite(f.since) && f.since > 0) ({ days, since } = f);
+      if (f.history && typeof f.history === 'object') history = Object.fromEntries(Object.entries(f.history).filter(([n, at]) => Store.validName(n) && Number.isFinite(at)));
+    } catch { /* never chosen */ }
+    return { days, since, history };
+  }
+  setBinClearing(days, now = Date.now()) {
+    const how = this.binClearing();
+    if (days !== how.days) this.writeAtomic(this.p('bin.json'), JSON.stringify({ ...how, days, since: now }));
+  }
+  /** Is this library paired with another device (Sync)? */
+  isPaired() {
+    try { return Object.keys(JSON.parse(fs.readFileSync(this.p('sync', 'config.json'), 'utf8')).devices || {}).length > 0; } catch (e) { return e.code !== 'ENOENT'; }     // can't tell: be careful
+  }
+  /** When this Bin item goes by itself (ms), or 0 for never. It counts from the last sign of life: the time in the Bin's list, the
+   *  one in the file's name, and when the file came here (ctime), as the list may be missing or come from another device.
+   *  Never within a day of the choice, so there is time to look in the Bin first. */
+  binGoes(it, { days, since } = this.binClearing()) {
+    if (!days) return 0;
+    const m = it.kind === 'page' && TRASH_STAMP_RE.exec(it.id), at = [it.deleted * 1000, fs.statSync(this.p('trash', it.id)).ctimeMs];
+    if (m) at.push(+new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+    const last = Math.max(...at);
+    return Number.isFinite(last) ? Math.max(last + days * DAY, since + DAY) : 0;
+  }
+  /** Delete for good what was in the Bin long enough. Returns how many. With Sync, the History of a page waits another 30 days
+   *  (APART): the page may have been restored on a device that was offline, and Sync would take its History away there too. */
+  clearOldBin(now = Date.now()) {
+    const how = this.binClearing(), { history } = how, was = JSON.stringify(history);
+    const old = how.days ? this.trashItems().filter(it => { const at = this.binGoes(it, how); return at > 0 && at <= now; }) : [];
+    let done = 0;
+    if (old.length) {
+      const wait = this.isPaired(), r = this.purgeTrash(old, wait);
+      done = r.done;
+      if (wait) for (const n of r.over) history[n] = now;
+      if (r.failed.length) console.error('bin:', r.failed[0].message);       // tried again the next time
+    }
+    if (Object.keys(history).length) {
+      const used = new Set([...this.trashItems().filter(i => i.kind === 'page').map(i => i.name), ...this.liveNames()].map(n => n.toLowerCase()));
+      for (const [n, at] of Object.entries(history)) {
+        if (!used.has(n.toLowerCase())) {
+          if (at + APART > now) continue;
+          try { fs.rmSync(this.histDir(n), { recursive: true, force: true }); } catch (e) { console.error('bin:', e.message); continue; }
+        }
+        delete history[n];                 // gone, or the page is back: then its History is its own again
+      }
+    }
+    if (JSON.stringify(history) !== was) this.writeAtomic(this.p('bin.json'), JSON.stringify({ ...how, history }));
+    return done;
+  }
   static freeName(base, taken, tag) {
     if (!taken.has(base.toLowerCase())) return base;
     base = base.slice(0, 85).replace(/[ .]+$/, '');
@@ -328,4 +398,4 @@ function snippet(line, at, width = 90) {
   return (start > 0 ? '…' : '') + s + (start + width < line.length ? '…' : '');
 }
 
-module.exports = { Store, defaultLibrary, snippet, REASONS, MEDIA_GRACE, SNAP_GAP, MAX_VERSIONS, VERSION_RE };
+module.exports = { Store, defaultLibrary, snippet, REASONS, BIN_DAYS, MEDIA_GRACE, SNAP_GAP, MAX_VERSIONS, VERSION_RE };

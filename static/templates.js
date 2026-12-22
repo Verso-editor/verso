@@ -27,7 +27,7 @@
     await P.newDoc(title, fill(text, title), group);
     const n = document.getElementById('docName');
     if (n) { n.focus(); n.select(); }
-    P.toast('Type a name for the new page, then Enter', 3500);
+    P.toast('Type a name for the new note, then Enter', 3500);
   }
   async function pageText(name) {
     const r = await P.api('GET', '/api/docs/' + encodeURIComponent(name));
@@ -52,7 +52,7 @@
     if (!folder) out.push({ label: 'Make your own: put pages in a folder called “Templates”', detail: 'tip', run: () => P.toast('Make a folder called Templates and put pages in it. {{title}} and {{date}} get filled in.', 6000) });
     return out;
   }
-  const pick = () => Picker.open({ title: 'New page from a template', placeholder: 'Pick a template', source: items });
+  const pick = () => Picker.open({ title: 'New note from a template', placeholder: 'Pick a template', source: items });
 
   async function openToday() {
     const name = today();

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Verso</title>
+<meta name="verso-version" content="2.9.1">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <!-- phone version (mobile.js): add to the home screen, opens without the browser bars -->
 <link rel="manifest" href="/static/manifest.webmanifest">
@@ -22,9 +23,11 @@
 <div class="main" id="main">
   <aside class="sidebar" id="sidebar">
     <div class="side-tools">
-      <input id="search" class="search" autocomplete="off" placeholder="Search…" spellcheck="false" aria-label="Search documents">
-      <button class="select-btn" id="sortBtn" aria-haspopup="true" aria-label="Sort pages" title="Sort pages" data-help="Sort the pages: last changed first, oldest change first, or by name (A to Z, Z to A). Folders stay in name order.">⇅</button>
-      <button class="select-btn" id="selectBtn" aria-pressed="false" title="Select several pages to move, copy or delete (or Ctrl+click / Shift+click them)">Select</button>
+      <button class="ib" id="searchBtn" data-ic="search" data-tip="Search your pages" aria-expanded="false" aria-controls="search"></button>
+      <input id="search" class="search" autocomplete="off" placeholder="Search…" spellcheck="false" aria-label="Search your pages" hidden>
+      <span class="spacer"></span>
+      <button class="ib" id="sortBtn" data-ic="sort" data-tip="Sort the pages" aria-haspopup="true"></button>
+      <button class="ib" id="selectBtn" data-ic="check" data-tip="Select several pages to move, copy or delete" aria-pressed="false"></button>
     </div>
     <div class="tag-bar" id="tagBar" role="group" aria-label="Filter by tag" hidden></div>
     <ul id="docList" class="doclist"></ul>
@@ -39,32 +42,38 @@
       </div>
       <div class="menu move-menu" id="moveMenu" hidden></div>
     </div>
-    <button class="new-doc todo-btn" id="todoBtn" data-help="Every unticked [ ] to-do from all your pages in one list. Click one to go to it, or tick it off from there.">To-dos <span class="bin-count" id="todoCount"></span></button>
-    <button class="new-doc" id="newDoc">New page</button>
-    <button class="new-doc new-folder" id="newFolder">New folder</button>
-    <div class="new-row"><button class="side-btn" id="newTemplate" data-help="Start a page from a template: meeting notes, a project plan, a how-to… Put your own pages in a folder called Templates to use them too ({{title}} and {{date}} get filled in.)">From a template…</button><button class="side-btn" id="todayBtn" data-help="Open today's page (named after the date, in the folder Daily), or start it. If you have a page called Daily in your Templates folder, new days start from it.">Today</button></div>
-    <div class="side-foot">
-      <button class="side-btn" id="importBtn" data-help="Bring in notes from Obsidian, Notion, Evernote or Markdown files, with their folders, links and pictures. You can also drop files on the page list.">Import…</button>
-      <button class="side-btn" id="binBtn" title="Deleted pages and files: restore them or delete them for good">Bin <span class="bin-count" id="binCount"></span></button>
-      <button class="side-btn" id="backupBtn" data-help="Save all your pages, folders and pictures in one .zip file, or bring them back from one.">Backup…</button>
+    <!-- new things and to-dos, then the open page's own buttons (#docHead: app.js placeHead) -->
+    <div class="side-acts" id="sideActs">
+      <div class="menu-wrap">
+        <button class="ib" id="newBtn" data-ic="plus" data-tip="New note or folder" aria-haspopup="true"></button>
+        <div class="menu" id="newMenu" hidden>
+          <button id="newDoc">New note</button>
+          <button id="newFolder">New folder</button>
+          <hr>
+          <button id="newTemplate" data-help="Start a note from a template: meeting notes, a project plan, a how-to… Put your own pages in a folder called Templates to use them too ({{title}} and {{date}} get filled in.)">New note from a template…</button>
+          <button id="todayBtn" data-help="Open today's note (named after the date, in the folder Daily), or start it. If you have a page called Daily in your Templates folder, new days start from it.">Today’s note</button>
+        </div>
+      </div>
+      <button class="ib" id="todoBtn" data-ic="todos" data-tip="To-dos&#10;Every unticked [ ] line from all your pages in one list"><span class="ib-count" id="todoCount"></span></button>
+      <div class="doc-head" id="docHead" role="group" aria-label="This page">
+        <button class="ib save-btn" id="saveBtn" data-ic="saved" data-tip="Saved" hidden></button><button class="ib" id="renameBtn" data-ic="rename" data-tip="Rename this page (F2)"></button><button class="ib" id="historyBtn" data-ic="history" data-tip="History&#10;Earlier versions of this page"></button><button class="ib" id="lockBtn" data-ic="lock" data-tip="Lock this page" hidden></button><button class="ib" id="shareBtn" data-ic="share" data-tip="Share this page" hidden></button>
+        <span id="status" class="status"></span>
+      </div>
     </div>
-    <button class="guide-link" id="openGuide">How to write in Verso</button>
-    <a class="guide-link source-link" id="sourceLink" href="https://github.com/Verso-editor/verso" target="_blank" rel="noopener"
-      data-help="Verso is free software under the GNU AGPL v3. Its full source code is on GitHub: you can read it, change it and share it.">Source code (AGPL v3)</a>
   </aside>
 
   <div class="work" id="work">
 <header class="topbar">
-  <button class="icon-btn" id="toggleSidebar" title="Show / hide pages" aria-label="Show or hide pages"><svg class="panel-icon" viewBox="0 0 20 16" aria-hidden="true"><path fill-rule="evenodd" d="M3 0h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3zm5 2v12h9a1 1 0 0 0 1-1V3a1 1 0 0 0-1-1z"/></svg><span class="burger" aria-hidden="true">☰</span></button>
+  <button class="icon-btn" id="toggleSidebar" data-tip="Show or hide your pages (Ctrl+\)" aria-label="Show or hide your pages"><svg class="panel-icon" viewBox="0 0 20 16" aria-hidden="true"><path fill-rule="evenodd" d="M3 0h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3zm5 2v12h9a1 1 0 0 0 1-1V3a1 1 0 0 0-1-1z"/></svg><span class="burger" aria-hidden="true">☰</span></button>
   <span class="spacer"></span>
   <div class="seg" role="group" aria-label="View">
-    <button data-view="write" title="Editor only (Ctrl+1)">Write</button>
-    <button data-view="split" title="Editor and preview (Ctrl+2)">Side by side</button>
-    <button data-view="read" title="Preview only (Ctrl+3)">Read</button>
+    <button class="ib" data-view="write" data-ic="pencil" data-tip="Write (Ctrl+1)"></button>
+    <button class="ib" data-view="split" data-ic="split" data-tip="Write and read side by side (Ctrl+2)"></button>
+    <button class="ib" data-view="read" data-ic="book" data-tip="Read (Ctrl+3)"></button>
   </div>
-  <button class="btn" id="insertBtn" title="Insert a block (Ctrl+/)">Insert</button>
+  <button class="ib" id="insertBtn" data-ic="insert" data-tip="Insert a block (Ctrl+/)"></button>
   <div class="menu-wrap">
-    <button class="btn" id="viewBtn" aria-haspopup="true" title="The look, light or dark, text size, and which bars to show">View</button>
+    <button class="ib" id="viewBtn" data-ic="look" data-tip="View: the look, light or dark, text size and bars" aria-haspopup="true"></button>
     <div class="menu view-menu" id="viewMenu" hidden>
      <div class="theme-menu" id="themeMenu">
       <p class="menu-label help-mark" data-help="The style of Verso and of your pages: colours, boxes, headings.
@@ -88,15 +97,6 @@ One page can pick its own at the top, e.g. theme: notebook crimson">Typeface</p>
         <button data-text-pick="small" data-help="Smaller menus, page list and editor text: more fits on the screen.">Small</button><button data-text-pick="medium" data-help="The normal size.">Medium</button><button data-text-pick="large" data-help="Bigger menus, page list and editor text: easier to read.
 The preview has its own zoom in Read view (Ctrl+= and Ctrl+−).">Large</button>
       </div>
-      <p class="menu-label">Side by side</p>
-      <label class="bar-row" data-help="In Side by side, scrolling one side scrolls the other, so the text you are on and its preview stay level. Headings line up."><input type="checkbox" id="scrollSyncBox"><span>Scroll Write and Read together</span></label>
-      <p class="menu-label">Saving</p>
-      <label class="bar-row" data-help="On: every change is saved a moment after you stop typing.
-Off: you save with Ctrl+S or the Save button next to the page name. Leaving a page or closing Verso with changes not saved asks first: Save, Don’t save or Cancel. Locking, sharing, exporting and other page actions still save first."><input type="checkbox" id="autosaveBox"><span>Save automatically as you type</span></label>
-      <p class="menu-label">Pasting</p>
-      <label class="bar-row" data-help="Text copied from a web page, Word or Google Docs keeps its headings, lists, bold, italic, links and tables, written as Verso. Off: everything pastes as plain text.
-Ctrl+Shift+V always pastes plain text."><input type="checkbox" id="smartPasteBox"><span>Keep headings, lists, bold and links</span></label>
-      <label class="bar-row" data-help="Select some words, then paste a web address: the words become a link to it. Example: select “the guide”, paste https://example.com and you get [the guide -&gt; https://example.com]"><input type="checkbox" id="linkPasteBox"><span>Paste a web address over words to link them</span></label>
       <p class="menu-label help-mark" data-help="Tick the bars you want to see. Hiding them all leaves just your text and the preview: good for writing without distractions.">Show</p>
       <div id="barList"></div>
       <div class="mode-seg all-bars" role="group" aria-label="All bars">
@@ -107,23 +107,23 @@ Ctrl+Shift+V always pastes plain text."><input type="checkbox" id="smartPasteBox
     </div>
   </div>
   <div class="menu-wrap">
-    <button class="btn" id="libBtn" aria-haspopup="true" title="Templates, today's page, the Bin, Extensions and the guide">Library</button>
+    <button class="ib" id="libBtn" data-ic="library" data-tip="Library: the Bin, Preferences, Extensions and the guide" aria-haspopup="true"></button>
     <div class="menu lib-menu" id="libMenu" hidden>
-      <button data-click="newTemplate" data-help="Start a page from a template: meeting notes, a project plan, a how-to… Put your own pages in a folder called Templates to use them too ({{title}} and {{date}} get filled in.)">From a template…</button>
-      <button data-click="todayBtn" data-help="Open today's page (named after the date, in the folder Daily), or start it. If you have a page called Daily in your Templates folder, new days start from it.">Today's page</button>
-      <button data-click="binBtn" data-help="Deleted pages and files: restore them or delete them for good.">Bin <span class="bin-count" data-count="binCount"></span></button>
-      <hr id="storeLine">
+      <button id="binBtn" data-help="Deleted pages and files: restore them or delete them for good.">Bin <span class="bin-count" id="binCount"></span></button>
+      <hr>
+      <button id="prefsBtn" data-help="The settings you choose once: saving, suggestions, pasting, when the Bin clears itself and, in the desktop app, starting with the computer.">Preferences…</button>
       <button id="storeBtn" data-help="Add looks (Manuscript, Letterpress) and tools (AI, Sync) to Verso, or take them out.">Extensions…</button>
       <hr>
-      <button data-click="openGuide" data-help="The guide to Verso's own way of writing: headings, lists, boxes, tables, columns and everything else, with examples you can try.">How to write in Verso</button>
+      <button id="openGuide" data-help="The guide to Verso's own way of writing: headings, lists, boxes, tables, columns and everything else, with examples you can try.">How to write in Verso</button>
+      <button id="aboutBtn">About Verso</button>
     </div>
   </div>
   <div class="menu-wrap">
-    <button class="btn primary" id="exportBtn" aria-haspopup="true" title="Save this page in another format, or bring notes in">Export / Import</button>
+    <button class="ib primary" id="exportBtn" data-ic="transfer" data-tip="Export or import" aria-haspopup="true"></button>
     <div class="menu" id="exportMenu" hidden>
       <p class="menu-label">Import</p>
-      <button data-click="importBtn" data-help="Bring in notes from Obsidian, Notion, Evernote or Markdown files, with their folders, links and pictures. You can also drop files on the page list.">Import notes…</button>
-      <button data-click="backupBtn" data-help="Save all your pages, folders and pictures in one .zip file, or bring them back from one.">Backup and restore…</button>
+      <button id="importBtn" data-help="Bring in notes from Obsidian, Notion, Evernote or Markdown files, with their folders, links and pictures. You can also drop files on the page list.">Import notes…</button>
+      <button id="backupBtn" data-help="Save all your pages, folders and pictures in one .zip file, or bring them back from one.">Backup and restore…</button>
       <p class="menu-label" id="exportLabel">Export this page</p>
       <button data-export="html" data-help="One .html file with the fonts and pictures inside. It opens in any web browser, on any computer, with nothing else needed.">Download HTML file</button>
       <button data-export="print" data-help="Opens the print window. To get a PDF, choose “Save as PDF” as the printer.">Print / save as PDF</button>
@@ -135,11 +135,7 @@ Ctrl+Shift+V always pastes plain text."><input type="checkbox" id="smartPasteBox
   </div>
 </header>
   <!-- the page's index tab, fused with the page under it; the desktop app adds a tab for every open page (desktop-tabs.js) -->
-  <div class="tabrow" id="tabRow"><div class="page-tab" id="docTab"><input id="docName" class="docname" spellcheck="false" title="Rename page" aria-label="Page name"></div>
-  <div class="doc-head" id="docHead">
-    <span class="doc-sub"><span id="status" class="status"></span><button class="hist-btn save-btn" id="saveBtn" hidden data-help="Save this page now (Ctrl+S). Saving automatically is off: turn it back on under View › Saving.">Save</button><button class="hist-btn" id="renameBtn" title="Rename this page (F2)">Rename</button><button class="hist-btn" id="historyBtn" title="Earlier versions of this page">History</button><button class="hist-btn" id="lockBtn" hidden>Lock</button><button class="hist-btn" id="shareBtn" hidden>Share</button></span>
-  </div>
-  </div>
+  <div class="tabrow" id="tabRow"><div class="page-tab" id="docTab"><input id="docName" class="docname" spellcheck="false" title="Rename page" aria-label="Page name"></div></div>
   <div class="panes" id="panes">
   <section class="pane editor-pane" id="editorPane">
     <div class="pane-head"><b id="writeLabel">Write</b><small id="writeHint">your Verso text</small></div>
@@ -160,14 +156,14 @@ Ctrl+Shift+V always pastes plain text."><input type="checkbox" id="smartPasteBox
     </div>
     <div class="guide-banner" id="guideBanner" hidden>
       <span>This is the guide: try anything here, nothing is saved.</span>
-      <button class="btn small" id="copyGuide">Save a copy</button>
+      <button class="pbtn primary" id="copyGuide">Save a copy</button>
     </div>
     <div class="conflict-bar" id="conflictBar" role="alert" hidden>
       <span id="conflictText"></span>
       <span class="conflict-actions">
         <button class="pbtn" id="cfTheirs"></button>
         <button class="pbtn" id="cfMine"></button>
-        <button class="pbtn" id="cfCopy">Save mine as a new page</button>
+        <button class="pbtn" id="cfCopy">Save mine as a new note</button>
       </span>
     </div>
     <div class="findbar" id="findBar" role="search" hidden>
@@ -196,7 +192,7 @@ Leave it empty to delete the matches." spellcheck="false" aria-label="Replace wi
       <textarea id="src" spellcheck="true" autocapitalize="sentences" aria-label="Document source"></textarea>
       <ul class="suggest" id="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
     </div>
-    <div class="editor-foot"><span id="cursorInfo"></span><span class="menu-wrap foot-menu"><button id="suggestBtn" aria-haspopup="true" title="What the editor suggests while you type">Suggestions</button><div class="menu up" id="suggestMenu" hidden><p class="menu-label">While typing, suggest</p><label class="check-row"><input type="checkbox" data-suggest="slash" data-help="Type / at the start of a line (or after a space) to pick something to insert: a table, a box, columns, a picture… Keep typing to narrow it down, for example /tab for Tabs."><span><b>Insert menu after <code>/</code></b><small>At the start of a line or after a space: <code>/tab</code> → Tabs, <code>/note</code> → Note</small></span></label><label class="check-row"><input type="checkbox" data-suggest="kw"><span><b>Verso keywords</b><small>At the start of a line (<code>ta</code> → <code>table:</code>) and after <code>[</code> (<code>[ba</code> → <code>[badge:</code>)</small></span></label><label class="check-row"><input type="checkbox" data-suggest="words"><span><b>Words from this page</b><small>After 3 letters, longer words you already used here. Tab puts one in.</small></span></label><label class="check-row"><input type="checkbox" data-suggest="lang"><span><b>Code languages</b><small>After <code>code:</code> or <code>```</code></small></span></label><p class="menu-note">Tab or Enter accepts (for words: Tab, or Enter after choosing with the arrows). Esc closes.</p></div></span><span id="wordCount"></span></div>
+    <div class="editor-foot"><span id="cursorInfo"></span><span id="wordCount"></span></div>
   </section>
 
   <section class="pane preview-pane" id="previewPane">
@@ -232,7 +228,7 @@ Leave it empty to delete the matches." spellcheck="false" aria-label="Replace wi
             <button data-vview="diff" class="on" data-help="The lines that changed between this version and the page now: − lines are gone since then, + lines were added since then.">Changes since</button><button data-vview="page" data-help="The whole page as it looked in this version.">The page then</button>
           </div>
           <span class="spacer"></span>
-          <button class="pbtn" id="versionCopy" data-help="Makes a new page with this version’s text. The page you have now stays as it is.">Open as a new page</button>
+          <button class="pbtn" id="versionCopy" data-help="Makes a new note with this version’s text. The page you have now stays as it is.">Open as a new note</button>
           <button class="pbtn primary" id="versionRestore" data-help="Puts this version’s text back in the page. What you have now is kept in History first, so you can go back.">Restore this version</button>
         </div>
         <div class="version-diff" id="versionDiff"></div>
@@ -246,13 +242,13 @@ Leave it empty to delete the matches." spellcheck="false" aria-label="Replace wi
   <div class="modal bin-modal" role="dialog" aria-modal="true" aria-labelledby="binTitle">
     <header class="modal-head"><b id="binTitle">Bin</b><button class="find-close" data-close aria-label="Close">✕</button></header>
     <div class="bin-body">
-      <p class="bin-note">Deleted pages and files wait here until you delete them for good. Restoring a page puts it back in its folder.</p>
+      <p class="bin-note">Deleted pages and files wait here <span id="binWait">until you delete them for good</span>. Restoring a page puts it back in its folder.</p>
       <div class="bin-pick" id="binPick" hidden>
         <label class="bin-all"><input type="checkbox" id="binAll"><span id="binPicked">Select all</span></label>
         <button class="pbtn" id="binRestoreSel" disabled>Restore</button><button class="pbtn danger" id="binPurgeSel" disabled>Delete forever</button>
       </div>
       <ul class="bin-list" id="binList"></ul>
-      <div class="bin-actions"><button class="pbtn danger" id="binEmpty" data-help="Deletes everything in the bin for good. It cannot be undone.">Empty the bin</button></div>
+      <div class="bin-actions"><button class="pbtn" id="binPrefs">Clear it by itself…</button><button class="pbtn danger" id="binEmpty" data-help="Deletes everything in the bin for good. It cannot be undone.">Empty the bin</button></div>
       <section class="cleanup">
         <h3>Unused uploads</h3>
         <p class="bin-note">Pictures and videos you uploaded that no page uses any more. Moving them to the bin frees nothing until you empty it, and you can restore them from there.</p>
@@ -260,6 +256,55 @@ Leave it empty to delete the matches." spellcheck="false" aria-label="Replace wi
         <ul class="bin-list" id="unusedList"></ul>
         <div class="bin-actions" id="unusedActions" hidden><button class="pbtn" id="cleanMedia"></button></div>
       </section>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="prefsModal" hidden>
+  <div class="modal prefs-modal" role="dialog" aria-modal="true" aria-labelledby="prefsTitle">
+    <header class="modal-head"><b id="prefsTitle">Preferences</b><button class="find-close" data-close aria-label="Close">✕</button></header>
+    <div class="bin-body" id="prefsBody">
+      <section>
+        <h3>Writing</h3>
+        <label class="bar-row" data-help="On: every change is saved a moment after you stop typing.
+Off: you save with Ctrl+S or the Save button (it is marked while there is something to save). Leaving a page or closing Verso with changes not saved asks first: Save, Don’t save or Cancel. Locking, sharing, exporting and other page actions still save first."><input type="checkbox" id="autosaveBox"><span>Save automatically as you type</span></label>
+        <label class="bar-row" data-help="In Side by side, scrolling one side scrolls the other, so the text you are on and its preview stay level. Headings line up."><input type="checkbox" id="scrollSyncBox"><span>Scroll Write and Read together</span></label>
+      </section>
+      <section>
+        <h3 class="help-mark" data-help="A small list opens while you type. Tab or Enter puts the marked one in (for words: Tab, or Enter after choosing with the arrows). Esc closes it.">Suggest while typing</h3>
+        <label class="bar-row" data-help="Type / at the start of a line (or after a space) to pick something to insert: a table, a box, columns, a picture… Keep typing to narrow it down, for example /tab for Tabs."><input type="checkbox" data-suggest="slash"><span>Insert menu after /</span></label>
+        <label class="bar-row" data-help="At the start of a line (ta gives table:) and after [ (for example [ba gives [badge:)."><input type="checkbox" data-suggest="kw"><span>Verso keywords</span></label>
+        <label class="bar-row" data-help="After 3 letters: longer words you already used on this page. Tab puts one in."><input type="checkbox" data-suggest="words"><span>Words from this page</span></label>
+        <label class="bar-row" data-help="After code: or ``` the names of the languages Verso can colour."><input type="checkbox" data-suggest="lang"><span>Code languages</span></label>
+      </section>
+      <section>
+        <h3>Pasting</h3>
+        <label class="bar-row" data-help="Text copied from a web page, Word or Google Docs keeps its headings, lists, bold, italic, links and tables, written as Verso. Off: everything pastes as plain text.
+Ctrl+Shift+V always pastes plain text."><input type="checkbox" id="smartPasteBox"><span>Keep headings, lists, bold and links</span></label>
+        <label class="bar-row" data-help="Select some words, then paste a web address: the words become a link to it. Example: select “the guide”, paste https://example.com and you get [the guide -&gt; https://example.com]"><input type="checkbox" id="linkPasteBox"><span>Paste a web address over words to link them</span></label>
+      </section>
+      <section id="prefsBin">
+        <h3>Bin</h3>
+        <label class="bar-row" data-help="Pages and files that were in the Bin this long are deleted for good, a page together with its History. The Bin shows how long each has left. With Sync, they also leave the Bin of your other devices, and the History goes 30 days later, in case you brought the page back on a device that was offline."><span>Delete what is in the Bin for good</span><select id="binDays"><option value="0">Never by itself</option><option value="7">After 7 days</option><option value="30">After 30 days</option><option value="90">After 90 days</option><option value="365">After a year</option></select></label>
+        <p class="bin-note" id="binDaysNote" hidden>It starts one day after you choose this, so you can look in the Bin first. What it deletes can’t be brought back.</p>
+      </section>
+      <section id="prefsComputer" hidden>
+        <h3>This computer</h3>
+        <label class="bar-row" data-help="Verso opens by itself when you sign in to your computer. Your system’s own list of start-up programs keeps this, so you can also switch it off there."><input type="checkbox" data-pref="autostart"><span>Start Verso with the computer</span></label>
+        <label class="bar-row" data-help="Asks GitHub at most once a day whether there is a newer Verso, and tells you. Nothing is downloaded or installed by itself. Help › Check for updates… looks at once."><input type="checkbox" data-pref="updates"><span>Check for updates when Verso starts</span></label>
+        <label class="bar-row" data-help="The window gets the usual title bar of your system, with the menu bar under it. Off: the menus sit in Verso’s own title bar. Needs a restart, which Verso offers."><input type="checkbox" data-pref="titlebar"><span>Use the system title bar</span></label>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="aboutModal" hidden>
+  <div class="modal about-modal" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+    <header class="modal-head"><b id="aboutTitle">About Verso</b><button class="find-close" data-close aria-label="Close">✕</button></header>
+    <div class="bin-body">
+      <dl class="about-list" id="aboutList"></dl>
+      <p class="bin-note">Verso is free software under the GNU AGPL v3: you can read its source code, change it and share it.</p>
+      <div class="bin-actions"><a class="pbtn" id="aboutNews" target="_blank" rel="noopener" href="https://github.com/Verso-editor/verso/blob/main/CHANGELOG.md">What’s new</a><a class="pbtn" id="sourceLink" target="_blank" rel="noopener" href="https://github.com/Verso-editor/verso">Source code</a></div>
     </div>
   </div>
 </div>
@@ -396,12 +441,15 @@ Leave it empty to delete the matches." spellcheck="false" aria-label="Replace wi
 <input type="file" id="importDirInput" webkitdirectory multiple hidden>
 <div class="toast" id="toast" hidden></div>
 
+<script src="/static/icons.js"></script>
 <script src="/static/verso.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/store.js"></script>
 <script src="/static/zip.js"></script>
 <script src="/static/convert.js"></script>
 <script src="/static/tools.js"></script>
+<script src="/static/prefs.js"></script>
+<script src="/static/about.js"></script>
 <script src="/static/picker.js"></script>
 <script src="/static/templates.js"></script>
 <script src="/static/importer.js"></script>

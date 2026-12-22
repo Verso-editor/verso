@@ -75,4 +75,4 @@ body.busy .signin-card button { pointer-events: none; opacity: .7; }
 .people-link input { font-family: var(--ed-font); }
 #sharePeople h3 { margin: 0 0 4px; }
 #sharePeople select { font: inherit; padding: 5px 9px; border: 0; border-radius: calc(var(--radius) / 2); background: var(--field); color: inherit; }
-html.no-write :is(#newDoc, #newFolder, #newTemplate, #todayBtn, #importBtn, [data-click=newTemplate], [data-click=todayBtn], [data-click=importBtn], #selectBtn, .dren, .dcopy, .gacts) { display: none; }
+html.no-write :is(#newBtn, #importBtn, #selectBtn, .dren, .dcopy, .gacts) { display: none; }

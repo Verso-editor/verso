@@ -1,7 +1,7 @@
 {
   "name": "verso-desktop",
   "productName": "Verso",
-  "version": "2.3.0",
+  "version": "2.9.1",
   "description": "Verso desktop: write in the Verso language, see HTML as you type",
   "main": "main.js",
   "private": true,
@@ -9,7 +9,7 @@
   "homepage": "https://versoeditor.co.za",
   "scripts": {
     "start": "electron .",
-    "test": "node --test tests/api.test.js tests/ai-helper.test.js tests/library.test.js tests/updates.test.js tests/sync-tls.test.js tests/e2e.test.js",
+    "test": "node --test --test-concurrency=2 tests/api.test.js tests/ai-helper.test.js tests/library.test.js tests/updates.test.js tests/autostart.test.js tests/sync-tls.test.js tests/sync-choose.test.js tests/draw.test.js tests/e2e.test.js",
     "install-app": "./install.sh",
     "dist:win": "electron-builder --win nsis portable zip --x64 && electron-builder --win nsis portable zip --arm64",
     "dist:win-portable": "electron-builder --win portable zip --x64 && electron-builder --win portable zip --arm64",
@@ -18,8 +18,14 @@
     "dist:linux": "electron-builder --linux AppImage deb rpm --x64"
   },
   "devDependencies": {
-    "electron": "45.7.0",
-    "electron-builder": "26.18.0"
+    "electron": "45.8.2",
+    "electron-builder": "26.18.1"
+  },
+  "overrides": {
+    "tar": "^8.0.2",
+    "plist": "^5.0.1",
+    "minimatch@>=7": "^11.0.8",
+    "semver@>=7": "^7.8.6"
   },
   "desktopName": "verso-desktop.desktop",
   "build": {
@@ -39,6 +45,7 @@
       "ai-helper.js",
       "library.js",
       "updates.js",
+      "autostart.js",
       "renderer/**",
       {
         "from": "../core",
@@ -72,11 +79,14 @@
         "to": "shared",
         "filter": [
           "index.html",
+          "icons.js",
           "app.js",
           "store.js",
           "zip.js",
           "convert.js",
           "tools.js",
+          "prefs.js",
+          "about.js",
           "picker.js",
           "menubar.js",
           "templates.js",

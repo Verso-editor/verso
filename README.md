@@ -3,7 +3,8 @@
 A document editor with its own markup language: easier than Markdown, and it does more. Write on the
 left, see the finished page on the right.
 
-**[Try it in your browser](https://verso-editor.github.io/verso/)**, nothing to install.
+**[versoeditor.co.za](https://versoeditor.co.za)** is the website. Or
+**[try it in your browser](https://verso-editor.github.io/verso/)**, nothing to install.
 
 ![Typing Verso on the left; the finished page appears on the right as you type](docs/screenshots/demo.gif)
 
@@ -21,13 +22,15 @@ tip: Write like you talk.
 - **Import** from Obsidian, Notion, Evernote and Markdown. **Export** to HTML, PDF, Word and Markdown.
 - **Your style**: three looks, six typefaces, light and dark.
 - **Web app**: sign-in, several people, share links and a phone layout.
-- **Optional extensions**: Sync and an AI helper.
+- **Optional extensions**: Sync, handwritten notes and drawings (also on a PDF or picture), and an AI helper.
 
 ![The Verso app: pages and folders on the left, the Verso text in the middle, the finished page on the right](docs/screenshots/editor.png)
 
 | Manuscript look, dark | Letterpress look, Read view |
 |---|---|
 | ![The Manuscript look in dark mode](docs/screenshots/dark.png) | ![A table, a diagram and cards in the Letterpress look](docs/screenshots/read.png) |
+
+![A handwritten note on squared paper: a map with a cabin, a lake and mountains, and the pens, colours and shapes above it](docs/screenshots/handwritten.png)
 
 ## Install
 
@@ -101,6 +104,8 @@ browse from.
 ```bash
 desktop/install.sh                        # install the desktop app from source (Linux)
 desktop/build-linux.sh                    # build the Linux installers (needs Podman or Docker)
+python3 tools/deps.py check               # newer versions of the libraries Verso uses (update = take them)
+node tools/screenshots.js                 # take the pictures in docs/screenshots again
 cd desktop && npm ci && npm run dist:win  # build the Windows files (on Windows)
 ```
 

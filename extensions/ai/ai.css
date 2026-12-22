@@ -21,7 +21,6 @@
   font: inherit; padding: 7px 10px; border: 0; border-radius: calc(var(--radius) / 2 + 2px);
   background: var(--field); color: inherit; min-width: 0; }
 :is(.ai-form, .ai-row) :is(textarea, input, select):focus { background: var(--field-on); }
-:is(.ai-form, .ai-row) option { background: var(--menu-bg); color: var(--menu-fg); }
 .ai-form textarea { resize: vertical; }
 .ai-row { display: flex; align-items: center; gap: 8px; }
 .ai-row input { flex: 1; }

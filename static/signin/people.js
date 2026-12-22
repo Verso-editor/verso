@@ -36,7 +36,7 @@
     $('accountPeople').hidden = !st.me?.admin;
     $('storeBtn').hidden = member;                          // add-ons are the owner's and admins' choice, for everyone
     document.documentElement.classList.toggle('no-write', !has('write'));
-    V.state.mayWrite = has('write');
+    V.state.mayWrite = has('write'); V.state.mayUpload = has('upload');
     V.refreshAccess();
   }
   async function loadShared() {

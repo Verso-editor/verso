@@ -20,7 +20,7 @@
   // The AI button sits just before View in the top bar; the dialogs go at the end of the page.
   $('viewBtn').closest('.menu-wrap').insertAdjacentHTML('beforebegin', `
       <div class="menu-wrap">
-        <button class="btn" id="aiBtn" aria-haspopup="true" title="AI writing help (local Verso AI helper)">AI</button>
+        <button class="ib" id="aiBtn" data-ic="ai" data-tip="AI: help with writing, and questions about your notes" aria-haspopup="true"></button>
         <div class="menu ai-menu" id="aiMenu" hidden>
           <div class="ai-setup" id="aiSetup" hidden><p id="aiSetupText"></p><button class="pbtn primary" id="aiSetupGo"></button></div>
           <p class="menu-label">Rewrite the selection</p>
@@ -40,6 +40,7 @@
           <button data-ai="disconnect" hidden><span><b>Disconnect</b><small>This Verso stops using the AI on this computer. Its settings are in the desktop app.</small></span></button>
         </div>
       </div>`);
+  window.VersoIcons.fill($('aiBtn').parentElement);
   document.body.insertAdjacentHTML('beforeend', `
     <div class="modal-backdrop" id="aiReview" hidden>
       <div class="modal ai-modal" role="dialog" aria-modal="true" aria-labelledby="aiReviewTitle">

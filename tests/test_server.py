@@ -623,7 +623,7 @@ class ExtensionsTest(unittest.TestCase):
         st, body, _ = self.req("GET", "/api/extensions", write=False)
         self.assertEqual(st, 200)
         exts = {x["id"]: x for x in json.loads(body)["extensions"]}
-        self.assertEqual(set(exts), {"ai", "letterpress", "manuscript", "sync"})
+        self.assertEqual(set(exts), {"ai", "draw", "letterpress", "manuscript", "sync"})
         self.assertEqual(exts["manuscript"]["kind"], "look")
         self.assertEqual(exts["ai"]["kind"], "tool")
         self.assertFalse(any(x["installed"] for x in exts.values()))
@@ -644,7 +644,10 @@ class ExtensionsTest(unittest.TestCase):
         data = html.split('id="versoExtensions">', 1)[1].split("</script>", 1)[0]
         self.assertEqual([m["id"] for m in json.loads(data)], ["manuscript"])
         for f in ("doc.css", "app.css"):
-            self.assertEqual(self.req("GET", "/ext/manuscript/" + f, write=False)[0], 200, f)
+            st, _, headers = self.req("GET", "/ext/manuscript/" + f, write=False)
+            self.assertEqual(st, 200, f)
+            # a worker an add-on starts lives by the rules of its own file: nothing from elsewhere, nothing sent elsewhere
+            self.assertEqual(headers.getheader("Content-Security-Policy"), "default-src 'none'; script-src 'self'; connect-src 'self'")
         self.assertEqual(self.req("GET", "/ext/letterpress/doc.css", write=False)[0], 404)
         self.assertEqual(self.ext("remove", "manuscript")[0], 200)
         self.assertNotIn("/ext/manuscript/", self.page())

@@ -7,6 +7,7 @@
  */
 (() => {
   'use strict';
+  sessionStorage.removeItem('verso.reopened');      // the editor opened: login.js may open it by itself again
   const V = window.VersoApp;
   if (!V || document.getElementById('accountBtn')) return;
   const $ = id => document.getElementById(id);
@@ -108,7 +109,7 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
         <label class="signin-check" data-help="Sign in with your fingerprint, face or PIN: on this computer, on your phone (scan a QR code), or with a security key. Nothing to type, and it cannot be phished."><input type="checkbox" id="mPasskey"> <b>Passkey</b> <small class="signin-state" id="sPasskey"></small></label>
         <div class="signin-panel" id="pPasskey" hidden>
           <ul class="signin-keys" id="pkList"></ul>
-          <div class="signin-row"><input id="pkName" maxlength="40" placeholder="e.g. My phone" data-help="A name so you know which passkey is which. Example: Pixel phone, YubiKey, This laptop"><button class="pbtn primary" id="pkAdd">Add a passkey</button><button class="pbtn" data-cancel="passkey">Close</button></div>
+          <div class="signin-row"><input id="pkName" maxlength="40" placeholder="e.g. My phone" data-help="A name so you know which passkey is which. Example: Pixel phone, YubiKey, This laptop"><button class="pbtn primary" id="pkPhone" data-help="Shows a QR code. Scan it with the phone's camera and confirm with your fingerprint, face or PIN. Bluetooth must be on for both, so they know they are close to each other. When you sign in here later, pick your phone the same way.">Use my phone</button><button class="pbtn" id="pkAdd" data-help="Makes the passkey on this device, or on a security key you plug in. On your phone, open Verso there and use this button.">This device or a key</button><button class="pbtn" data-cancel="passkey">Close</button></div>
           <p class="signin-note" id="pkNote"></p>
         </div>
 
@@ -463,13 +464,15 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
     panel('pPasskey', true);              // no passkey yet: add one, and it goes on with it
     $('pkName').focus();
   };
-  $('pkAdd').onclick = () => busy(async () => {
+  // phone: go straight to the QR code (hints: newer browsers; the attachment: the rest)
+  const addPasskey = phone => busy(async () => {
     if (!window.PublicKeyCredential) throw new Error('This browser cannot make passkeys.');
     const { publicKey: o } = await post('passkey', { action: 'options' });
     let cred;
     try {
       cred = await navigator.credentials.create({ publicKey: {
-        ...o, challenge: fromB64u(o.challenge), user: { ...o.user, id: fromB64u(o.user.id) },
+        ...o, ...(phone ? { hints: ['hybrid'], authenticatorSelection: { ...o.authenticatorSelection, authenticatorAttachment: 'cross-platform' } } : {}),
+        challenge: fromB64u(o.challenge), user: { ...o.user, id: fromB64u(o.user.id) },
         excludeCredentials: o.excludeCredentials.map(c => ({ ...c, id: fromB64u(c.id) })),
       } });
     } catch (e) {
@@ -479,7 +482,7 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
     const res = cred.response;
     if (!res.getPublicKey || !res.getPublicKey()) throw new Error('This browser is too old for passkeys here: update it.');
     const turnOn = !st.s.passkey.on;
-    const r = await post('passkey', { action: 'add', on: turnOn, name: $('pkName').value.trim(), credential: {
+    const r = await post('passkey', { action: 'add', on: turnOn, name: $('pkName').value.trim() || (phone ? 'My phone' : ''), credential: {
       id: toB64u(cred.rawId), clientDataJSON: toB64u(res.clientDataJSON), authenticatorData: toB64u(res.getAuthenticatorData()),
       publicKey: toB64u(res.getPublicKey()), alg: res.getPublicKeyAlgorithm(), transports: res.getTransports?.() || [],
     } });
@@ -487,6 +490,11 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
     if (turnOn) await turnedOn(r, 'Passkey sign-in');
     else { toast('Passkey added.'); await load(); }
   });
+  if (matchMedia('(pointer: coarse)').matches) {            // this IS the phone: its own fingerprint or face, no QR code
+    $('pkPhone').remove();
+    $('pkAdd').classList.add('primary');
+  } else $('pkPhone').onclick = () => addPasskey(true);
+  $('pkAdd').onclick = () => addPasskey(false);
   $('pkList').addEventListener('click', async e => {
     const b = e.target.closest('[data-pk]');
     if (!b) return;

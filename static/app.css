@@ -100,7 +100,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 /* .main = sidebar | .work; .work = the top bar, the index tabs, the page(s) under them */
 .work { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .panes { flex: 1; min-height: 0; display: flex; gap: 12px; }
-.topbar { display: flex; align-items: center; gap: 12px; padding: 8px 0 6px; flex: none; min-height: 48px; }
+.topbar { display: flex; align-items: center; gap: 6px; padding: 8px 0 6px; flex: none; min-height: 48px; }
 .icon-btn { font-size: calc(18px * var(--ts)); padding: 3px 8px; color: var(--app-muted); border-radius: var(--radius); }
 .panel-icon { display: block; width: calc(20px * var(--ts)); height: calc(16px * var(--ts)); fill: currentColor; }
 .icon-btn:has(.panel-icon) { padding: 8px; }
@@ -113,14 +113,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .menubar.folded .mb-item { display: none; }
 .menubar.folded .mb-all { display: block; }
 html.hide-menubar .menubar { display: none; }
-.topbar.tight { gap: 5px; }
-.topbar.tight .btn { padding-inline: 9px; }
+.topbar.tight { gap: 2px; }
 .icon-btn:hover { color: var(--app-fg); background: var(--fill); }
 .logo { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .logo-mark { width: 21px; height: 24px; flex: none; background: var(--brand);
   clip-path: path("M21 1C13 3 7 9 5 17l-2 6 2-.5 1.5-5C11 17 15 14 17 10l-4 .4 5-3.3C19 5 20.5 3 21 1z"); }
 .logo-word { font: var(--head-style) var(--head-weight) calc(23px * var(--head-size) * var(--ts))/1 var(--ui-head); letter-spacing: var(--head-track); }
-.doc-head { display: flex; flex-direction: column; flex: none; margin-left: auto; padding: 0 4px 5px 12px; }
+.doc-head { display: flex; align-items: center; flex: none; gap: 2px; margin-left: auto; }
+.tabrow > .doc-head { padding: 0 0 2px 12px; }
 /* the index tabs: like the dividers of an index book. The open page's tab is a piece of the page: the same colour,
    no gap, and it curves out into it. Tabs behind it (desktop) are a step darker and a little lower. */
 .tabrow { display: flex; align-items: flex-end; flex: none; min-width: 0; position: relative; z-index: 1; }
@@ -135,20 +135,28 @@ html.hide-menubar .menubar { display: none; }
   field-sizing: content; min-width: 6rem; max-width: min(32rem, 50vw); border-radius: calc(var(--radius) * .6); text-overflow: ellipsis; }
 .docname:is(:hover, :focus):not(:read-only) { background: var(--page-soft); }
 .docname:read-only { opacity: .8; }
-.status { font-size: calc(12.5px * var(--ts)); color: var(--app-muted); white-space: nowrap; }
-.status.err { padding: 1px 8px; background: var(--danger); color: var(--page); border-radius: var(--radius); font-weight: 700; }   /* filled: red text drowns on a coloured frame */
+.status:not(.err) { display: none; }                          /* the Save button's icon says it */
+.save-btn.dirty, .save-btn.dirty:hover { color: var(--primary-fg); background: var(--primary); }
+.status.err { font-size: calc(12.5px * var(--ts)); padding: 1px 8px; background: var(--danger); color: var(--page); border-radius: var(--radius); font-weight: 700; }   /* filled: red text drowns on a coloured frame */
 .spacer { flex: 1; }
+
+/* A button that is only an icon (static/icons.js): the same shape in the top bar, the page list and the title bar. What it is
+   for shows when the pointer rests on it (app.js data-tip). Switched on = filled, as everywhere on the frame. */
+.ib { position: relative; display: grid; place-items: center; flex: none; width: calc(32px * var(--ts)); height: calc(32px * var(--ts)); color: var(--app-fg); border-radius: var(--radius); }
+.ib:hover, .ib[aria-expanded="true"], .menu-wrap:has(> .menu:not([hidden])) > .ib { background: var(--fill); }
+.ib[aria-pressed="true"], .ib[aria-pressed="true"]:hover { background: var(--on); color: var(--page-fg); }
+.ib.primary, .ib.primary:hover, .menu-wrap:has(> .menu:not([hidden])) > .ib.primary { background: var(--primary); color: var(--primary-fg); }
+.ib.primary:hover { filter: brightness(1.06); }
+.ic { width: calc(19px * var(--ts)); height: calc(19px * var(--ts)); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.ib-count { position: absolute; top: 0; right: 0; min-width: calc(15px * var(--ts)); padding: 0 3px; font-size: calc(10px * var(--ts)); line-height: calc(15px * var(--ts)); font-weight: 700; text-align: center;
+  color: var(--primary-fg); background: var(--primary); border-radius: 999px; pointer-events: none; }
+.ib-count:empty { display: none; }
 
 /* view switcher, buttons: the same shapes everywhere */
 .seg { display: flex; gap: 2px; padding: 3px; background: var(--fill); border-radius: var(--radius); }
-.seg button { padding: 5px 12px; font-size: calc(14px * var(--ts)); white-space: nowrap; color: var(--app-muted); border-radius: max(0px, calc(var(--radius) - 3px)); }
-.seg button:hover { color: var(--app-fg); }
-.seg button.on { background: var(--on); color: var(--page-fg); font-weight: 700; }
-.btn { padding: 7px 14px; font-size: calc(14px * var(--ts)); font-weight: 700; white-space: nowrap; background: var(--on); color: var(--page-fg); border-radius: var(--radius); }
-.btn:hover { background: color-mix(in srgb, var(--on), var(--page-fg) 9%); }
-.btn.primary, .btn.primary:hover { background: var(--primary); color: var(--primary-fg); }
-.btn.primary:hover { filter: brightness(1.06); }
-.btn.small { padding: 3px 10px; font-size: calc(13px * var(--ts)); }
+.seg button { height: calc(28px * var(--ts)); color: var(--app-muted); border-radius: max(0px, calc(var(--radius) - 3px)); }
+.seg button:hover { color: var(--app-fg); background: none; }
+.seg button.on { background: var(--on); color: var(--page-fg); }
 
 /* the round button at the end of the top bar: you (static/signin/signin.js) with Sync's dot on it, or just Sync */
 .round-btn { position: relative; display: grid; place-items: center; flex: none; width: calc(36px * var(--ts)); height: calc(36px * var(--ts)); border-radius: 50%;
@@ -214,7 +222,6 @@ html.hide-menubar .menubar { display: none; }
 .main.no-sidebar { padding-left: 16px; }
 .sidebar { width: 250px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px 0 0 16px; min-height: 0; color: var(--app-fg); }
 .main.no-sidebar .sidebar { display: none; }
-.side-head { margin: 4px 0 0; font-size: calc(13px * var(--ts)); font-weight: 700; color: var(--app-muted); }
 .search { width: 100%; padding: 8px 11px; border: 0; background: var(--fill); color: inherit; font: inherit; font-size: calc(14px * var(--ts)); border-radius: var(--radius); }
 .search::placeholder { color: var(--app-muted); }
 .search:focus { background: color-mix(in srgb, var(--app-fg) 17%, transparent); }
@@ -229,14 +236,11 @@ html.hide-menubar .menubar { display: none; }
 .doclist li.active .dname { font-weight: 700; }
 .doclist li.active .dtime { color: var(--page-muted); }
 .doclist .empty { cursor: default; color: var(--app-muted); font-style: italic; }
-.new-doc { text-align: left; padding: 7px 10px; font-weight: 700; color: var(--app-fg); background: var(--fill); border-radius: var(--radius); }
-.new-doc:hover { background: color-mix(in srgb, var(--app-fg) 17%, transparent); }
 .lock-modal { width: min(520px, 94vw); }
 .lock-field { display: grid; gap: 4px; margin: 10px 0; font-size: calc(14px * var(--ts)); font-weight: 600; }
 .lock-field[hidden], .check-row[hidden] { display: none; }
 .lock-field input { font: calc(15px * var(--ts)) var(--ui); padding: 8px 11px; border: 0; border-radius: calc(var(--radius) / 2); background: var(--field); color: inherit; }
 .lock-err { min-height: 1.2em; margin: 6px 0 0; color: var(--danger, #c0392b); font-size: calc(13.5px * var(--ts)); }
-.hist-btn.on { color: var(--accent); }
 .share-row { display: flex; gap: 8px; margin: 10px 0; }
 .share-row[hidden] { display: none; }
 .share-row input { flex: 1; min-width: 0; font: calc(13.5px * var(--ts)) var(--ed-font); padding: 8px 11px; border: 0; border-radius: calc(var(--radius) / 2); background: var(--field); color: inherit; }
@@ -244,8 +248,6 @@ html.hide-menubar .menubar { display: none; }
 .share-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .import-how { margin: 4px 0 12px; padding-left: 1.2em; font-size: calc(14px * var(--ts)); line-height: 1.5; }
 .import-how li { margin: 3px 0; }
-.new-row { display: flex; gap: 6px; }
-.new-row .side-btn { flex: 1; }
 /* pick-from-a-list box (picker.js): templates, and in the desktop app quick open + commands */
 .pick-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 70; display: flex; justify-content: center; align-items: flex-start; padding-top: 11vh; }
 .pick-backdrop[hidden] { display: none; }
@@ -262,10 +264,6 @@ html.hide-menubar .menubar { display: none; }
 .pick-detail { font-size: calc(12.5px * var(--ts)); opacity: .6; white-space: nowrap; }
 .pick-item kbd { font: calc(11.5px * var(--ts)) var(--ed-font); padding: 1px 6px; background: var(--field); border-radius: calc(var(--radius) / 2); opacity: .8; white-space: nowrap; }
 .pick-empty { padding: 10px; opacity: .6; font-size: calc(14px * var(--ts)); }
-.guide-link { text-align: left; padding: 6px 10px 10px; color: var(--app-muted); font-size: calc(14px * var(--ts)); }
-.guide-link:hover, .guide-link.active { color: var(--brand); }
-.guide-link:has(+ .source-link) { padding-bottom: 0; }
-.source-link { display: block; margin-top: -4px; text-decoration: none; font-size: calc(12px * var(--ts)); }
 
 /* ================================================================ write + preview cards (page) */
 .pane { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; min-height: 0; position: relative; overflow: hidden;
@@ -282,7 +280,6 @@ html.hide-menubar .menubar { display: none; }
 .toolbar button:hover { background: var(--accent); color: var(--accent-fg); }
 .toolbar .sep { display: none; }
 .guide-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 20px; font-size: calc(13.5px * var(--ts)); background: var(--page-soft); color: var(--page-fg); flex: none; }
-.guide-banner .btn { background: var(--primary); color: var(--primary-fg); }
 
 /* editor: a transparent textarea over a highlighted <pre>; both must lay out identically */
 .editor-wrap { position: relative; flex: 1; min-height: 0; }
@@ -323,14 +320,13 @@ html.hide-menubar .menubar { display: none; }
 /* ================================================================ narrow */
 @media (max-width: 900px) {
   .main { padding: 0 10px 10px; }
-  .sidebar { position: absolute; z-index: 30; top: 56px; bottom: 0; left: 0; padding: 8px 12px; background: var(--app-bg); background-image: var(--chrome-tex);
+  .sidebar { position: absolute; z-index: 30; top: 56px; bottom: 0; left: 0; padding: 8px; background: var(--app-bg); background-image: var(--chrome-tex);
     }
   .main.view-split .preview-pane { display: none; }
   .seg button[data-view="split"] { display: none; }
 }
 @media (max-width: 620px) {
   .topbar { flex-wrap: wrap; gap: 8px; }
-  .btn { padding: 6px 10px; }
   .sidebar { top: 96px; }
   html[data-theme] { --ed-pad: 12px 14px 40vh 14px; --paper-tex-pos: 1px 1px; }
 }
@@ -348,10 +344,6 @@ html.hide-menubar .menubar { display: none; }
 .suggest li.on { background: var(--pick); }
 /* word suggestions: a hint under the list */
 .suggest[data-hint]::after { content: attr(data-hint); display: block; padding: 4px 8px 2px; font: calc(11.5px * var(--ts)) var(--ui); opacity: .6; }
-/* footer "Suggestions" menu: opens upwards */
-.foot-menu > button { font: inherit; color: inherit; padding: 0 4px; text-decoration: underline dotted; text-underline-offset: 3px; }
-.foot-menu > button:hover { color: var(--page-fg); }
-.menu.up { top: auto; bottom: calc(100% + 8px); right: auto; left: 50%; transform: translateX(-50%); width: 22rem; font-size: calc(14px * var(--ts)); color: var(--menu-fg); }
 .check-row { display: flex; gap: 10px; align-items: flex-start; padding: 7px 10px; border-radius: calc(var(--radius) / 2); cursor: pointer; }
 .check-row:hover { background: var(--menu-hover); }
 .check-row input { margin-top: 3px; accent-color: var(--accent); flex: none; }
@@ -361,18 +353,21 @@ html.hide-menubar .menubar { display: none; }
 /* Phones: menus hang off buttons that are not at the screen edge, so pin them across the screen instead */
 @media (max-width: 620px) {
   .menu { position: fixed; top: 62px; left: 8px; right: 8px; min-width: 0; max-height: calc(100vh - 140px); overflow-y: auto; }
-  .menu.up { top: auto; bottom: 48px; width: auto; transform: none; }
 }
 
 /* ======================================== groups, select mode, bulk bar (app.js renderList) */
-.side-tools { display: flex; gap: 6px; align-items: stretch; }
-html .side-tools .search { flex: 1; min-width: 0; width: auto; margin: 0; }
-.select-btn { flex: none; padding: 0 10px; font-size: calc(13px * var(--ts)); background: var(--fill); border-radius: var(--radius); }
-.select-btn:hover { background: color-mix(in srgb, var(--app-fg) 17%, transparent); }
-.select-btn[aria-pressed="true"] { font-weight: 700; background: var(--on); color: var(--page-fg); }
+/* the two rows of icons in the page list: finding pages at the top; new things, to-dos and the open page's buttons at the bottom */
+.side-tools { display: flex; gap: 2px; align-items: center; }
+.side-tools .search:not([hidden]) + .spacer { display: none; }
+.side-acts, .side-acts > .doc-head { display: flex; flex-wrap: wrap; gap: 4px 1px; align-items: center; }      /* seven icons fit on one line */
+#newMenu { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; }
+.side-acts > .doc-head { justify-content: flex-end; max-width: 100%; }
+.side-acts:has(.status.err) > .doc-head { display: contents; }             /* what went wrong on a line of its own above the icons */
+.side-acts:has(.status.err) .save-btn { margin-left: auto; }
+.side-acts .status.err { flex: 1 0 100%; order: -1; white-space: normal; }
+.side-tools .search { flex: 1; min-width: 0; width: auto; margin: 0 4px; padding: 6px 10px; }
 
 /* sort, pins and tags (2026-12-18) */
-#sortBtn { padding: 0 9px; font-size: calc(15px * var(--ts)); }
 .tag-bar { display: flex; flex-wrap: wrap; gap: 4px; max-height: calc(64px * var(--ts)); overflow-y: auto; }
 .tag-chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; font-size: calc(12.5px * var(--ts)); font-weight: 600;
   color: var(--app-fg); background: var(--fill); border-radius: 999px; }
@@ -438,7 +433,7 @@ html .side-tools .search { flex: 1; min-width: 0; width: auto; margin: 0; }
 .move-menu .no-group { font-style: italic; }
 .move-menu .new-group { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px 11px; border: 0;
   background: var(--field); color: inherit; font: inherit; font-size: calc(14px * var(--ts)); border-radius: calc(var(--radius) / 2); }
-@media (max-width: 620px) { .menu.move-menu { position: absolute; top: auto; bottom: calc(100% + 6px); left: 0; right: 0; max-height: 45vh; } }
+@media (max-width: 620px) { #newMenu { position: absolute; top: auto; left: 0; right: 0; } .menu.move-menu { position: absolute; top: auto; bottom: calc(100% + 6px); left: 0; right: 0; max-height: 45vh; } }
 
 /* copy button on each page row (shown on hover; deleting is done in Select mode, so a stray click can't bin a page) */
 /* rename (✎) sits beside it; double-clicking the name renames too */
@@ -450,7 +445,6 @@ html .side-tools .search { flex: 1; min-width: 0; width: auto; margin: 0; }
 .doclist li.folder-empty { cursor: default; font-size: calc(12.5px * var(--ts)); font-style: italic; opacity: .8; padding-top: 4px; padding-bottom: 6px; --ind: 16px; }
 .doclist li.folder-new { padding-top: 10px; }
 .doclist li.group:hover, .doclist li.loose-head:hover { background: none; }
-.new-folder { margin-top: -4px; }
 
 /* drag pages into and out of folders (app.js "drag pages"): the folder under the pointer and its pages light up;
    the bottom drop zone only shows while dragging */
@@ -475,9 +469,6 @@ html .side-tools .search { flex: 1; min-width: 0; width: auto; margin: 0; }
 .pbtn.primary:hover:not(:disabled) { filter: brightness(1.08); }
 .pbtn.danger { color: var(--danger); }
 .pbtn.confirm, .pbtn.confirm:hover:not(:disabled) { background: var(--danger); color: #fff; font-weight: 700; }
-.doc-sub { display: flex; align-items: baseline; gap: 10px; }
-.hist-btn { font-size: calc(12.5px * var(--ts)); color: var(--app-muted); padding: 2px 7px; border-radius: calc(var(--radius) / 2); white-space: nowrap; }
-.hist-btn:hover { color: var(--app-fg); background: rgba(127,127,127,.15); }
 
 /* conflict bar */
 .conflict-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 9px 22px; flex: none;
@@ -518,15 +509,8 @@ html .side-tools .search { flex: 1; min-width: 0; width: auto; margin: 0; }
 .hit-count { font-size: calc(11.5px * var(--ts)); opacity: .7; }
 .hit-snip { flex-basis: 100%; font-size: calc(12px * var(--ts)); opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hit-snip mark { background: var(--hi); color: var(--hi-fg); border-radius: 2px; padding: 0 1px; }
-.side-foot { display: flex; flex-wrap: wrap; gap: 6px; }
-.side-btn { flex: 1 1 40%; padding: 6px 8px; font-size: calc(13.5px * var(--ts)); background: var(--fill); border-radius: var(--radius); color: inherit; }
-.side-btn:hover { background: color-mix(in srgb, var(--app-fg) 17%, transparent); }
-.todo-btn { display: flex; align-items: center; justify-content: space-between; }
 .bin-count { font-size: calc(11.5px * var(--ts)); font-weight: 700; padding: 0 6px; border-radius: 999px; background: var(--line); }
 .bin-count:empty { display: none; }
-/* Templates, Today, To-dos, Bin, Import, Backup and the guide live in the top bar's Library and Export / Import
-   menus; the sidebar keeps its buttons only for the phone's page drawer (mobile.js), where there is no top bar. */
-html:not(.phone) .sidebar :is(.new-row, .side-foot, #openGuide) { display: none; }
 .menu > hr { border: 0; border-top: 1px solid var(--menu-line); margin: 6px 4px; }
 .menu > button .bin-count { margin-left: auto; }
 .sidebar.drop-hint { position: relative; }
@@ -573,7 +557,7 @@ html:not(.phone) .sidebar :is(.new-row, .side-foot, #openGuide) { display: none;
 .bin-name small { font-size: calc(12px * var(--ts)); opacity: .7; }
 .bin-thumb { width: 42px; height: 42px; object-fit: cover; border-radius: 4px; flex: none; background: var(--menu-hover); }
 .bin-icon { width: 42px; text-align: center; font-size: calc(22px * var(--ts)); flex: none; }
-.bin-actions { display: flex; justify-content: flex-end; padding: 10px 0 0; }
+.bin-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding: 10px 0 0; }
 /* pick several bin items (app.js renderBin): a tick box on each row, a bar above with what to do with them */
 .bin-pick { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; padding: 7px 4px; background: var(--menu-bg); border-bottom: 1px solid var(--menu-line); }
 .bin-pick[hidden] { display: none; }
@@ -669,7 +653,17 @@ html.hide-topbar .main { padding-top: 16px; }
 /* open to-dos, backup and the table grid (static/tools.js, 2026-12-18) */
 .todo-modal { width: min(760px, 100%); }
 .backup-modal { width: min(640px, 100%); }
-.backup-modal h3 { margin: 12px 0 0; font-size: calc(15px * var(--ts)); }
+#saveAskModal { z-index: 61; }                /* it can come up while Preferences is open (restart, closing the window) */
+.prefs-modal { width: min(560px, 100%); }
+.prefs-modal .bar-row { padding: 6px 0; } .prefs-modal .bar-row:hover { background: none; } .prefs-modal .bar-row[hidden] { display: none; }
+.about-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 4px 0 14px; }
+.about-list dt { opacity: .7; }
+.about-list dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; user-select: text; }
+.about-modal { width: min(460px, 100%); }
+a.pbtn { text-decoration: none; }
+select option { background: var(--menu-bg); color: var(--menu-fg); }       /* the open list is not see-through: a plain white one had light words on it in the dark */
+.prefs-modal select { font: inherit; padding: 5px 9px; border: 0; border-radius: calc(var(--radius) / 2); background: var(--field); color: inherit; }
+:is(.backup-modal, .prefs-modal) h3 { margin: 12px 0 0; font-size: calc(15px * var(--ts)); }
 .todo-tools { display: flex; align-items: center; gap: 12px; padding: 10px 18px 6px; }
 .todo-filter { flex: 1; padding: 8px 11px; font: inherit; font-size: calc(14px * var(--ts)); color: inherit; background: var(--field); border: 0; border-radius: calc(var(--radius) / 2 + 2px); }
 .todo-filter:focus, .lock-field input:focus, .share-row input:focus { background: var(--field-on); }
@@ -704,8 +698,7 @@ html.hide-topbar .main { padding-top: 16px; }
 .grid-table textarea.al-right { text-align: right; }
 .grid-actions { gap: 8px; padding: 10px 18px 14px; }
 
-/* Saving by hand (View › Saving › off): the Save button beside the page name, and "Save your changes?" */
-.save-btn.dirty, .save-btn.dirty:hover { color: var(--accent-fg); background: var(--accent); font-weight: 700; }
+/* Saving by hand (Preferences): the Save button beside the page name, and "Save your changes?" */
 .save-ask-modal { width: min(440px, calc(100vw - 32px)); }
 .save-ask-text { margin: 0; padding: 16px 18px 6px; font-size: calc(14px * var(--ts)); }
 .save-ask-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding: 12px 18px 16px; }

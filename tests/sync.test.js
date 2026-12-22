@@ -13,7 +13,7 @@ const { Agent, relayBase } = require('../sync/agent');
 const E = require('../sync/engine');
 const I = require('../sync/identity');
 const ws = require('../sync/ws');
-const { Store } = require('../core/store');
+const { Store, MAX_VERSIONS } = require('../core/store');
 const { makeApi } = require('../core/api');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'verso-sync-'));
@@ -55,12 +55,12 @@ async function pairUp(a, b) {
 /** Pair and share everything both ways, as every pair did before there was a choice. */
 async function pairAll(a, b) {
   await pairUp(a, b);
-  await a.call('choose', { id: b.identity.id, pick: { all: true } });
-  await b.call('choose', { id: a.identity.id, pick: { all: true } });
+  await a.call('choose', { id: b.identity.id, pick: { every: true } });
+  await b.call('choose', { id: a.identity.id, pick: { every: true } });
 }
 
 test.before(async () => {
-  relay = createRelay({ owners: [] });
+  relay = createRelay({ owners: [], maxPerIp: 500 });      // (every library of this file is online until the end)
   await new Promise(r => relay.listen(0, '127.0.0.1', r));
   url = `ws://127.0.0.1:${relay.address().port}`;
 });
@@ -535,4 +535,56 @@ test('relay daily limit: both devices are told, and sync waits until it comes ba
     await sleep(500);
     assert.strictEqual(r.relay.stats.sessions, before, 'no new link while the allowance is used up');
   } finally { r.close(); }
+});
+
+// regression 2026-12-22: both devices had kept the same earlier text under another name. Locking a page clears its History, but the
+// other device's copy (known here only as a "dup") was never told, so a readable version stayed there.
+test('clearing the History of a page also clears a version the other device keeps under another name', async () => {
+  const a = await agent('dup-a'), b = await agent('dup-b');
+  const v = (g, n) => path.join(g.lib.store.dir, 'history', 'Secret', n);
+  for (const [g, n] of [[a, '1700000000000000001-auto.verso'], [b, '1700000000000000002-sync.verso']]) {
+    fs.mkdirSync(path.join(g.lib.store.dir, 'history', 'Secret'), { recursive: true });
+    fs.writeFileSync(v(g, n), 'my secret text');
+    put(g.lib.store.dir, 'Secret', 'my secret text, now longer');
+  }
+  await pairAll(a, b);
+  await until(() => [a, b].every(g => Object.values(g.lib.files).some(e => e.x === 'dup')), 'each knows the other one as a dup');
+  assert.deepStrictEqual([history(a.lib.store.dir, 'Secret').length, history(b.lib.store.dir, 'Secret').length], [1, 1]);
+  fs.rmSync(path.join(a.lib.store.dir, 'history', 'Secret'), { recursive: true });            // what /api/history/clear does
+  await until(() => !history(b.lib.store.dir, 'Secret').length, 'gone on the other device too');
+  // and it stays gone: nothing brings it back
+  await sleep(800);
+  assert.deepStrictEqual([history(a.lib.store.dir, 'Secret'), history(b.lib.store.dir, 'Secret')], [[], []]);
+  assert.strictEqual(page(b.lib.store.dir, 'Secret'), 'my secret text, now longer');
+});
+
+// regression 2026-12-22 (review): an old version that only made room for a new one is not a cleared History
+test('a full History that drops its oldest version leaves the same text on the other device alone', async () => {
+  const a = await agent('full-a'), b = await agent('full-b');
+  const dir = g => path.join(g.lib.store.dir, 'history', 'Long');
+  for (const g of [a, b]) { fs.mkdirSync(dir(g), { recursive: true }); put(g.lib.store.dir, 'Long', 'now'); }
+  fs.writeFileSync(path.join(dir(a), '1600000000000000001-auto.verso'), 'came back later');
+  fs.writeFileSync(path.join(dir(b), '1700000000000000999-auto.verso'), 'came back later');
+  for (let i = 1; i < MAX_VERSIONS; i++) fs.writeFileSync(path.join(dir(a), `1650000000000000${String(i).padStart(3, '0')}-auto.verso`), 'version ' + i);
+  await pairAll(a, b);
+  await until(() => Object.values(a.lib.files).some(e => e.x === 'dup'), 'known as a dup', 30000);
+  a.lib.store.snapshot('Long', 'one more', 'auto');
+  assert.ok(!history(a.lib.store.dir, 'Long').includes('1600000000000000001-auto.verso'), 'the oldest made room');
+  await until(() => history(b.lib.store.dir, 'Long').length > MAX_VERSIONS - 5, 'the others arrived', 30000);
+  await sleep(1000);
+  assert.ok(history(b.lib.store.dir, 'Long').includes('1700000000000000999-auto.verso'), 'still in the History there');
+});
+
+test('a version kept under another name on the other device is left alone while this device still has the text', async () => {
+  const a = await agent('dup-c'), b = await agent('dup-d');
+  const dirs = [a, b].map(g => path.join(g.lib.store.dir, 'history', 'Plain'));
+  dirs.forEach((d, i) => { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `170000000000000000${i + 1}-auto.verso`), 'same'); put([a, b][i].lib.store.dir, 'Plain', 'now'); });
+  await pairAll(a, b);
+  await until(() => [a, b].every(g => Object.values(g.lib.files).some(e => e.x === 'dup')), 'dups known');
+  // renamed here: the History moves along on both, and no version is lost
+  fs.renameSync(path.join(a.lib.store.dir, 'docs', 'Plain.verso'), path.join(a.lib.store.dir, 'docs', 'Fancy.verso'));
+  fs.renameSync(dirs[0], path.join(a.lib.store.dir, 'history', 'Fancy'));
+  await until(() => page(b.lib.store.dir, 'Fancy') === 'now' && page(b.lib.store.dir, 'Plain') === null, 'renamed there');
+  await sleep(1200);
+  assert.ok(history(a.lib.store.dir, 'Fancy').length >= 1 && history(b.lib.store.dir, 'Fancy').length >= 1, 'the earlier text is still in the History on both');
 });

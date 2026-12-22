@@ -141,12 +141,10 @@
   function paint() {
     const name = P.state.current, locked = pages.has(name);
     btn.hidden = !name || name === P.GUIDE || P.isShared(name);
-    btn.textContent = locked ? '🔒 Locked' : 'Lock';
-    btn.classList.toggle('on', locked);
     btn.setAttribute('aria-pressed', locked);
-    btn.dataset.help = locked
-      ? 'This page is locked with a password and unlocked in this window. Click to lock it now, change its password or remove the lock.'
-      : 'Lock this page with a password: only someone who knows it can read the page, also in backups and on synced devices.';
+    window.VersoIcons.set(btn, locked ? 'locked' : 'lock', locked
+      ? 'Locked\nThis page has a password and is open in this window. Click to lock it now, change its password or remove the lock.'
+      : 'Lock\nPut a password on this page: only someone who knows it can read it, also in backups and on synced devices.');
   }
   window.addEventListener('verso:doc', paint);
   window.addEventListener('verso:rename', paint);

@@ -3,7 +3,7 @@
  * What this library and ONE paired device share, while they are connected: asked by peer.js for every file.
  * The rules (the user's choice) are in picks.js; this adds the pages' folders, pictures and History, and what
  * the other device says about its own choice.
- *   both sides share everything  -> every file syncs, groups.json, pins and the Bin too
+ *   both sides share everything, also what is new -> every file syncs, groups.json, pins and the Bin too
  *   else                         -> chosen pages with their History, the pictures they show, and their folder
  */
 const P = require('./picks');
@@ -145,8 +145,9 @@ class Share {
       return n && this.lib.live(n) && (!f || this.lib.placeOf(n).toLowerCase() === f || this.lib.placeOf(n).toLowerCase().startsWith(f + '/')) && this.pageOn(n) !== true;
     });
     let grew = false;
-    if (this.peer.whole && !pick.all && !Object.values(pick.folders).includes(false) && !Object.values(pick.pages).includes(false) && !mineOnly('')) {
-      pick.all = true; grew = true;
+    // an empty library where nothing was chosen yet becomes a copy; any other only syncs new pages when that is ticked in it
+    if (this.peer.whole && pick.every === undefined && !Object.keys(pick.folders).length && !Object.keys(pick.pages).length && !mineOnly('')) {
+      pick.every = true; grew = true;
     }
     const left = new Set((pick.went || []).map(w => w.f.toLowerCase()));      // renamed or removed here: it doesn't know yet
     for (const g of this.peer.folders) {

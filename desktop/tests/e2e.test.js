@@ -44,9 +44,9 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.key('p', { ctrl: true });
       await app.type('fresh idea');
       await app.until('document.querySelector(".pick-item.on")');
-      await app.key('ArrowDown');   // past any fuzzy hits to "Create page"
+      await app.key('ArrowDown');   // past any fuzzy hits to "New note"
       const label = await app.eval('[...document.querySelectorAll(".pick-item")].pop().textContent');
-      assert.match(label, /Create page “fresh idea”/);
+      assert.match(label, /New note “fresh idea”/);
       await app.eval('[...document.querySelectorAll(".pick-item")].pop().click()');
       await app.until('VersoApp.state.current === "fresh idea"');
       assert.ok(fs.existsSync(path.join(app.data, 'docs', 'fresh idea.verso')));
@@ -189,7 +189,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.until('/left out of the \\.zip/.test(document.getElementById("toast").textContent)');
     });
 
-    await t.test('saving by hand: View > Saving off, Ctrl+S saves, leaving a page or closing its tab asks', async () => {
+    await t.test('saving by hand: Preferences > Save automatically off, Ctrl+S saves, leaving a page or closing its tab asks', async () => {
       const disk = n => fs.readFileSync(path.join(app.data, 'docs', n + '.verso'), 'utf8');
       const typeAtEnd = async s => { await app.eval('(VersoApp.src.focus(), VersoApp.src.setSelectionRange(1e9, 1e9), 0)'); await app.type(s); };
       const ask = '!document.getElementById("saveAskModal").hidden';
@@ -197,11 +197,21 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.eval('document.getElementById("autosaveBox").click()');
       try {
       assert.strictEqual(await app.eval('localStorage.getItem("verso.autosave")'), '0');
-      assert.ok(await app.eval('!document.getElementById("saveBtn").hidden'));
+      const marked = 'document.getElementById("saveBtn").classList.contains("dirty")';
+      assert.ok(await app.eval(`!document.getElementById("saveBtn").hidden && !${marked}`));
       await typeAtEnd('xyz');
       await sleep(1500);                                         // autosave would have saved by now
+      assert.ok(await app.eval(`${marked} && saveBtn.dataset.ic === "save" && saveBtn.ariaLabel === "Not saved yet"`));
       assert.ok(!disk('Home').includes('xyz'));
       assert.strictEqual(await app.eval('document.getElementById("status").textContent'), 'Not saved yet');
+      // regression 2026-12-22: a save that fails says why, and keeps saying it (the reason was overwritten at once)
+      await app.eval('(window.realFetch = window.fetch, window.fetch = (u, o) => o?.method === "PUT" ? Promise.reject(new Error("disk full")) : realFetch(u, o), 0)');
+      await app.key('s', { ctrl: true });
+      await sleep(400);
+      const failed = await app.eval('({ text: document.getElementById("status").textContent, seen: document.getElementById("status").offsetHeight > 0, icon: saveBtn.dataset.ic })');
+      await app.eval('(window.fetch = realFetch, 0)');
+      assert.deepStrictEqual({ ...failed, text: failed.text.startsWith('Not saved: ') }, { text: true, seen: true, icon: 'warn' });
+      assert.ok(await app.eval(marked), 'still marked as not saved');
       await app.key('s', { ctrl: true });
       await app.until('VersoApp.state.saved === VersoApp.src.value');
       assert.ok(disk('Home').includes('xyz'));
@@ -229,11 +239,13 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       assert.ok(disk('Home').includes('def'));
       // back on: typing saves by itself again
       await app.eval('document.getElementById("autosaveBox").click()');
-      assert.ok(await app.eval('document.getElementById("saveBtn").hidden'));
+      await typeAtEnd('g');
+      assert.ok(await app.eval('!document.getElementById("saveBtn").classList.contains("dirty")'));
       await app.until('VersoApp.openDoc("Home").then(() => VersoApp.state.current === "Home")');
       await typeAtEnd('ghi');
       for (let i = 0; i < 40 && !disk('Home').includes('ghi'); i++) await sleep(100);
       assert.ok(disk('Home').includes('ghi'));
+      await app.until('saveBtn.dataset.ic === "saved" && saveBtn.dataset.tip === "Saved"');
       } finally {   // never leave the later tests (and closing the app) with saving by hand
         await app.eval('(document.getElementById("saveAskModal").hidden || document.getElementById("saveAskCancel").click(), VersoApp.setAutosave(true), 0)');
       }
@@ -256,6 +268,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.eval(`${row('fresh idea')}.querySelector(".dren").click()`);
       await app.until('document.activeElement?.classList.contains("dname-edit")');
       await app.eval('document.activeElement.value = "Fresh notes"');
+      await app.eval('VersoApp.loadList()');     // regression 2026-12-22: a save landing now redrew the list and threw the typed name away
       await app.key('Enter');
       await app.until(`!!${row('Fresh notes')}`);
       assert.ok(fs.existsSync(path.join(app.data, 'docs', 'Fresh notes.verso')));
@@ -378,7 +391,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       assert.deepStrictEqual(await app.eval('Verso.THEMES'), ['notebook']);
       assert.strictEqual(await app.eval('document.querySelectorAll("#lookList [data-theme-pick]").length'), 1);
       await app.eval('document.getElementById("storeBtn").click()');
-      await app.until('document.querySelectorAll("#storeList [data-sid]").length === 4');   // manuscript, letterpress, ai, sync
+      await app.until('document.querySelectorAll("#storeList [data-sid]").length === 5');   // manuscript, letterpress, ai, draw, sync
       assert.strictEqual(await app.eval('document.querySelectorAll("#storeList .store-chip").length'), 0);
       await app.eval('document.querySelector(\'[data-sid="manuscript"]\').click()');
       await app.until('document.getElementById("storeInstall")');
@@ -417,8 +430,8 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
     await t.test('the Store installs the AI add-on: its button appears without a reload', async () => {
       assert.ok(await app.eval('!document.getElementById("aiBtn")'));
       await app.eval('VersoStore.open("tool")');
-      // the desktop's tools: AI and Sync (Sign in is web-only)
-      await app.until('document.querySelectorAll("#storeList [data-sid]").length === 2 && !document.querySelector(\'[data-sid="signin"]\')');
+      // the desktop's tools: AI, Draw and Sync (Sign in is web-only)
+      await app.until('document.querySelectorAll("#storeList [data-sid]").length === 3 && !document.querySelector(\'[data-sid="signin"]\')');
       await app.eval('document.querySelector(\'[data-sid="ai"]\').click()');
       await app.until('document.getElementById("storeInstall")');
       assert.match(await app.eval('document.getElementById("storeDetail").textContent'), /can never change, rename or delete/);
@@ -447,7 +460,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.until(`${size} === 14 && ${zoom} === "" && !document.documentElement.dataset.text`);
     });
 
-    await t.test('title bar: the menus and tools; tabs on the page; Library and Import menus run the sidebar buttons', async () => {
+    await t.test('title bar: the menus and tools; tabs on the page; Library, New and Import menus', async () => {
       const labels = await app.eval('Array.from(document.querySelectorAll(".dt-menus .dt-menu")).map(b => b.textContent)');
       assert.deepStrictEqual(labels, ['File', 'Edit', 'View', 'Page', 'E&xtensions', 'Help'].map(l => l.replace('&', '')));
       // the index tabs touch the page under them, start at its left edge, and the open one has the page's colour (user, 2026-12-22)
@@ -458,7 +471,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       assert.ok(Math.abs((await box('.dt-tab')).left - pane.left) < 1);
       assert.strictEqual(await app.eval('getComputedStyle(document.querySelector(".dt-tab.on")).backgroundColor'), await app.eval('getComputedStyle(document.querySelector(".pane")).backgroundColor'));
       assert.ok(await app.eval('!document.querySelector(".logo") && document.getElementById("docTab").contains(document.getElementById("docName"))'));
-      assert.ok((await box('#search')).top < pane.top - 40, 'search starts at the top, beside the top bar');
+      assert.ok((await box('#searchBtn')).top < pane.top - 40, 'search starts at the top, beside the top bar');
       // Extensions opens at once from the menu bar
       await app.eval('[...document.querySelectorAll(".dt-menus .dt-menu")].find(b => b.textContent === "Extensions").click()');
       await app.until('!document.getElementById("storeModal").hidden');
@@ -472,15 +485,13 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.key('Escape');
       await app.until('document.activeElement === VersoApp.src');
       assert.ok(await app.eval('document.getElementById("dtTitleName").textContent.endsWith("Verso")'));
-      // the sidebar buttons are hidden; the Library menu opens the Bin through them
-      assert.ok(await app.eval('!document.getElementById("binBtn").offsetParent && !document.getElementById("openGuide").offsetParent && !document.getElementById("docsHead")'));
       await app.eval('document.getElementById("libBtn").click()');
       await app.until('!document.getElementById("libMenu").hidden');
-      await app.eval('document.querySelector("#libMenu [data-click=binBtn]").click()');
+      await app.eval('document.querySelector("#libMenu #binBtn").click()');
       await app.until('!document.getElementById("binModal").hidden && document.getElementById("libMenu").hidden');
       await app.eval('document.querySelector("#binModal [data-close]").click()');
       await app.until('document.getElementById("binModal").hidden');
-      assert.ok(await app.eval('!!document.querySelector("#exportMenu [data-click=importBtn]") && document.getElementById("exportLabel").nextElementSibling.textContent === "Save as PDF…"'));
+      assert.ok(await app.eval('!!document.querySelector("#exportMenu #importBtn") && document.getElementById("exportLabel").nextElementSibling.textContent === "Save as PDF…"'));
       // hiding the menus leaves one ☰; the tag filter is a bar of its own
       await app.eval('VersoApp.toggleBar("menubar", false)');
       await app.until('!document.querySelector(".dt-menus").offsetParent && !!document.querySelector(".dt-menu-all").offsetParent');
@@ -505,9 +516,10 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.key('l', { ctrl: true, shift: true });
       await app.key('f', { ctrl: true, shift: true });
       await app.until(`!${shown('#toolbar')} && !${shown('.dt-tabs')} && !${shown('.dt-new')} && !${shown('.pane-head')} && !${shown('.editor-foot')}`);
-      assert.ok(await app.eval(`${shown('#status')} && ${shown('#renameBtn')}`), 'hiding the tabs keeps the save status and the page buttons');   // regression 2026-12-22
+      assert.ok(await app.eval(`${shown('#saveBtn')} && ${shown('#renameBtn')} && !${shown('#tabRow')}`), 'hiding the tabs keeps the page buttons');   // regression 2026-12-22
       await app.eval('VersoApp.toggleBar("sidebar", false)');
       await app.until(`!${shown('#sidebar')}`);
+      await app.until(`${shown('#saveBtn')} && ${shown('#renameBtn')}`);        // hiding the page list too: they are at the end of the tab row
       await app.key('a', { ctrl: true, shift: true });
       await app.until(`${shown('#toolbar')} && ${shown('.dt-tabs')} && ${shown('.pane-head')} && ${shown('.editor-foot')} && ${shown('#sidebar')}`);
       assert.strictEqual(await app.eval('localStorage.getItem("verso.hidden")'), '[]');
@@ -575,7 +587,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.key('Escape');
 
       // a bar: text size and the bars, ticked
-      await rightClick('.doc-sub');
+      await rightClick('.topbar .spacer');
       await app.until(open);
       const barMenu = await app.eval(items);
       for (const want of ['Small', 'Medium', 'Large', 'Top bar', 'Formatting buttons', 'Tabs', 'Menus and tools', 'Show all bars']) assert.ok(barMenu.includes(want), want);
@@ -611,8 +623,8 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
 
       await click(menu('File'));
       await app.until(open);
-      assert.strictEqual(await app.eval(`${row('New page')}.querySelector("kbd").textContent`), 'Ctrl+N');
-      assert.strictEqual(await app.eval(`${row('Save automatically')}.getAttribute("aria-checked")`), 'true');
+      assert.strictEqual(await app.eval(`${row('New note')}.querySelector("kbd").textContent`), 'Ctrl+N');
+      assert.strictEqual(await app.eval(`${row('Preferences…')}.querySelector("kbd").textContent`), 'Ctrl+,');
       assert.ok(await app.eval(`${menu('File')}.classList.contains("open")`));
       // along the bar with the pointer, then with the arrows
       await mouse(menu('Edit'), 'mouseMoved');
@@ -676,7 +688,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
 
       // a pick whose name no longer fits its place does nothing (the menu was rebuilt meanwhile)
       const pages = fs.readdirSync(path.join(app.data, 'docs')).length;
-      await app.eval('(desktop.pickMenu("app", [0, 0], "Something else"), desktop.pickMenu("app", [0, 99], "New page"), desktop.pickMenu("app", ["constructor"], "x"), desktop.pickMenu("app", null, "x"))');
+      await app.eval('(desktop.pickMenu("app", [0, 0], "Something else"), desktop.pickMenu("app", [0, 99], "New note"), desktop.pickMenu("app", ["constructor"], "x"), desktop.pickMenu("app", null, "x"))');
       await sleep(300);
       assert.strictEqual(fs.readdirSync(path.join(app.data, 'docs')).length, pages);
 
@@ -696,13 +708,17 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.until('devicePixelRatio === 1');
     });
 
-    await t.test('To-dos sits above New page in the sidebar, not in the Library menu; folders open with + and fold with −', async () => {
+    await t.test('the page list has two rows of icons: search, sort, select; new things, to-dos and the page’s own; folders open with + and fold with −', async () => {
       const r = await app.eval(`(() => {
-        const top = id => document.getElementById(id).getBoundingClientRect(), t = top('todoBtn'), n = top('newDoc');
-        return { shown: t.height > 0 && t.bottom <= n.top, lib: document.getElementById('libMenu').textContent.includes('To-dos'), names: [document.getElementById('newDoc').textContent, document.getElementById('newFolder').textContent],
-          web: !!document.getElementById('menuBar') };
+        const row = sel => [...document.querySelectorAll(sel)].filter(b => b.offsetParent), line = l => new Set(l.map(b => Math.round(b.getBoundingClientRect().top))).size;
+        const top = row('.side-tools .ib'), low = row('.side-acts .ib');
+        newBtn.click();
+        const names = row('#newMenu > button').map(b => b.firstChild.textContent);
+        newBtn.click();
+        return { top: top.map(b => b.id), low: low.map(b => b.id), lines: [line(top), line(low)], names, web: !!document.getElementById('menuBar') };
       })()`);
-      assert.deepStrictEqual(r, { shown: true, lib: false, names: ['New page', 'New folder'], web: false });
+      assert.deepStrictEqual(r, { top: ['searchBtn', 'sortBtn', 'selectBtn'], low: ['newBtn', 'todoBtn', 'saveBtn', 'renameBtn', 'historyBtn', 'lockBtn'], lines: [1, 1],
+        names: ['New note', 'New folder', 'New note from a template…', 'Today’s note'], web: false });
       const icon = open => app.eval(`(b => b ? getComputedStyle(b, '::before').maskImage : '')(document.querySelector('.gtoggle[aria-expanded="${open}"] .gcaret'))`);
       const minus = await icon(true);
       await app.eval('document.querySelector(\'.gtoggle[aria-expanded="true"]\').click()');
@@ -711,14 +727,64 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.eval('document.querySelector(\'.gtoggle[aria-expanded="false"]\').click()');
     });
 
-    // the user, 2026-12-22: tips "keep popping up randomly when I hover"; an icon at the side instead
+    // 2026-12-22: icons instead of words, each with a description when you point at it
+    await t.test('icon buttons: each has a name; its description shows when the pointer rests on it, not while a menu is open', async () => {
+      const bad = await app.eval('[...document.querySelectorAll(".ib")].filter(b => !b.querySelector("svg path") || !b.ariaLabel || !b.dataset.tip || b.title).map(b => b.id || b.dataset.cmd || b.outerHTML)');
+      assert.deepStrictEqual(bad, []);
+      assert.ok(await app.eval('document.querySelectorAll(".ib").length > 18 && document.querySelectorAll(".dt-tool.ib").length === 6'));
+      const over = async sel => { const [x, y] = await app.eval(`(r => [r.left + r.width / 2, r.top + r.height / 2])(document.querySelector('${sel}').getBoundingClientRect())`); await app.cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); };
+      const text = '(helpTip.hidden ? "" : helpTip.textContent)';
+      await over('#renameBtn');
+      assert.strictEqual(await app.eval(text), '', 'not at once');
+      await app.until(`${text} === "Rename this page (F2)"`);
+      await over('[data-cmd=outline]');
+      await app.until(`${text}.includes("(Ctrl+Shift+O)")`);
+      await over('#src'); await app.until(`${text} === ""`);
+      await app.eval('libBtn.click()');
+      await over('#viewBtn'); await sleep(700);
+      assert.strictEqual(await app.eval(text), '');
+      await app.eval('libBtn.click()');
+      await over('#src');
+    });
+
+    await t.test('search opens from its icon, stays while there is something in it, and goes away empty', async () => {
+      const box = '!search.hidden && document.activeElement === search';
+      await app.eval('searchBtn.click()');
+      await app.until(box);
+      await app.type('zzz');
+      await app.until('document.querySelector("#docList .empty")');
+      await app.eval('VersoApp.src.focus()');
+      assert.ok(await app.eval('!search.hidden'));
+      await app.eval('search.focus()');
+      await app.key('Escape');
+      await app.until('search.hidden && !document.querySelector("#docList .empty")');
+      // a real click on the icon while the empty box has the focus closes it (and does not open it again)
+      const [x, y] = await app.eval('(r => [r.left + 9, r.top + 9])(searchBtn.getBoundingClientRect())');
+      const click = async () => { for (const type of ['mousePressed', 'mouseReleased']) await app.cmd('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
+      await click(); await app.until(box);
+      await click(); await app.until('search.hidden');
+      await click(); await app.until(box);
+      await app.eval('VersoApp.src.focus()');
+      await app.until('search.hidden');
+    });
+
+    await t.test('Help > About Verso says which version this is', async () => {
+      await app.eval('Desktop.run("about")');
+      await app.until('!aboutModal.hidden');
+      const said = await app.eval('aboutList.textContent');
+      assert.ok(said.includes(require('../package.json').version) && said.includes(app.data), said);
+      await app.eval('document.querySelector("#aboutModal [data-close]").click()');
+      assert.ok(await app.eval('desktop.menuItems().then(m => m.at(-1).sub.some(i => i.label === "About Verso"))'));
+    });
+
+    // 2026-12-22: tips never pop up from the control itself; an icon at its side shows them
     await t.test('help: an ⓘ at the side shows it, the control itself never does; the ⓘ does not run its row', async () => {
       const r = await app.eval(`(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms)), tip = document.getElementById('helpTip');
         const over = t => { for (const n of ['pointerover', 'pointermove']) t.dispatchEvent(new PointerEvent(n, { bubbles: true, pointerType: 'mouse', screenX: Math.random() * 500 })); };
         const text = () => (tip.hidden ? '' : tip.textContent), out = {};
         document.getElementById('viewBtn').click(); await wait(50);
-        const box = document.getElementById('scrollSyncBox'), row = box.closest('label'), was = box.checked, i = row.querySelector('.help-i');
+        const box = document.querySelector('#barList input'), row = box.closest('label'), was = box.checked, i = row.querySelector('.help-i');
         over(row); await wait(900); out.row = text();
         over(i); await wait(30); out.icon = text() === row.dataset.help;
         i.click(); out.same = box.checked === was; out.stays = text() !== '';
@@ -903,6 +969,318 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       assert.match(read(app, 'Shop'), /\[x\] milk\n\n\[ \] bread\n\nimage: /);
       const groups = JSON.parse(fs.readFileSync(path.join(app.data, 'groups.json'), 'utf8'));
       assert.strictEqual(groups.docs.Alpha, 'Vault/Work');
+    });
+
+    await t.test('Draw: a drawing goes into the page, opens again stroke by stroke, and is never written over', async () => {
+      const media = () => fs.readdirSync(path.join(app.data, 'media')).filter(f => f.startsWith('drawing-')).sort();
+      const mouse = (type, x, y) => app.cmd('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'mouse' });
+      const line = async (x1, y1, x2, y2) => {
+        const r = await app.eval('(() => { const r = drawLive.getBoundingClientRect(); return [r.left, r.top]; })()');
+        await mouse('mousePressed', r[0] + x1, r[1] + y1);
+        for (let i = 1; i <= 8; i++) await mouse('mouseMoved', r[0] + x1 + (x2 - x1) * i / 8, r[1] + y1 + (y2 - y1) * i / 8);
+        await mouse('mouseReleased', r[0] + x2, r[1] + y2);
+      };
+      await app.eval(`(async () => { const r = await VersoApp.jpost('/api/extensions', { action: 'install', id: 'draw' }); await VersoApp.activateExtension(r.extension); })()`);
+      await app.eval('VersoApp.newDoc("Sketch")');
+      await app.until('VersoApp.state.current === "Sketch"');
+      await app.eval(caretToEnd);
+      await app.key('Enter');
+      await app.type('/draw');
+      await app.until('!!document.querySelector("#suggest:not([hidden]), .suggest:not([hidden])")');
+      await app.key('Enter');
+      await app.until('!drawModal.hidden');
+      assert.doesNotMatch(await app.eval('VersoApp.src.value'), /\/draw/);
+      await line(100, 100, 300, 100);
+      await line(100, 200, 300, 200);
+      // regression guard: a half-made drawing is not lost by opening another page, or by one press of Esc
+      await app.eval('VersoApp.openDoc("Home")');
+      assert.strictEqual(await app.eval('VersoApp.state.current'), 'Sketch');
+      await app.key('Escape');
+      assert.ok(await app.eval('!drawModal.hidden'));
+      await app.key('z', { ctrl: true });
+      await app.key('y', { ctrl: true });
+      await app.eval('drawSave.click()');
+      await app.until('drawModal.hidden && /image: drawing-/.test(VersoApp.src.value)');
+      const [first] = media(), before = fs.readFileSync(path.join(app.data, 'media', first), 'utf8');
+      assert.strictEqual(before.split('<g ').length - 1, 2);
+      await app.until(`!!VersoApp.frame.contentDocument.querySelector('img[src$="${first}"]')`);
+      assert.ok(await app.eval(`(async () => { const i = VersoApp.frame.contentDocument.querySelector('img[src$="${first}"]'); i.loading = 'eager'; await i.decode(); return i.naturalWidth > 100; })()`), 'the picture shows');
+      await sleep(1100);                        // names go by the second
+      await app.eval(`VersoApp.frame.contentDocument.querySelector('img[src$="${first}"]').dispatchEvent(new (VersoApp.frame.contentWindow.MouseEvent)('dblclick', { bubbles: true, cancelable: true }))`);
+      await app.until('!drawModal.hidden');
+      await app.eval('document.querySelector("#drawTools [data-tool=eraser]").click()');
+      await line(200, 80, 200, 120);            // across the first line only
+      await app.eval('drawSave.click()');
+      await app.until('drawModal.hidden');
+      const second = media().find(f => f !== first);
+      assert.ok(second && (await app.eval('VersoApp.src.value')).includes(second));
+      assert.strictEqual(fs.readFileSync(path.join(app.data, 'media', second), 'utf8').split('<g ').length - 1, 1);
+      assert.strictEqual(fs.readFileSync(path.join(app.data, 'media', first), 'utf8'), before);
+      await app.eval('document.execCommand("undo")');
+      assert.ok((await app.eval('VersoApp.src.value')).includes(first), 'Ctrl+Z shows the old drawing again');
+      await app.eval('VersoApp.save()');
+      await app.eval('VersoApp.doExport("docx")');
+      let zip = null;
+      for (let i = 0; i < 60 && !zip; i++) { await sleep(100); const f = fs.readdirSync(app.saveTo).find(x => /^Sketch.*docx$/.test(x)); if (f) zip = fs.readFileSync(path.join(app.saveTo, f)); }
+      assert.ok(zip && zip.includes('.png'), 'Word gets the drawing as a picture');
+    });
+
+    await t.test('Draw: what the review of 2026-12-22 found stays fixed', async () => {
+      const pt = (type, x, y, id, kind, more = '') => app.eval(`(() => { const c = drawLive; c.setPointerCapture = () => {}; const r = drawPaper.getBoundingClientRect(); c.dispatchEvent(new PointerEvent('${type}', { bubbles: true, cancelable: true, pointerId: ${id}, pointerType: '${kind}', pressure: .5, button: 0, buttons: 1, clientX: r.left + ${x}, clientY: r.top + ${y} })); ${more} })()`);
+      const stroke = async (y, id = 1) => { await pt('pointerdown', 50, y, id, 'mouse'); await pt('pointermove', 150, y, id, 'mouse'); await pt('pointerup', 150, y, id, 'mouse'); };
+      await app.eval('VersoApp.newDoc("Drawn")');
+      await app.until('VersoApp.state.current === "Drawn"');
+      // selected text is not glued onto the picture's name
+      await app.eval('VersoApp.setText("hello world"), VersoApp.src.setSelectionRange(0, 5), document.querySelector("#toolbar [data-snippet=draw]").click()');
+      await stroke(60);
+      await app.eval('drawUndo.focus(), drawUndo.click()');
+      await app.key('y', { ctrl: true });                       // the greyed-out Undo did not take the keys away
+      await app.until('!drawUndo.disabled');
+      // the page does not switch when another one arrives after the drawing was begun; holding Esc only asks
+      await app.eval(`drawModal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), drawModal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat: true, bubbles: true }))`);
+      assert.ok(await app.eval('!drawModal.hidden'));
+      await app.eval('drawSave.click()');
+      await app.until('drawModal.hidden');
+      const text = await app.eval('VersoApp.src.value');
+      assert.match(text, /^hello world\n\nimage: drawing-[\w-]+\.svg\n?$/);
+      // a hand beside a writing pen neither scrolls nor bends the line
+      await app.eval('VersoApp.runSnippet("draw")');
+      await app.eval('drawPaper.style.height = "3000px"');
+      await pt('pointerdown', 50, 50, 5, 'pen'); await pt('pointermove', 60, 50, 5, 'pen');
+      await pt('pointerdown', 200, 300, 6, 'touch'); await pt('pointermove', 200, 200, 6, 'touch');
+      assert.strictEqual(await app.eval('drawWrap.scrollTop'), 0);
+      await pt('pointerup', 60, 50, 5, 'pen'); await pt('pointerup', 200, 200, 6, 'touch');
+      // signed out: the drawing waits in the tab and comes back
+      await app.eval('VersoApp.extHooks.keepWork()');
+      assert.ok(await app.eval('VersoApp.extHooks.mayLeave()'), 'kept, so nothing holds the reload up');
+      await app.eval('drawCancel.click(), drawCancel.click()');
+      await app.until('drawModal.hidden');
+      await app.eval('VersoApp.restoreUnsaved()');
+      assert.ok(await app.eval('!drawModal.hidden && !drawSave.disabled'));
+      await app.eval('drawCancel.click(), drawCancel.click()');
+      // in a table only the drawing opens; one shown through HTML is refused before any work is done
+      const name = /drawing-[\w-]+\.svg/.exec(text)[0];
+      const dbl = () => app.eval(`VersoApp.frame.contentDocument.querySelector('img').dispatchEvent(new (VersoApp.frame.contentWindow.MouseEvent)('dblclick', { bubbles: true, cancelable: true }))`);
+      const show = async (t, sel) => { await app.eval(`(VersoApp.src.value = ${JSON.stringify(t)}, VersoApp.src.dispatchEvent(new Event('input')))`); await app.until(`!!VersoApp.frame.contentDocument.querySelector('${sel}')`); };
+      await show(`table:\n  A | B\n  [image: ${name}] | x\n`, 'td img');
+      await dbl();
+      await app.until('!drawModal.hidden');
+      assert.ok(await app.eval('gridModal.hidden'));
+      await app.eval('drawCancel.click()');
+      await show(`html:\n  <section><img src="/media/${name}"></section>\n`, 'section img');
+      await dbl(); await sleep(300);
+      assert.ok(await app.eval('drawModal.hidden'));
+      // no right to add pictures: said before, not after
+      await app.eval('VersoApp.state.mayUpload = false, VersoApp.runSnippet("draw"), VersoApp.state.mayUpload = true');
+      assert.ok(await app.eval('drawModal.hidden'));
+      // Word: the drawing keeps its own size
+      await show(`image: ${name}\n`, 'figure img');
+      await app.eval('VersoApp.save()');
+      await app.eval('VersoApp.doExport("docx")');
+      let file = null;
+      for (let i = 0; i < 60 && !file; i++) { await sleep(100); file = fs.readdirSync(app.saveTo).find(x => /^Drawn.*docx$/.test(x)); }
+      const { readZip } = require('../../core/zipfile');
+      const z = readZip(path.join(app.saveTo, file)), xml = z.find(e => e.name === 'word/document.xml').read().toString(); z.close();
+      const width = +/width="(\d+)"/.exec(fs.readFileSync(path.join(app.data, 'media', name), 'utf8'))[1];
+      assert.strictEqual(+/<wp:extent cx="(\d+)"/.exec(xml)[1], width * 9525);
+    });
+
+    await t.test('a page that arrives late does not take the place of the one being drawn on', async () => {
+      await app.eval('VersoApp.openDoc("Drawn")');
+      await app.eval(`(async () => {
+        const real = window.fetch; let go; const gate = new Promise(r => { go = r; });
+        window.fetch = async (u, o) => { if (String(u).includes('/api/docs/Home') && (!o || !o.method || o.method === 'GET')) await gate; return real(u, o); };
+        const opening = VersoApp.openDoc('Home');
+        await new Promise(r => setTimeout(r, 200));
+        VersoApp.runSnippet('draw');
+        drawLive.setPointerCapture = () => {};
+        const r = drawLive.getBoundingClientRect(), ev = (t, x) => drawLive.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, clientX: r.left + x, clientY: r.top + 40 }));
+        ev('pointerdown', 40); ev('pointermove', 90); ev('pointerup', 90);
+        go(); await opening; window.fetch = real;
+      })()`);
+      assert.strictEqual(await app.eval('VersoApp.state.current'), 'Drawn');
+      await app.eval('drawCancel.click(), drawCancel.click()');
+    });
+
+    await t.test('a handwritten note: a page of its own kind, saved stroke by stroke as text', async () => {
+      const ev = (type, x, y) => `inkLive.dispatchEvent(new PointerEvent('${type}', { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, clientX: r.left + ${x}, clientY: r.top + ${y} }))`;
+      const stroke = y => app.eval(`(() => { inkLive.setPointerCapture = () => {}; const r = inkPaper.getBoundingClientRect(); ${ev('pointerdown', 50, y)}; ${ev('pointermove', 150, y)}; ${ev('pointerup', 150, y)}; })()`);
+      const strokes = () => app.eval('Verso.ink.page(VersoApp.src.value).strokes.length');
+      const saved = async (name, n) => { for (let i = 0; i < 60; i++) { if (read(app, name).split('\n').filter(l => /^ {2}[\u2800-\u28ff]/.test(l)).length === n) return; await sleep(100); } assert.fail(`not ${n} strokes on disk: ${read(app, name)}`); };
+      assert.ok(await app.eval('newInk.nextElementSibling === newDoc || newInk.compareDocumentPosition(newDoc) === 4'), 'above New note');
+      await app.eval('newInk.click()');
+      await app.until('VersoApp.state.current === "Handwritten note" && inkWrap.clientHeight > 100');
+      assert.ok(await app.eval('!VersoApp.src.offsetParent && !VersoApp.frame.offsetParent'), 'paper instead of the text and the preview');
+      await stroke(60); await stroke(120); await stroke(180);
+      await saved('Handwritten note', 3);
+      await app.key('z', { ctrl: true });
+      assert.strictEqual(await strokes(), 2);
+      assert.ok(await app.eval('VersoApp.undo(false), true'));
+      assert.strictEqual(await strokes(), 3);
+      // nothing typed gets in between the strokes
+      const before = await app.eval('VersoApp.src.value');
+      await app.type('abc');
+      await app.eval('VersoApp.openPalette(), VersoApp.openFind(), VersoApp.runSnippet("draw"), VersoApp.replaceRange(0, 0, "x")');
+      assert.strictEqual(await app.eval('VersoApp.src.value'), before);
+      assert.ok(await app.eval('palette.hidden && findBar.hidden && drawModal.hidden'));
+      // changed on another device while the paper is open: the next stroke is added to that, not written over it
+      await app.eval('VersoApp.save()');
+      const lines = before.trimEnd().split('\n'), theirs = lines.slice(0, 2).join('\n') + '\n';
+      await app.eval(`VersoApp.setText(${JSON.stringify(theirs)})`);
+      await stroke(240);
+      assert.strictEqual(await strokes(), 2);
+      assert.ok((await app.eval('VersoApp.src.value')).startsWith(theirs.trimEnd()));
+      // an earlier version comes back, and Ctrl+Z takes that back
+      await app.eval(`VersoApp.replaceRange(0, VersoApp.src.value.length, ${JSON.stringify(before)}, 0)`);
+      assert.strictEqual(await strokes(), 3);
+      await app.key('z', { ctrl: true });
+      assert.strictEqual(await strokes(), 2);
+      await app.eval(`VersoApp.replaceRange(0, VersoApp.src.value.length, "typed text", 0)`);
+      assert.ok(await app.eval('!!VersoApp.src.offsetParent && /typed text/.test(hl.textContent)'));
+      await app.eval(`VersoApp.replaceRange(0, VersoApp.src.value.length, ${JSON.stringify(lines.slice(0, 3).join('\n') + '\n')}, 0)`);
+      assert.strictEqual(await strokes(), 2);
+      // Read shows it, a typed page has its text box back, and the note opens as paper again
+      await app.eval('VersoApp.setView("read")');
+      await app.until('VersoApp.frame.contentDocument.querySelectorAll(".handwriting g").length === 2');
+      await app.eval('VersoApp.setView("split")');
+      await app.eval('VersoApp.openDoc("Home")');
+      assert.ok(await app.eval('!!VersoApp.src.offsetParent && !inkWrap.offsetParent && !!VersoApp.frame.offsetParent'));
+      await app.until('/Home/.test(VersoApp.frame.contentDocument.body.textContent)');
+      await app.eval('VersoApp.openDoc("Handwritten note")');
+      assert.ok(await app.eval('!!inkWrap.offsetParent && !VersoApp.src.offsetParent'));
+      // someone who may only read it gets the finished page
+      await app.eval('VersoApp.state.mayWrite = false, VersoApp.refreshAccess()');
+      assert.ok(await app.eval('!inkWrap.offsetParent && !!VersoApp.frame.offsetParent'));
+      await app.eval('VersoApp.state.mayWrite = true, VersoApp.refreshAccess()');
+      assert.ok(await app.eval('!!inkWrap.offsetParent'));
+      // Word gets the writing as a picture
+      await app.eval('VersoApp.doExport("docx")');
+      let file = null;
+      for (let i = 0; i < 60 && !file; i++) { await sleep(100); file = fs.readdirSync(app.saveTo).find(x => /^Handwritten.*docx$/.test(x)); }
+      const { readZip } = require('../../core/zipfile');
+      const z = readZip(path.join(app.saveTo, file)); assert.ok(z.some(e => /media\/.*\.png$/.test(e.name))); z.close();
+      // a long note only draws what is in view
+      await app.eval('inkWrap.scrollTop = 99999');
+      await sleep(100);
+      assert.ok(await app.eval('inkLive.height <= inkWrap.clientHeight * 2 && inkWrap.scrollTop > 100'));
+      await app.eval('VersoApp.openDoc("Home")');
+    });
+
+    const inkStroke = (y, x = 50) => app.eval(`(() => { inkLive.setPointerCapture = () => {}; const r = inkPaper.getBoundingClientRect(), ev = (t, x) => inkLive.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, clientX: r.left + x, clientY: r.top + ${y} })); ev('pointerdown', ${x}); ev('pointermove', ${x} + 100); ev('pointerup', ${x} + 100); })()`);
+    const inkCount = () => app.eval('Verso.ink.page(VersoApp.src.value).strokes.length');
+    const newNote = async () => { const was = await app.eval('VersoApp.state.current'); await app.eval('newInk.click()'); await app.until(`VersoApp.state.current !== ${JSON.stringify(was)} && inkWrap.clientHeight > 100`); };
+    // regression: what the review of 2026-12-22 found in handwritten notes
+    await t.test('a handwritten note: Redo never brings the strokes of another note', async () => {
+      await newNote();
+      await inkStroke(60);
+      await app.eval('VersoApp.undo()');
+      await newNote();
+      await app.eval('VersoApp.undo(false)');
+      assert.strictEqual(await inkCount(), 0);
+      await inkStroke(60);
+      await app.eval('VersoApp.renameDoc(VersoApp.state.current, "Ink renamed")');
+      await app.eval('VersoApp.undo()');
+      assert.strictEqual(await inkCount(), 0, 'a rename keeps Undo');
+    });
+    await t.test('a handwritten note: Undo after an earlier, shorter version brings the length back too', async () => {
+      await app.eval('VersoApp.setText(Verso.ink.write({ paper: "lined", w: 1000, h: 6000, strokes: [{ tool: "pen", size: 4, color: "#1f2937", pts: [10, 5500, 5, 90, 5500, 5] }] }) + "\\n")');
+      await app.eval('VersoApp.replaceRange(0, VersoApp.src.value.length, Verso.ink.write({ paper: "lined", w: 1000, h: 1400, strokes: [] }) + "\\n")');
+      await app.eval('VersoApp.undo()');
+      assert.ok(await app.eval('Verso.ink.page(VersoApp.src.value).h') >= 6000);      // (and the empty paper that is always below)
+    });
+    await t.test('a handwritten note: Undo in the app menu undoes a stroke, with the system title bar too', async () => {
+      await app.eval('VersoApp.setText(Verso.ink.write({ paper: "lined", w: 1000, h: 1400, strokes: [] }) + "\\n")');
+      await inkStroke(60);
+      const at = await app.eval('desktop.menuItems().then(m => { const i = m.findIndex(x => x.label === "&Edit"); return [i, m[i].sub.findIndex(x => x.label === "Undo")]; })');
+      await app.eval(`desktop.pickMenu('app', ${JSON.stringify(at)}, 'Undo')`);       // what the system's own menu runs
+      await app.until('Verso.ink.page(VersoApp.src.value).strokes.length === 0', 2000);
+    });
+    await t.test('a handwritten note: when it may only be read from now on, it is shown', async () => {
+      await inkStroke(60);
+      await app.eval('VersoApp.setView("split")');
+      await app.eval('VersoApp.save()');
+      await app.eval('VersoApp.state.mayWrite = false, VersoApp.refreshAccess()');
+      try { await app.until('VersoApp.frame.contentDocument.querySelectorAll(".handwriting g").length === 1', 2000); }
+      finally { await app.eval('VersoApp.state.mayWrite = true, VersoApp.refreshAccess()'); }
+    });
+    await t.test('a handwritten note that is full can still be rubbed out and undone; a locked one is full sooner', async () => {
+      const fill = n => app.eval(`(() => { const s = k => ({ tool: 'pen', size: 2, color: '#1f2937', pts: Array.from({ length: 3000 }, (_, i) => [i % 2 ? 0 : 990, 700 + k % 50, 5]).flat() }); VersoApp.setText(Verso.ink.write({ paper: 'plain', w: 1000, h: 1400, strokes: [...Array(${n}).keys()].map(s) }) + '\\n'); return VersoApp.src.value.length; })()`);
+      await app.eval('window.wasPlain = VersoApp.docCodec.plain, VersoApp.docCodec.plain = () => false');
+      const size = await fill(105);
+      assert.ok(size > 0.92e6 && size < 1.55e6, String(size));
+      await inkStroke(60);
+      assert.strictEqual(await inkCount(), 105, 'a locked page takes more room on disk');
+      await app.eval('VersoApp.docCodec.plain = wasPlain');
+      await inkStroke(60);
+      assert.strictEqual(await inkCount(), 106);
+      const n = Math.ceil(1.62e6 / size * 105);
+      await fill(n);
+      await inkStroke(60);
+      assert.strictEqual(await inkCount(), n, 'full');
+      await app.eval('document.querySelector("#inkTools [data-tool=eraser]").click()');
+      const y = await app.eval('700 * inkPaper.clientWidth / 1000');
+      await app.eval('inkWrap.scrollTop = 0');
+      await inkStroke(y);
+      assert.ok(await inkCount() < n, 'the eraser works');
+      await app.eval('VersoApp.undo()');
+      assert.strictEqual(await inkCount(), n);
+      await app.eval('document.querySelector("#inkTools [data-tool=pen]").click()');
+      await app.eval('VersoApp.setText(VersoApp.src.value.split("\\n").slice(0, 2).join("\\n") + "\\n"), VersoApp.openDoc("Home")');
+    });
+
+    // 2026-12-22: settings that are chosen once, such as autostart, are in Preferences
+    await t.test('Preferences: from the File menu, the Library menu and Ctrl+,; the settings are there and nowhere else', async () => {
+      const shut = async () => { await app.eval('document.querySelector("#prefsModal [data-close]").click()'); await app.until('document.getElementById("prefsModal").hidden'); };
+      const isOpen = '!document.getElementById("prefsModal").hidden';
+      await app.eval('[...document.querySelectorAll("#dtTitle button")].find(b => b.textContent.trim() === "File").click()');
+      await app.until('!document.getElementById("ctxMenu").hidden && /Preferences/.test(document.getElementById("ctxMenu").textContent)');
+      await app.eval('[...document.querySelectorAll("#ctxMenu button")].find(b => /Preferences/.test(b.textContent)).click()');
+      await app.until(isOpen); await shut();
+      await app.eval('document.getElementById("prefsBtn").click()');
+      await app.until(isOpen); await shut();
+      await app.key(',', { ctrl: true });
+      await app.until(isOpen);
+      const seen = await app.eval('[...document.querySelectorAll("#prefsModal .bar-row")].filter(r => r.offsetHeight).map(r => r.querySelector("span").textContent)');
+      for (const want of ['Save automatically as you type', 'Scroll Write and Read together', 'Verso keywords', 'Delete what is in the Bin for good', 'Start Verso with the computer', 'Check for updates when Verso starts', 'Use the system title bar']) assert.ok(seen.includes(want), want);
+      assert.ok(await app.eval('[...document.querySelectorAll("#prefsModal .bar-row")].every(r => r.dataset.help)'));
+      // closing the window or restarting for the title bar can ask to save while Preferences is open: that question is on top
+      assert.ok(await app.eval(`(() => { const m = document.getElementById('saveAskModal'); m.hidden = false; const r = document.getElementById('saveAskSave').getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + 5, r.top + 5)?.closest('.modal-backdrop'); m.hidden = true; return top === m; })()`));
+      // it is there at once, before the library answers
+      await shut();
+      assert.ok(await app.eval('(VersoPrefs.open(), !document.getElementById("prefsModal").hidden && document.getElementById("binDays").disabled)'));
+      await shut();
+      const menus = JSON.stringify(await app.eval('desktop.menuItems()'));
+      for (const gone of ['with the computer', 'when Verso starts', 'system title bar', 'Save automatically', 'Scroll Write']) assert.ok(!menus.includes(gone), gone);
+    });
+
+    await t.test('Preferences > Start with the computer: off at first, a tick puts it on the start-up list; updates and the Bin are kept too', async () => {
+      const file = path.join(app.tmp, 'autostart', 'verso-desktop.desktop');
+      const box = id => `document.querySelector('[data-pref="${id}"]')`;
+      await app.eval('VersoPrefs.open()');
+      assert.deepStrictEqual(await app.eval('desktop.prefs()'), { autostart: false, updates: false, titlebar: false });
+      assert.ok(!fs.existsSync(file));
+      await app.eval(`${box('autostart')}.click()`);
+      for (let i = 0; i < 40 && !fs.existsSync(file); i++) await sleep(50);
+      assert.match(fs.readFileSync(file, 'utf8'), /^Exec=".*electron" ".*desktop"$/m);
+      await app.until(`desktop.prefs().then(p => p.autostart && ${box('autostart')}.checked)`);
+      await app.eval(`${box('autostart')}.click()`);
+      for (let i = 0; i < 40 && fs.existsSync(file); i++) await sleep(50);
+      assert.ok(!fs.existsSync(file));
+      assert.deepStrictEqual(await app.eval('desktop.setPref("constructor", true)'), { autostart: false, updates: false, titlebar: false });
+
+      const days = 'document.getElementById("binDays")', kept = () => JSON.parse(fs.readFileSync(path.join(app.data, 'bin.json'), 'utf8')).days;
+      assert.strictEqual(await app.eval(`${days}.value`), '0');
+      await app.eval(`(${days}.value = '30', ${days}.onchange())`);
+      assert.strictEqual(kept(), 30);
+      assert.ok(await app.eval('!document.getElementById("binDaysNote").hidden'));
+      await app.eval('(document.querySelector("#prefsModal [data-close]").click(), document.getElementById("binBtn").click())');
+      await app.until('/for 30 days/.test(document.getElementById("binWait").textContent)');
+      await app.eval('document.getElementById("binPrefs").click()');        // from the Bin straight to the setting
+      await app.until(`!document.getElementById("prefsModal").hidden && document.getElementById("binModal").hidden && ${days}.value === "30"`);
+      await app.eval(`(${days}.value = '0', ${days}.onchange())`);
+      assert.strictEqual(kept(), 0);
+      await app.eval('document.querySelector("#prefsModal [data-close]").click()');
     });
 
     await t.test('closing the window saves typing that was not saved yet', async () => {

@@ -25,9 +25,10 @@ async function launch({ docs = {}, groups = null } = {}) {
   for (const [n, t] of Object.entries(docs)) fs.writeFileSync(path.join(data, 'docs', n + '.verso'), t);
   if (groups) fs.writeFileSync(path.join(data, 'groups.json'), JSON.stringify(groups));
   const port = 9300 + Math.floor(Math.random() * 500);
-  const proc = spawn('xvfb-run', ['-a', '-s', '-screen 0 1400x900x24', ELECTRON, ROOT, `--remote-debugging-port=${port}`, '--no-sandbox', '--ozone-platform=x11'], {
+  // (a display of its own: test files start at the same moment, and two that pick the same free one end each other's app)
+  const proc = spawn('xvfb-run', ['-a', '-n', String(100 + process.pid % 5000), '-s', '-screen 0 1400x900x24', ELECTRON, ROOT, `--remote-debugging-port=${port}`, '--no-sandbox', '--ozone-platform=x11'], {
     // X11 on the virtual display: with WAYLAND_DISPLAY set, Electron would open real windows on the desktop
-    env: { ...process.env, WAYLAND_DISPLAY: '', VERSO_DATA: data, VERSO_PROFILE: profile, VERSO_SAVE_TO: saveTo, VERSO_AI_AUTOSTART: '0', ELECTRON_DISABLE_SECURITY_WARNINGS: '1' },
+    env: { ...process.env, WAYLAND_DISPLAY: '', VERSO_DATA: data, VERSO_PROFILE: profile, VERSO_SAVE_TO: saveTo, VERSO_AUTOSTART_DIR: path.join(tmp, 'autostart'), VERSO_AI_AUTOSTART: '0', ELECTRON_DISABLE_SECURITY_WARNINGS: '1' },
     stdio: ['ignore', 'pipe', 'pipe'], detached: true,
   });
   let log = '';

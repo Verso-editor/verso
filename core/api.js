@@ -10,7 +10,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { Store, snippet, REASONS, MAX_VERSIONS, VERSION_RE } = require('./store');
+const { Store, snippet, REASONS, BIN_DAYS, MAX_VERSIONS, VERSION_RE } = require('./store');
 // static/zip.js: beside the app when installed (shared/), in the source tree otherwise
 const os = require('os');
 const crypto = require('crypto');
@@ -32,7 +32,7 @@ function findPattern(find, cas, word) {
   return new RegExp(pat, 'gu' + (cas ? '' : 'i'));
 }
 
-/** onMove({ kind: 'page' | 'folder' | 'gone', from, to, docs }): a page or folder was renamed, moved or removed (Sync follows it). */
+/** onMove({ kind: 'page' | 'folder' | 'gone', from, to, docs }), or { kind: 'move', names, group }: a page or folder was renamed, moved or removed (Sync follows it). */
 function makeApi(store, ext = null, onMove = () => {}) {
   const S = store;
 
@@ -57,7 +57,10 @@ function makeApi(store, ext = null, onMove = () => {}) {
     if (path === '/api/todos') return todos();
     if (path.startsWith('/api/backlinks/')) return backlinks(path.slice(15));
     if (path.startsWith('/api/history/')) return history(path.slice(13));
-    if (path === '/api/trash') return json(200, { items: S.trashItems() });
+    if (path === '/api/trash') {
+      const how = S.binClearing();
+      return json(200, { days: how.days, items: S.trashItems().map(it => ({ ...it, ...(how.days ? { goes: S.binGoes(it, how) / 1000 } : {}) })) });
+    }
     if (path === '/api/media/unused') return json(200, { files: S.unusedMedia() });
     if (path === '/api/graph') return graph();
     if (path === '/api/names') return json(200, { names: S.liveNames() });
@@ -377,6 +380,7 @@ function makeApi(store, ext = null, onMove = () => {}) {
       }
       for (const n of names) { if (group) g.docs[n] = group; else delete g.docs[n]; }
       S.saveGroups(g);
+      onMove({ kind: 'move', names, group });
       return json(200, { ok: true, group });
     }
     let name = String(req.name || '').trim();
@@ -416,6 +420,11 @@ function makeApi(store, ext = null, onMove = () => {}) {
   }
 
   function trashPost(req) {
+    if (req.action === 'keep') {                 // how long things stay in the Bin before it clears itself
+      if (!BIN_DAYS.includes(req.days)) return err(400, 'bad number of days');
+      S.setBinClearing(req.days);
+      return json(200, { ok: true, days: req.days });
+    }
     const items = new Map(S.trashItems().map(i => [i.id, i]));
     let ids;
     if (req.action === 'empty') ids = [...items.keys()];
@@ -448,18 +457,15 @@ function makeApi(store, ext = null, onMove = () => {}) {
       return json(200, { ok: true, restored: done });
     }
     if (req.action === 'purge' || req.action === 'empty') {
-      for (const i of ids) fs.rmSync(S.p('trash', i), { force: true });
-      const left = new Set([...S.trashItems().filter(i => i.kind === 'page').map(i => i.name.toLowerCase()), ...S.liveNames().map(n => n.toLowerCase())]);
-      for (const i of ids) {
-        const it = items.get(i);
-        if (it.kind === 'page' && !left.has(it.name.toLowerCase()) && valid(it.name)) fs.rmSync(S.histDir(it.name), { recursive: true, force: true });
-      }
-      S.saveTrashIndex(idx);
+      const { done, failed } = S.purgeTrash(ids.map(i => items.get(i)));
+      if (failed.length) return err(500, `${done} of ${ids.length} deleted. ${failed[0].message}`);
       return json(200, { ok: true, purged: ids.length });
     }
     return err(400, 'unknown action');
   }
 
+  /** Where the handwriting of a page is, [start, end): strokes and the names of its pictures, which are no words of the page. */
+  const inkIn = text => [...text.matchAll(/^[ \t]*handwriting:[ \t]+[\u2800-\u28ff]+[ \t\r]*(?:\n[ \t]+(?:[\u2800-\u28ff]+|image:[^\n]*))*/gm)].map(m => [m.index, m.index + m[0].length]);
   function replace(req) {
     const { find } = req, repl = req.replace ?? '';
     if (typeof find !== 'string' || !find || typeof repl !== 'string' || find.length > 1000 || repl.length > 10000) return err(400, 'bad find / replace');
@@ -470,7 +476,13 @@ function makeApi(store, ext = null, onMove = () => {}) {
       const text = openText(n);
       if (text === null) continue;          // a locked page: its text can't be searched or changed here
       let count = 0;
-      const next = text.replace(rx, () => { count++; return repl; });
+      const ink = inkIn(text);
+      const next = text.replace(rx, (m, ...more) => {
+        const at = more.find(x => typeof x === 'number');
+        if (ink.some(([a, b]) => at < b && at + m.length > a)) return m;
+        count++;
+        return repl;
+      });
       if (!count) continue;
       const item = { name: n, count };
       if (!req.dry) {

@@ -3,7 +3,7 @@
    - a slim top bar: pages ☰, the page name, Write / Read, and ⋯ for everything else
    - the page list slides in from the left over the page
    - Write OR Read fills the screen (no side by side, no pane titles, no status line)
-   - a bottom bar: back, forward, search, new page; while typing it becomes formatting buttons
+   - a bottom bar: back, forward, search, new note; while typing it becomes formatting buttons
    Colours come only from the look's tokens, so every look (and dark mode) works unchanged. */
 
 .phone-bar, .phone-scrim { display: none; }
@@ -21,16 +21,15 @@ html.phone :is(input, select):not([type="checkbox"], [type="radio"]) { font-size
 html.phone .topbar, html.phone.hide-topbar .topbar { display: flex; flex-wrap: nowrap; gap: 2px; min-height: 0;
   padding: calc(4px + env(safe-area-inset-top)) calc(4px + env(safe-area-inset-right)) 4px calc(4px + env(safe-area-inset-left)); }
 html.phone .topbar > :is(.spacer, .seg, .menubar, #insertBtn),
-html.phone .topbar .menu-wrap > .btn { display: none; }
+html.phone .topbar .menu-wrap > .ib { display: none; }
 html.phone .round-btn { width: 32px; height: 32px; margin: 0 4px; font-size: 15px; }
 html.phone .topbar > .menu-wrap:not(.phone-more) { display: contents; }      /* their menus still open, pinned below */
 html.phone.hide-topbar .main { padding-top: 0; }
-html.phone .doc-head { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; order: 0; align-items: stretch; }
+html.phone .doc-head { flex: 1; min-width: 0; margin: 0; flex-direction: column; gap: 0; align-items: stretch; }
+html.phone .doc-head > .ib { display: none; }                        /* in the ⋯ menu */
+html.phone .doc-head .status.err { align-self: center; }
 html.phone .docname { width: 100%; max-width: none; margin: 0; padding: 6px 4px; text-align: center; font-size: 16px; text-overflow: ellipsis; }
 html.phone .docname:focus { text-align: left; }
-html.phone .doc-sub { justify-content: center; }
-html.phone .doc-sub > :not(.status), html.phone .doc-sub .status:not(.err) { display: none; }
-html.phone .doc-sub:not(:has(.status.err)) { display: none; }
 html.phone .icon-btn, .phone-btn { display: grid; place-items: center; flex: none; width: var(--pbar, 46px); height: var(--pbar, 46px); padding: 0;
   color: var(--app-fg); border-radius: var(--radius); }
 .phone-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
@@ -41,7 +40,6 @@ html.phone .icon-btn:hover { background: none; }
 /* menus: pinned across the screen just under the top bar (app.js sets top for its own; ours use the same) */
 html.phone .menu { position: fixed; top: calc(var(--pbar) + 10px + env(safe-area-inset-top)); left: 8px; right: 8px; width: auto; min-width: 0;
   max-height: calc(var(--vvh, 100vh) - var(--pbar) - 40px); overflow-y: auto; transform: none; }
-html.phone .menu.up { top: auto; bottom: calc(var(--pbar) + 12px); }
 html.phone .menu > button, html.phone .check-row { min-height: 44px; }
 .phone-menu > button svg { width: 19px; height: 19px; flex: none; opacity: .75; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .phone-menu hr { border: 0; border-top: 1px solid var(--menu-line); margin: 6px 4px; }
@@ -52,6 +50,8 @@ html.phone .pane { border: 0; border-radius: 0; }
 html.phone .main.view-split .preview-pane { display: none; }
 html.phone :is(.pane-head, #toolbar, .editor-foot) { display: none; }
 html.phone .editor-wrap { border-top: 0; }
+html.phone #prefsModal .bar-row { min-height: 44px; }
+html.phone #prefsModal .bar-row:has(#scrollSyncBox) { display: none; }      /* no side by side here */
 html.phone .guide-banner { padding: 6px 12px; }
 html.phone .findbar { flex-wrap: wrap; }
 html.phone .backlinks { max-height: 30vh; overflow-y: auto; }
@@ -64,17 +64,11 @@ html.phone .sidebar, html.phone .main.no-sidebar .sidebar {
   transition: transform .22s ease, visibility 0s; }
 html.phone .main.no-sidebar .sidebar { transform: translateX(-105%); visibility: hidden; transition: transform .22s ease, visibility 0s .22s; }
 html.phone .sidebar.dragging { transition: none; }
+html.phone .sidebar .ib { width: 44px; height: 44px; }
+html.phone .sidebar .ic { width: 22px; height: 22px; }
+html.phone .sidebar .side-acts { gap: 8px; }
+html.phone #newMenu { position: absolute; top: auto; bottom: calc(100% + 6px); left: 0; right: auto; width: min(76vw, 320px); }
 html.phone .doclist li { padding: 10px 12px; }
-html.phone .select-btn { min-height: 40px; }
-/* the buttons under the list, packed small (mobile.js wraps them; the wrappers vanish on a computer) */
-.phone-new, .phone-tools { display: contents; }
-html.phone .phone-new { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-html.phone .phone-new .new-doc { min-height: 38px; margin: 0; padding: 6px 10px; }
-html.phone .phone-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-html.phone :is(#importBtn, #backupBtn) { display: none; }     /* in the ⋯ menu on a phone */
-html.phone .phone-tools > * { display: contents; }
-html.phone .phone-tools .side-btn { min-height: 36px; padding: 4px 6px; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-html.phone .guide-link { padding: 4px 10px 0; }
 /* the page's name is in the top bar here, not on an index tab (mobile.js moves it) */
 html.phone .tabrow, html.phone .panel-icon { display: none; }
 html.phone .page-tab { display: block; padding: 0; background: none; color: inherit; }

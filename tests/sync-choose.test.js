@@ -77,16 +77,157 @@ test('rules: the closest choice wins; ticking a folder clears what was chosen in
   assert.deepStrictEqual(p.folders, { work: true });
   P.setPage(p, 'A', 'Work', false); assert.deepStrictEqual(p.pages, { Diary: true, A: false });
   P.setPage(p, 'A', 'Work', true); assert.deepStrictEqual(p.pages, { Diary: true });
-  assert.ok(P.whole({ all: true, folders: {}, pages: {} }) && !P.whole({ all: true, folders: { x: false }, pages: {} }));
+  assert.ok(P.whole({ every: true, folders: {}, pages: {} }) && !P.whole({ every: true, folders: { x: false }, pages: {} }));
   P.folderRenamed(p, 'Work', 'Job'); assert.deepStrictEqual(p.folders, { job: true });
   P.folderGone(p, 'Job', '', { A: 'Job' }); assert.deepStrictEqual(p, { folders: {}, pages: { Diary: true, A: true } });
 });
 
-test('a device paired before there was a choice keeps syncing everything', () => {
-  const dir = tmp(); fs.mkdirSync(path.join(dir, 'sync'), { recursive: true });
+test('an older choice of "everything" becomes a tick for all there is now: what is new stays private', async t => {
   const id = require('../sync/identity').loadIdentity(tmp()).id;
-  fs.writeFileSync(path.join(dir, 'sync', 'config.json'), JSON.stringify({ devices: [{ id, name: 'Old' }] }));
-  assert.strictEqual(new Agent(dir).config.devices[0].pick.all, true);
+  const old = async (pick, pages) => {
+    const dir = tmp(), store = new Store(dir), groups = { groups: [], docs: {} };
+    for (const [n, g] of Object.entries(pages)) { fs.writeFileSync(store.docPath(n), n + '\n'); if (g) groups.docs[n] = Store.addGroup(groups, g); }
+    store.saveGroups(groups);
+    fs.mkdirSync(path.join(dir, 'sync'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'sync', 'config.json'), JSON.stringify({ relay: url, devices: [{ id, name: 'Old', ...(pick ? { pick } : {}) }] }));
+    const a = new Agent(dir); agents.push(a); await a.start();
+    const on = (n, g = '') => P.page(a.config.devices[0].pick, n, g) === true;
+    return { a, dir, store, on, saved: () => JSON.parse(fs.readFileSync(path.join(dir, 'sync', 'config.json'), 'utf8')).devices[0].pick };
+  };
+  const pages = { Loose: '', Plan: 'Work/Deep', Diary: 'Private', Kept: 'Private', Out: '' };
+  await t.test('with things left out', async () => {
+    const d = await old({ all: true, folders: { private: false }, pages: { Kept: true, Out: false } }, pages);
+    assert.ok(d.on('Loose') && d.on('Plan', 'Work/Deep') && d.on('Kept', 'Private') && d.on('Made later', 'Work'));
+    assert.ok(!d.on('Diary', 'Private') && !d.on('Out') && !d.on('Made later') && !d.on('Made later', 'New folder'));
+    assert.deepStrictEqual(d.saved(), { folders: { private: false, work: true }, pages: { Kept: true, Out: false, Loose: true }, every: false }, 'saved at once: read again later, a page made meanwhile would count as old');
+  });
+  await t.test('paired before there was a choice', async () => {
+    const d = await old(null, pages);
+    assert.ok(Object.entries(pages).every(([n, g]) => d.on(n, g)) && !d.on('Made later'));
+  });
+  await t.test('a page deleted or renamed while Verso was closed is still told', async () => {
+    const dir = tmp(), store = new Store(dir);
+    for (const n of ['Gone', 'Before']) fs.writeFileSync(store.docPath(n), n + '\n');
+    fs.mkdirSync(path.join(dir, 'sync'), { recursive: true });
+    const cfg = path.join(dir, 'sync', 'config.json');
+    fs.writeFileSync(cfg, JSON.stringify({ relay: url, devices: [] }));
+    const first = new Agent(dir); await first.start(); first.stop();
+    fs.writeFileSync(cfg, JSON.stringify({ relay: url, devices: [{ id, name: 'Old', pick: { all: true, folders: {}, pages: {} } }] }));
+    fs.rmSync(store.docPath('Gone')); fs.renameSync(store.docPath('Before'), store.docPath('After'));
+    const a = new Agent(dir); agents.push(a); await a.start();
+    await until(() => { a.scanNow(); return a.lib.files['docs/Gone.verso'].d && a.lib.files['docs/Before.verso'].d; }, 'noticed');
+    const { Share } = require('../sync/share'), s = new Share(a.lib, id, { pick: () => a.config.devices[0].pick, onPick() {} });
+    assert.ok(s.offers('docs/Gone.verso') && s.offers('docs/Before.verso') && s.offers('docs/After.verso'));
+    fs.writeFileSync(store.docPath('Gone'), 'another page\n');
+    await until(() => { a.scanNow(); return a.lib.live('Gone'); }, 'the new page');
+    assert.ok(!s.offers('docs/Gone.verso'), 'a new page of that name is not the old one');
+  });
+});
+
+test('an older choice is taken over when the app starts, also while the Sync add-on is out', () => {
+  const dir = tmp(), store = new Store(dir), id = require('../sync/identity').loadIdentity(tmp()).id, cfg = path.join(dir, 'sync', 'config.json');
+  fs.mkdirSync(path.join(dir, 'sync'), { recursive: true });
+  for (const n of ['Loose', 'Diary']) fs.writeFileSync(store.docPath(n), n);
+  store.saveGroups({ groups: ['Private'], docs: { Diary: 'Private' } });
+  fs.writeFileSync(cfg, JSON.stringify({ devices: [{ id, name: 'Old', pick: { all: true, folders: { private: false }, pages: {} } }] }));
+  const pick = () => JSON.parse(fs.readFileSync(cfg, 'utf8')).devices[0].pick;
+  const { makeSyncHost } = require('../core/sync-host'), sync = makeSyncHost({ dir, isInstalled: () => false });
+  try {
+    fs.writeFileSync(store.docPath('Later'), 'private');
+    assert.deepStrictEqual(pick(), { folders: { private: false }, pages: { Loose: true }, every: false });
+    const api = makeApi(store, null, m => sync.moved(m));
+    api({ method: 'POST', path: '/api/groups', query: new URLSearchParams(), header: () => '1', body: Buffer.from(JSON.stringify({ action: 'delete', name: 'Private' })) });
+    assert.ok(!store.loadGroups().groups.length, 'the folder is gone');
+    assert.notStrictEqual(P.page(pick(), 'Diary', ''), true, 'its page is not shared by that');
+    assert.notStrictEqual(P.page(pick(), 'Later', ''), true);
+  } finally { sync.stop(); }
+});
+
+test('the Choose window: a window from before the update is refused; "new pages too" off still tells of a deleted page', async () => {
+  const a = await device('WinA', { Old: ['', 'o\n'], Kept: ['', 'k\n'] }), b = await device('WinB');
+  await pair(a, b);
+  await a.choose(b, { every: true });
+  await until(() => b.has('Old') && b.has('Kept'), 'there');
+  const base = JSON.parse(JSON.stringify(a.pick(b)));
+  await assert.rejects(a.a.call('choose', { id: b.id, base, pick: { all: true, folders: {}, pages: {} } }), /[Rr]eload/);
+  await assert.rejects(a.a.call('choose', { id: b.id, base: { all: true, folders: {}, pages: {} }, pick: { folders: { work: true }, pages: {} } }), /[Rr]eload/);
+  assert.deepStrictEqual(a.pick(b), base, 'nothing changed');
+  await b.a.call('pause');
+  a.store.trashDoc('Old'); await sleep(400); a.a.scanNow();
+  await a.a.call('choose', { id: b.id, base, pick: { every: false, folders: {}, pages: { Kept: true } } });
+  assert.ok(P.page(a.pick(b), 'Kept', '') && !P.page(a.pick(b), 'New', ''));
+  await b.a.call('resume');
+  await until(() => !b.has('Old'), 'the delete arrives', 20000);
+  assert.ok(b.has('Kept'));
+});
+
+test('"new pages too" switched on does not name a private page that was deleted before', async () => {
+  const a = await device('HushA', { Secret: ['', 's\n'], Mine: ['', 'm\n'], Open: ['', 'o\n'] }), b = await device('HushB', { Own: ['', 'x\n'] });
+  await pair(a, b);
+  await a.mark(b, { page: 'Open' }, true);
+  await until(() => b.has('Open'), 'there');
+  a.store.trashDoc('Secret'); await until(() => { a.a.scanNow(); return a.a.lib.files['docs/Secret.verso'].d; }, 'noticed');
+  const base = JSON.parse(JSON.stringify(a.pick(b)));
+  await a.a.call('choose', { id: b.id, base, pick: { every: true, folders: {}, pages: { Open: true, Mine: false } } });
+  a.put('Later', 'new\n');
+  await until(() => b.has('Later'), 'new pages go');
+  await settle();
+  assert.ok(!/Secret|Mine/.test(JSON.stringify(b.a.lib.index)), 'no private names');
+  // everything ticked: nothing is left out, also not by a page that is gone, so pins and the Bin sync
+  await a.a.call('choose', { id: b.id, base: JSON.parse(JSON.stringify(a.pick(b))), pick: { every: true, folders: {}, pages: { Open: true } } });
+  assert.ok(P.whole(a.pick(b)));
+});
+
+test('a page moved into a folder that is left out stays here from then on, also with a tick of its own', async () => {
+  const a = await device('MoveA', { Diary: ['', 'd\n'], Own: ['Private', 'ticked\n'], In: ['Work', 'w\n'] }), b = await device('MoveB');
+  await pair(a, b);
+  await a.choose(b, { folders: { private: false, work: true }, pages: { Diary: true, Own: true } });
+  await until(() => b.has('Diary') && b.has('Own') && b.has('In'), 'there');
+  a.post('/api/move', { names: ['Diary', 'In'], group: 'Private' });
+  a.put('Diary', 'private now\n'); a.put('In', 'private now\n'); a.put('Own', 'still shared\n');
+  await until(() => b.text('Own') === 'still shared\n', 'the one that was ticked in there goes on');
+  await settle();
+  assert.ok(b.text('Diary') === 'd\n' && b.text('In') === 'w\n');
+});
+
+test('an empty library where "new pages too" was unticked does not switch it on again', async () => {
+  const a = await device('EmptyA', { }), b = await device('EmptyB');
+  await pair(a, b);
+  await a.choose(b, { every: true });
+  await until(() => b.pick(a).every === true, 'a copy');
+  await b.a.call('choose', { id: a.id, base: { every: true, folders: {}, pages: {} }, pick: { every: false, folders: {}, pages: {} } });
+  await a.a.call('pause'); await a.a.call('resume');
+  await until(() => b.a.links.size && [...b.a.links.values()].every(l => l.share.peer && l.share.peer.whole), 'linked again', 20000);
+  assert.notStrictEqual(b.pick(a).every, true);
+});
+
+test('with everything ticked, a new page outside the ticked folders stays here; in one it syncs', async () => {
+  const a = await device('NowA', { P: ['Work', 'p\n'], Q: ['', 'q\n'] }), b = await device('NowB');
+  await pair(a, b);
+  await a.choose(b, { folders: { work: true }, pages: { Q: true } });
+  await until(() => b.has('P') && b.has('Q'), 'what is ticked');
+  // the other device still runs an older Verso that shares everything: that must not switch this one over
+  const link = [...a.a.links.values()][0]; link.share.hello({ whole: true, folders: ['Work'] });
+  for (const d of [a, b]) {
+    const n = d === a ? 'A' : 'B';
+    d.put('Loose' + n, 'private\n'); d.put('In' + n, 'shared\n'); d.put('Other' + n, 'private\n');
+    d.post('/api/move', { names: ['In' + n], group: 'Work' });
+    d.post('/api/groups', { action: 'create', name: 'Mine' + n }); d.post('/api/move', { names: ['Other' + n], group: 'Mine' + n });
+  }
+  await until(() => a.has('InB') && b.has('InA'), 'new pages in the shared folder');
+  await settle();
+  assert.deepStrictEqual(b.store.liveNames().sort(), ['InA', 'InB', 'LooseB', 'OtherB', 'P', 'Q']);
+  assert.deepStrictEqual(a.store.liveNames().sort(), ['InA', 'InB', 'LooseA', 'OtherA', 'P', 'Q']);
+  assert.ok(!a.pick(b).every && !b.pick(a).every);
+});
+
+test('"new pages too" on or off changes nothing about the pages there are', () => {
+  const groups = ['Work', 'Work/Deep', 'Private'], docs = { P: 'Work', D: 'Work/Deep', X: 'Private', Q: '', R: '' };
+  const p = { folders: { work: true, 'work/deep': false }, pages: { X: true, Q: true } };
+  const ticks = () => Object.entries(docs).filter(([n, g]) => P.page(p, n, g) === true).map(([n]) => n).join('');
+  assert.strictEqual(ticks(), 'PXQ');
+  P.setNew(p, true, groups, docs); assert.strictEqual(ticks(), 'PXQ'); assert.ok(P.page(p, 'New', '') && P.page(p, 'New', 'Work') && !P.page(p, 'New', 'Private'));
+  P.setNew(p, false, groups, docs); assert.strictEqual(ticks(), 'PXQ'); assert.ok(!P.page(p, 'New', '') && P.page(p, 'New', 'Work') && !P.page(p, 'New', 'Private'));
 });
 
 test('pairing alone sends nothing; a ticked folder goes both ways, the rest stays private', async t => {
@@ -204,14 +345,14 @@ test('three devices: each gets its own choice; "don\'t take" is kept to', async 
   assert.ok(!c.has('X'));
 });
 
-test('an empty library joins one that shares everything: folders, pins and the Bin too', async () => {
+test('an empty library joins one that shares everything and what is new: folders, pins and the Bin too', async () => {
   const a = await device('Full', { P: ['Work', 'p\n'], Q: ['', 'q\n'] }), b = await device('Empty');
   fs.writeFileSync(path.join(a.dir, 'pins.json'), JSON.stringify({ pinned: ['P'] }));
   await pair(a, b);
-  await a.choose(b, { all: true });
+  await a.choose(b, { every: true });
   await until(() => b.has('P') && b.has('Q') && b.folder('P') === 'Work', 'pages');
   await until(() => b.store.loadPins().includes('P'), 'pins');
-  assert.strictEqual(b.pick(a).all, true);
+  assert.strictEqual(b.pick(a).every, true);
   b.put('R', 'r\n');
   await until(() => a.has('R'), 'its new pages go back');
 });
@@ -252,7 +393,7 @@ test('after a rename or delete there, a new page here with the old name is not i
 test('a page or folder left out of Everything stays out when it is renamed', async () => {
   const a = await device('OutA', { Secret: ['', 'secret text\n'], Diary: ['Private', 'dear diary\n'], In: ['Private', 'in private\n'], Open: ['', 'o\n'] }), b = await device('OutB');
   await pair(a, b);
-  await a.choose(b, { all: true, folders: { private: false }, pages: { Secret: false } });
+  await a.choose(b, { every: true, folders: { private: false }, pages: { Secret: false } });
   await until(() => b.has('Open'), 'the rest');
   fs.renameSync(a.store.docPath('Secret'), a.store.docPath('Secret2'));      // in a file manager
   fs.renameSync(a.store.docPath('In'), a.store.docPath('In2'));
@@ -361,7 +502,7 @@ test('pictures come only with a page that is taken', async () => {
   for (const f of ['z.png', 'y.png', 'loose.png']) fs.writeFileSync(path.join(a.dir, 'media', f), f);
   await pair(a, b);
   await b.choose(a, { take: false, folders: { work: true } });
-  await a.choose(b, { all: true });
+  await a.choose(b, { every: true });
   await until(() => b.has('Y') && fs.existsSync(path.join(b.dir, 'media', 'y.png')), 'the chosen folder and its picture');
   await noScanYet();
   assert.deepStrictEqual(fs.readdirSync(path.join(b.dir, 'media')), ['y.png']);

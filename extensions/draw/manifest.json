@@ -1,0 +1,19 @@
+{
+  "id": "draw",
+  "name": "Draw",
+  "version": "1.4.1",
+  "kind": "tool",
+  "summary": "Handwritten notes, and drawings in your pages, with a pen, a finger or the mouse",
+  "description": "Adds New handwritten note under +: a page you write on by hand, which saves by itself. For a drawing inside a typed page there is a Draw button next to Picture, or type /draw. Both have a pen, a highlighter, straight lines and shapes (also solid), an eraser, a hand to move the paper and zoom, on plain, lined or squared paper. Select moves, resizes, recolours, copies or deletes what you drew a loop round. In a handwritten note you can write on a PDF or a picture. A pen that feels pressure makes thicker and thinner lines, its other end rubs out, the button on its side does what you choose, and once you use one, your hand can rest on the screen. Double-click a drawing later to carry on with it. Paper and ink follow the look: black ink turns white in the dark.",
+  "author": "Verso",
+  "icon": "✎",
+  "editorCss": ["draw.css"],
+  "scripts": ["drawing.js", "board.js", "draw.js", "note.js"],
+  "permissions": [
+    "Saves each drawing as a picture with your other pictures, so it is in exports, backups, shared pages and Sync like they are. Nothing else is sent anywhere.",
+    "A PDF you add is turned into pictures of its pages in this window, by Mozilla's PDF.js, which comes with Draw. The pictures are saved with your other pictures; the PDF itself is not kept or sent anywhere.",
+    "Changing a drawing saves a new picture and keeps the old one, so Ctrl+Z and History can bring it back.",
+    "On a page locked with a password a drawing is not encrypted, as with every picture. The handwriting of a note is; a PDF or picture under it is not.",
+    "Removing Draw leaves your notes and drawings as they are. You can still read them, but not change them until you add it again."
+  ]
+}

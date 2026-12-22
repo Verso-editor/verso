@@ -472,7 +472,7 @@ test('markdown import: inline marks and escaping', () => {
     assert.equal(out, shown, `${src} -> ${P.fromMarkdown(src)}`);
   }
   assert.equal(md('https://example.com/a_b_/c'), 'https://example.com/a_b_/c');           // URLs are left whole
-  assert.equal(md('*a \\* b* **c \\** d**'), '/a \\* b/ *c \\** d*');                          // an escaped mark never ends one
+  assert.equal(md('*a \\* b* **c \\*\\* d**'), '/a \\* b/ *c \\*\\* d*');                          // an escaped mark never ends one
   assert.equal(md('*see `a*b` here*'), '/see `a*b` here/');                                // nor does one inside `code`
   assert.equal(md('**a ` b** c'), '*a \\` b* c');                                        // a lone backtick is just a character
   const t0 = Date.now();                                                                     // and odd input stays fast (once took 48 s)
@@ -560,15 +560,36 @@ test('markdown export: what Markdown shows is what Verso shows (read back with t
   // Round trip through Verso's own Markdown importer: the words and marks a reader sees must match.
   const shown = src => P.render(src, { today: '2026-12-20' }).html.replace(/<sup class="fn">[\s\S]*?<\/sup>|<section class="footnotes">[\s\S]*$/g, '')
     .replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
-  let seed = 7;   // fixed even in the nightly run: other seeds find known gaps (marks the importer reads differently)
+  let seed = fuzzSeed(7);
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const bits = ['word', 'snake_case', '/etc/hosts', '5 * 3', '_x', 'a<b', '&amp;', '#tag', 'C#', '$5', '~/x', '[x]', '-', '+', '1.', '2)', '>', '#',
     '\\*', '\\[red: no]', '*bold*', '/it/', '~gone~', '`co*de`', '[red: col]', '[Lk -> https://x.y]', '==hi==', '_u_', '(c)', '->', '--', 'é', '{v}'];
-  for (let k = 0; k < 3000; k++) {
+  for (let k = 0; k < fuzzRuns(3000); k++) {
     const src = Array.from({ length: 1 + Math.floor(rnd() * 8) }, () => bits[Math.floor(rnd() * bits.length)]).join([' ', ', ', ' ('][Math.floor(rnd() * 3)]);   // (marks glued to letters: the importer can't say that; markdown-it checked)
     const back = P.fromMarkdown(P.toMarkdown(src));
     assert.equal(shown(back), shown(src), `${JSON.stringify(src)}\n -> ${JSON.stringify(P.toMarkdown(src))}\n -> ${JSON.stringify(back)}`);
   }
+});
+
+test('markdown import: marks that hold other marks, and a heading that ends in # (regression 2026-12-22)', () => {
+  const im = s => P.fromMarkdown(s).trim();
+  assert.equal(im('An *italic snake_case word* here'), 'An /italic snake_case word/ here');          // was not italic at all
+  assert.equal(im('*one **two** three*'), '/one *two* three/');
+  assert.equal(im('**one *two* three**'), '*one /two/ three*');
+  assert.equal(im('~~/x, ~gone~~'), '~\\/x, \\~gone~');
+  assert.equal(im('*a/ b*'), '/a\\/ b/');                                                            // a / inside must not end the italics
+  assert.equal(im('2 * 3 * 4 and snake_case_name'), '2 * 3 * 4 and snake_case_name');
+  // a pair that is no mark stays as it is written, and a mark never ends up inside the same one
+  assert.equal(P.render(im('**Note:**text')).html.includes('<p data-line="1">**Note:**text</p>'), true);
+  assert.equal(im('*a *b* c*'), '/a b c/'); assert.equal(im('**a* b**'), '/a b/*');
+  // where Verso's own mark can't stand, its word can
+  assert.equal(im('un**believ**able, _/_ and ~~a~b~~'), 'un[b: believ]able, [i: /] and ~a~b~');
+  assert.equal(im('``x ` y`` and `` alone'), 'x \\` y and \\`\\` alone');
+  has(html('# C#'), '>C#</h1>'); has(html('# Closed #'), '>Closed</h1>');
+  assert.equal(P.toMarkdown('intro\n\n## Learn C #\n').includes('#\n'), false);
+  const t0 = process.hrtime.bigint();
+  P.fromMarkdown('*a '.repeat(20000) + '\n\n' + '**b '.repeat(20000));                              // never closed: still quick
+  assert.ok(Number(process.hrtime.bigint() - t0) / 1e6 < 3000);
 });
 
 test('markdown export: odd pages never throw', () => {
@@ -708,8 +729,16 @@ test('new tools are shipped to the desktop app and have hover help', () => {
     assert.ok(install.includes(` ${f} `), 'install.sh copies ' + f);
     assert.ok(pkg.includes(`"${f}"`), 'package.json ships ' + f);
   }
+  // 2026-12-22: every icon has a description
+  const icons = [...index.matchAll(/<button class="ib[^>]*>/g)].map(m => m[0]);
+  assert.ok(icons.length > 12);
+  for (const b of icons) assert.match(b, /data-ic="\w+" data-tip="[^"]{4,}"/, b);
+  const drawn = read('static/icons.js');
+  for (const b of icons) assert.match(drawn, new RegExp(`\\b${b.match(/data-ic="(\w+)"/)[1]}: '`), b);
+  // regression: the open list of a drop-down had light words on white in the dark looks, 2026-12-22
+  assert.match(read('static/app.css'), /^select option \{ background: var\(--menu-bg\); color: var\(--menu-fg\); \}/m);
   for (const id of ['backupMedia', 'backupHistory', 'smartPasteBox', 'linkPasteBox']) assert.match(index, new RegExp(`data-help="[^"<>]{20,}"><input type="checkbox" id="${id}"`), id);
-  for (const id of ['id="todoBtn"', 'id="backupBtn"', 'data-export="docx"', 'id="sortBtn"']) {
+  for (const id of ['id="backupBtn"', 'data-export="docx"']) {
     assert.match(index, new RegExp(`${id}[^>]*data-help="[^"<>]{20,}"|data-help="[^"<>]{20,}"[^>]*${id}`), id);
   }
 });

@@ -33,6 +33,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { MAX_VERSIONS } = require('../core/store');
 
 const META = ['groups.json', 'pins.json', 'trash/index.json'];
 const MAX_DOC = 5 * 1024 * 1024;              // server.py MAX_DOC
@@ -467,9 +468,10 @@ class Library {
   scan() {
     this.dirs.clear();
     this.unsettled = false;
-    const out = [], gone = [];
+    const out = [], gone = [], dups = [];
     for (const key of new Set([...this.localKeys(), ...Object.keys(this.files)])) {
       const L = this.files[key];
+      if (L && L.x === 'dup') dups.push(key);
       if (L && !L.d && !L.x && !this.present(key)) gone.push(key);
       else if (this.scanKey(key, true)) out.push(key);
     }
@@ -481,6 +483,17 @@ class Library {
     // A delete may be half of a rename whose new name is still settling: send both together, next scan.
     if (!this.unsettled) for (const key of gone) {
       if (this.scanKey(key)) out.push(key);
+    }
+    // A 'dup' stands for a version this device has under another name. When a page's History is cleared here (because it was locked),
+    // that version goes as well, or the other device would keep the text. Not when the oldest version only made room for a new one:
+    // then the folder is still full.
+    if (!this.unsettled) for (const key of dups) {
+      const L = this.files[key], dir = key.slice(0, key.lastIndexOf('/') + 1);
+      if (!L || L.x !== 'dup' || [...(this.byHash.get(L.h) || [])].some(k => k !== key && k.startsWith(dir) && this.present(k))) continue;
+      if (this.names(dir.slice(0, -1)).size >= MAX_VERSIONS - 1) continue;
+      this.set(key, { h: null, v: { ...L.v, [this.me]: (L.v[this.me] || 0) + 1 }, t: Date.now(), d: true, by: this.me, was: L.h });
+      this.touch(key);
+      out.push(key);
     }
     this.scanPlaces();
     if (this.dirty) { this.save(); this.dirty = false; }

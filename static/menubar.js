@@ -52,13 +52,13 @@
 
   const MENUS = {
     File: () => [
-      { label: 'New page', run: () => V.newDoc() },
+      ...V.menuExtras.new.flatMap(f => f('')),
+      { label: 'New note', run: () => V.newDoc() },
       { label: 'New folder', run: click('newFolder') },
-      { label: 'From a template…', run: click('newTemplate') },
-      { label: 'Today’s page', run: click('todayBtn') },
+      { label: 'New note from a template…', run: click('newTemplate') },
+      { label: 'Today’s note', run: click('todayBtn') },
       '-',
       { label: 'Save', keys: 'Ctrl+S', run: () => V.saveNow() },
-      { label: 'Save automatically', checked: V.autosave(), run: () => V.setAutosave(!V.autosave()) },
       '-',
       { label: 'Import notes…', run: click('importBtn') },
       { label: 'Backup and restore…', run: click('backupBtn') },
@@ -66,10 +66,12 @@
       { head: 'Export this page' },
       row('Web page (.html)', '[data-export="html"]'), row('Word (.docx)', '[data-export="docx"]'), row('Markdown (.md)', '[data-export="md"]'),
       row('Verso source (.verso)', '[data-export="source"]'), row('Print / save as PDF', '[data-export="print"]'),
+      '-',
+      { label: 'Preferences…', keys: 'Ctrl+,', run: () => window.VersoPrefs.open() },
     ],
     Edit: () => [
-      { label: 'Undo', keys: 'Ctrl+Z', run: () => { V.src.focus(); document.execCommand('undo'); } },
-      { label: 'Redo', keys: 'Ctrl+Y', run: () => { V.src.focus(); document.execCommand('redo'); } },
+      { label: 'Undo', keys: 'Ctrl+Z', run: () => V.undo() },
+      { label: 'Redo', keys: 'Ctrl+Y', run: () => V.undo(false) },
       '-',
       ...V.editorItems().filter(x => !x || !x.note),
     ],
@@ -85,7 +87,7 @@
     Page: () => [
       ...(own() ? [
         { label: 'Rename', keys: 'F2', run: () => V.startRename() },
-        ...['historyBtn', 'lockBtn', 'shareBtn'].map($).filter(b => b && !b.hidden).map(b => ({ label: b.textContent.trim(), run: () => b.click() })),
+        ...['historyBtn', 'lockBtn', 'shareBtn'].map($).filter(b => b && !b.hidden).map(b => ({ label: V.nameOf(b), run: () => b.click() })),
         '-',
         ...V.pageItems(V.state.current).filter(x => x && !['Open', 'Select'].includes(x.label)),
       ] : [{ note: 'Open one of your own pages first.' }]),
@@ -97,6 +99,8 @@
     Help: () => [
       { label: 'How to write in Verso', run: click('openGuide') },
       { label: 'Source code (AGPL v3)', run: click('sourceLink') },
+      '-',
+      { label: 'About Verso', run: click('aboutBtn') },
     ],
   };
 

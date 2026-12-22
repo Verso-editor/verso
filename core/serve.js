@@ -140,4 +140,6 @@ server.listen(0, '127.0.0.1', () => {
   process.stdout.write(JSON.stringify({ port: server.address().port }) + '\n');
   sync.ensure();
   setInterval(() => sync.ensure(), 30000).unref();
+  setTimeout(app.clearBins, 60000).unref();                 // a minute after the start, then every hour
+  setInterval(app.clearBins, 3600000).unref();
 });

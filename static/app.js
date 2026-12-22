@@ -13,6 +13,7 @@
     snap: null,         // ask the server to keep a version before the next save ('restore', 'replace')
     textHits: null, searchTimer: 0,
     mayWrite: true,     // web app with several people: false = reading only (static/signin/people.js)
+    mayUpload: true,    // the same, for adding pictures
     shared: [] };       // pages other people share with you: { id, name, owner, can: 'read' | 'edit', modified }
 
   // ------------------------------------------------------------------ server
@@ -55,7 +56,7 @@
     if (!name || state.conflict) return;
     const can = mayChange(name);
     if (!can && unsaved()) { showConflict({ refused: true }); return; }   // typed and not saved: ask, keep it on screen
-    if (src.readOnly === can) { src.readOnly = !can; showSaveState(); setStatus(can ? 'Saved' : 'Read only'); }
+    if (src.readOnly === can) { src.readOnly = !can; emit('text'); if (renderPreview.waits) renderPreview(true); showSaveState(); setStatus(can ? 'Saved' : 'Read only'); }
   }
 
   /** A message at the bottom. With `action` ({ label, run }) the whole message is a button: a click runs it
@@ -74,7 +75,14 @@
     t.onkeydown = e => { if (action && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); t.onclick(); } };
     hide();
   }
-  function setStatus(text, err = false) { const s = $('status'); s.textContent = text; s.classList.toggle('err', err); }
+  /** How the page stands: the Save button's icon and description say it; only trouble is written out beside it. */
+  function setStatus(text, err = false) {
+    const s = $('status'), b = $('saveBtn'), by = autosaveOn ? 'Saving is automatic, a click saves at once (Ctrl+S)' : 'Click to save (Ctrl+S)';
+    s.textContent = text; s.classList.toggle('err', err);
+    b.hidden = !text;
+    window.VersoIcons.set(b, err ? 'warn' : text === 'Read only' ? 'eye' : text === 'Saved' ? 'saved' : 'save',
+      err || text === 'Read only' ? text : text === 'Saved' ? 'Saved' : `${text}\n${by}`);
+  }
 
   // --------------------------------------------------------------- doc list
   function ago(t) {
@@ -91,6 +99,7 @@
   const collapsed = new Set(JSON.parse(localStorage.getItem('verso.collapsed') || '[]'));
   const saveCollapsed = () => localStorage.setItem('verso.collapsed', JSON.stringify([...collapsed]));
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+  const isMac = navigator.platform.startsWith('Mac');
   const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
   // ---------------------------------------------------------------- help
@@ -107,11 +116,11 @@
     if (!t.getClientRects().length) return;
     if (helpFor && helpFor !== t) hideHelp();
     helpFor = t;
-    const seen = owners.filter(o => o.dataset.help && !o.hidden);
-    helpTip.textContent = seen.length === 1 ? seen[0].dataset.help      // text only, never HTML
+    const seen = owners.filter(o => (o.dataset.help || o.dataset.tip) && !o.hidden);
+    helpTip.textContent = seen.length === 1 ? seen[0].dataset.help || tipOf(seen[0])      // text only, never HTML
       : seen.map(o => (o.tagName === 'BUTTON' ? `${nameOf(o)}: ` : '') + o.dataset.help).join('\n');
     helpTip.hidden = !seen.length;
-    t.setAttribute('aria-describedby', 'helpTip');
+    if (!t.dataset.tip) t.setAttribute('aria-describedby', 'helpTip');       // an icon button already has these words as its name
     const r = t.getBoundingClientRect(), w = helpTip.offsetWidth, h = helpTip.offsetHeight, gap = 8;
     const below = r.bottom + gap + h <= innerHeight || r.top - gap - h < 0;
     helpTip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
@@ -121,6 +130,18 @@
     if (helpFor) helpFor.removeAttribute('aria-describedby');
     helpFor = null; helpTip.hidden = true;
   }
+  // A button that is only an icon (data-tip, icons.js) says what it is for when the pointer rests on it, or Tab reaches it.
+  // Not on a touch screen, and not while a menu is open.
+  let tipSoon = 0, tipLast = -1e9;
+  const tipOf = t => (isMac ? t.dataset.tip.replace(/\bCtrl\b/g, '⌘') : t.dataset.tip);
+  const menuOpen = () => !!document.querySelector('.menu:not([hidden])');
+  document.addEventListener('pointerover', e => {
+    const t = e.pointerType === 'touch' ? null : e.target.closest?.('[data-tip]') || null;
+    if (t && t === helpFor) return;
+    clearTimeout(tipSoon);
+    if (helpFor?.dataset.tip) { hideHelp(); tipLast = performance.now(); }
+    if (t) tipSoon = setTimeout(() => { if (t.isConnected && t.matches(':hover') && !menuOpen()) showHelp(t); }, performance.now() - tipLast < 400 ? 60 : 450);      // sliding along a row: at once
+  });
   /** Where the ⓘ of a control goes: { at, inside }. */
   function helpPlace(t) {
     const p = t.parentElement;
@@ -169,16 +190,16 @@
     e.preventDefault(); e.stopImmediatePropagation();
     showHelp(i, helpOf.get(i));
   }, true);
-  addEventListener('pointerdown', e => { helpByTab = false; if (!helpIcon(e)) hideHelp(); }, true);
-  document.documentElement.addEventListener('pointerleave', hideHelp);
+  addEventListener('pointerdown', e => { helpByTab = false; clearTimeout(tipSoon); if (!helpIcon(e)) hideHelp(); }, true);
+  document.documentElement.addEventListener('pointerleave', () => { clearTimeout(tipSoon); hideHelp(); });
   addEventListener('blur', hideHelp);
   document.addEventListener('focusin', e => {
-    const t = e.target.closest?.('[data-help]');
+    const t = e.target.closest?.('[data-help], [data-tip]');
     if (t && helpByTab) showHelp(t); else if (helpFor && t !== helpFor) hideHelp();
   });
   document.addEventListener('focusout', () => hideHelp());
   for (const ev of ['input', 'scroll', 'resize', 'wheel']) addEventListener(ev, hideHelp, { capture: true, passive: true });
-  document.addEventListener('keydown', e => { helpByTab = e.key === 'Tab'; if (!helpByTab) hideHelp(); }, true);
+  document.addEventListener('keydown', e => { helpByTab = e.key === 'Tab'; clearTimeout(tipSoon); if (!helpByTab) hideHelp(); }, true);
 
   async function loadList() {
     const [docs, groups] = await Promise.all([api('GET', '/api/docs').then(r => r.json()), api('GET', '/api/groups').then(r => r.json())]);
@@ -253,7 +274,9 @@
 
   function renderList() {
     const q = $('search').value.trim().toLowerCase();
-    const ul = $('docList'); ul.textContent = '';
+    const ul = $('docList'), box = document.activeElement;
+    if (box?.matches('#docList :is(.dname-edit, .gname-edit)') && !box.done) return;   // a name is being typed in the list (a save or sync landed): the list is drawn when that ends
+    ul.textContent = '';
     ul.classList.toggle('selecting', state.selecting);
     renderTagBar();
     const tag = state.tag;
@@ -317,8 +340,7 @@
       for (const r of textHits) ul.append(textHit(r, q));
     }
     extHooks.listDrawn?.();             // Sync puts its marks on the rows
-    $('openGuide').classList.toggle('active', state.current === GUIDE);
-    renderBulkBar();
+        renderBulkBar();
   }
 
   /** The row of a page someone shares with you: it only opens. */
@@ -384,8 +406,8 @@
       el('span', { className: 'gcount', textContent: docs.length }));
     toggle.setAttribute('aria-expanded', open);
     toggle.onclick = () => { if (collapsed.has(g)) collapsed.delete(g); else collapsed.add(g); saveCollapsed(); renderList(); };
-    const add = el('button', { className: 'gadd', innerHTML: PAGE_ICON, title: 'New page in this folder' });
-    add.setAttribute('aria-label', 'New page in this folder');
+    const add = el('button', { className: 'gadd', innerHTML: PAGE_ICON, title: 'New note in this folder' });
+    add.setAttribute('aria-label', 'New note in this folder');
     add.onclick = () => newDoc('Untitled', null, g);
     const ren = el('button', { className: 'gren', textContent: '✎', title: 'Rename folder' });
     ren.onclick = () => renameGroupInline(li, g);
@@ -406,9 +428,8 @@
     input.onclick = e => e.stopPropagation();
     input.ondblclick = e => e.stopPropagation();
     input.focus(); input.select();
-    let done = false;
     const finish = async commit => {
-      if (done) return; done = true;
+      if (input.done) return; input.done = true;
       const to = input.value.trim();
       if (!(commit && to && to !== name && await renameDoc(name, to))) renderList();
     };
@@ -453,9 +474,8 @@
     li.querySelector('.gtoggle').replaceWith(input);
     li.draggable = false;                 // or the mouse could not select text in the box
     input.focus(); input.select();
-    let done = false;
     const finish = async commit => {
-      if (done) return; done = true;
+      if (input.done) return; input.done = true;
       const name = input.value.trim();
       if (commit && name.includes('/')) { toast('A folder name cannot have a / in it. To put a folder in another, drag it there.', 5000); await loadList(); return; }
       const p = parentOf(g), to = p && name ? `${p}/${name}` : name;
@@ -514,9 +534,8 @@
     if (at) { li.style.setProperty('--ind', (parent.split('/').length) * INDENT + 'px'); at.after(li); }
     else $('docList').prepend(li);
     input.focus();
-    let done = false;
     const finish = async commit => {
-      if (done) return; done = true;
+      if (input.done) return; input.done = true;
       const name = input.value.trim().replace(/^\/+|\/+$/g, '');
       if (commit && name) {
         try {
@@ -536,7 +555,7 @@
     state.selecting = on;
     if (!on) { state.selected.clear(); state.anchor = null; }
     $('selectBtn').setAttribute('aria-pressed', on);
-    $('selectBtn').textContent = on ? 'Done' : 'Select';
+    window.VersoIcons.set($('selectBtn'), 'check', on ? 'Done selecting (Esc)' : 'Select several pages to move, copy or delete');
     renderList();
   }
   function toggleSelect(name, on = !state.selected.has(name)) {
@@ -737,6 +756,7 @@
   };
   function setText(text) {
     src.value = text; state.saved = text;
+    emit('text');
     paint(); renderPreview(true); updateFoot(); showSaveState();
     src.scrollTop = 0; hl.scrollTop = 0;
   }
@@ -749,6 +769,7 @@
     try { const r = await api('GET', docUrl(name)); text = await r.text(); version = r.headers.get('X-Version'); } catch (e) { toast(e.message); return; }
     text = await docCodec.read(name, text);
     if (text == null) return;          // a locked page, and no password given
+    if (name !== state.current && extHooks.mayLeave?.() === false) return;    // a drawing was begun while this page loaded
     clearConflict();
     const theirs = isShared(name);
     state.current = name; state.version = version;
@@ -767,6 +788,7 @@
   async function openGuide() {
     if (!(await leavePage())) return;
     if (!state.guideText) state.guideText = await (await fetch('/static/guide.verso')).text();
+    if (extHooks.mayLeave?.() === false) return;
     clearConflict();
     state.current = GUIDE; state.version = null; src.readOnly = false; renderOpts.mediaBase = '/media/';
     $('historyBtn').hidden = true; $('backlinks').hidden = true;
@@ -787,8 +809,7 @@
   const unsaved = () => !!state.current && state.current !== GUIDE && !readOnly() && src.value !== state.saved;
   function showSaveState() {
     document.documentElement.classList.toggle('manual-save', !autosaveOn);
-    const btn = $('saveBtn');
-    if (btn) { btn.hidden = autosaveOn || !state.current || state.current === GUIDE; btn.classList.toggle('dirty', unsaved()); }
+    $('saveBtn').classList.toggle('dirty', !autosaveOn && unsaved());
     if ($('autosaveBox')) $('autosaveBox').checked = autosaveOn;
     if (!autosaveOn && !state.conflict && !state.saving && state.current && state.current !== GUIDE) setStatus(readOnly() ? 'Read only' : unsaved() ? 'Not saved yet' : 'Saved');
   }
@@ -805,6 +826,7 @@
   /** Leaving this page (open another, new page, close its tab or the window). Autosave on: save, go on.
    *  Off with unsaved typing: ask Save / Don't save / Cancel. True = go on, false = stay here. */
   async function leavePage({ asking } = {}) {
+    if (extHooks.mayLeave?.() === false) return false;     // an add-on holds work that is not in the page yet (it says so)
     if (state.conflict?.refused && unsaved()) {
       toast('What you typed is not saved. First pick what to do with it, in the bar above the text.', 6000);
       return false;
@@ -851,6 +873,7 @@
     if (state.current === GUIDE || !state.current || state.conflict || readOnly()) return;
     const text = src.value, name = state.current;
     if (text === state.saved) { state.snap = null; setStatus('Saved'); return; }
+    let failed = false;
     setStatus('Saving…');
     const headers = { 'X-Base-Version': state.version || '0' };
     if (state.snap) { headers['X-Snapshot'] = state.snap; state.snap = null; }
@@ -863,8 +886,8 @@
     }).catch(e => {
       if (e.status === 409 && state.current === name) { showConflict(e.data); state.conflict.kept = text; }   // the server kept it as a version
       else if ((e.status === 403 || (e.status === 404 && isShared(name))) && state.current === name) showConflict({ refused: true });
-      else setStatus('Not saved: ' + e.message, true);
-    }).finally(() => { if (state.saving === p) state.saving = null; if (!autosaveOn) showSaveState(); });
+      else { failed = true; setStatus('Not saved: ' + e.message, true); }     // stays until the next edit or save
+    }).finally(() => { if (state.saving === p) state.saving = null; if (!autosaveOn && !failed) showSaveState(); });
     state.saving = p;
     await p;
   }
@@ -874,10 +897,12 @@
   // in this tab's sessionStorage (gone when the tab closes) and comes back after signing in (restoreUnsaved).
   const UNSAVED = 'verso.unsaved';
   function keepUnsaved() {
+    extHooks.keepWork?.();
     if (!state.current || state.current === GUIDE || src.value === state.saved) return;
     try { sessionStorage.setItem(UNSAVED, JSON.stringify({ who: WHO, name: state.current, text: src.value, version: state.version })); } catch { /* full */ }
   }
-  async function restoreUnsaved() {
+  async function restoreUnsaved() { await restoreText(); await extHooks.restoreWork?.(); }
+  async function restoreText() {
     let kept = null;
     try { kept = JSON.parse(sessionStorage.getItem(UNSAVED)); } catch { /* none */ }
     if (!kept || (kept.who || '') !== WHO) return;                       // someone else's: it waits for them, in this tab only
@@ -965,6 +990,7 @@
     previewReady = new Promise(resolve => {
       frame.addEventListener('load', () => {
         const doc = frame.contentDocument;
+        doc.documentElement.insertAdjacentHTML('beforeend', Verso.ink.FILTER);      // beside the body, whose content is replaced
         doc.addEventListener('click', onPreviewClick);
         doc.addEventListener('keydown', e => {   // Space / Enter on a focused checklist box
           const box = e.target.closest?.('.box[data-check]');
@@ -1111,6 +1137,9 @@
     clearTimeout(state.renderTimer);
     if (!now) { state.renderTimer = setTimeout(() => renderPreview(true), 90); return; }
     const doc = await previewReady;
+    // while you write by hand the preview is hidden: it is made when Read shows it
+    if (extHooks.handwritten?.() && !isRead()) { renderPreview.waits = true; return; }
+    renderPreview.waits = false;
     let html, parts = null;
     let classes = `theme-${renderOpts.theme} mode-${renderOpts.mode}`;
     try {
@@ -1329,6 +1358,7 @@
   // re-lays out those lines and not the whole page. Scroll sync reads line tops from these spans.
   let hlLines = [];
   function paint() {
+    if (extHooks.handwritten?.()) { hl.textContent = ''; hlLines = []; return; }      // paper instead of text: nothing to colour
     const lines = Verso.highlightVersoLines(src.value), old = hlLines, n = lines.length, m = old.length;
     const span = (from, to) => lines.slice(from, to).map(l => `<span>${l}\n</span>`).join('');
     if (hl.children.length !== m || hl.childNodes.length !== m + 1) {        // first paint (or not ours)
@@ -1400,7 +1430,7 @@
 
   // ---------------------------------------------------- suggestions while typing
   // One list under the caret, fed by three sources; each can be switched off in the footer's
-  // "Suggestions" menu (localStorage verso.suggest):
+  // Preferences (localStorage verso.suggest):
   //   lang  - after `code:` or a ``` fence: languages, like VS Code (p -> perl, php, python...)
   //   kw    - a lowercase word alone at the start of a line: block keywords (ta -> table:, tabs:, tab:);
   //           right after `[`: inline keywords ([ba -> [badge:)
@@ -1637,7 +1667,7 @@
   src.addEventListener('scroll', placeSuggest);
   src.addEventListener('click', () => updateSuggest(false));
   src.addEventListener('keyup', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') updateSuggest(false); });
-  // footer menu: one checkbox per source
+  // Preferences: one checkbox per source
   document.querySelectorAll('[data-suggest]').forEach(box => {
     box.checked = !!suggestOn[box.dataset.suggest];
     box.onchange = () => {
@@ -1646,12 +1676,21 @@
       closeSuggest();
     };
   });
-  $('suggestMenu').addEventListener('click', e => e.stopPropagation());   // ticking a box keeps the menu open
 
   /** Replace [start,end) keeping native undo where the browser supports it. */
   function sayReadOnly() { toast('You can read this page, but not change it.' + (state.mayWrite ? ' Copy its text into a page of your own to work on it.' : ''), 5000); }
+  /** Nothing can be typed or put in here: says why. */
+  function noTyping() {
+    if (readOnly()) sayReadOnly();
+    else if (extHooks.handwritten?.()) toast('This is a handwritten note: there is no typed text in it to search or change.', 4500);
+    else return false;
+    return true;
+  }
   function replaceRange(start, end, text, selStart = null, selEnd = null) {
-    if (readOnly()) { sayReadOnly(); return; }
+    if (extHooks.handwritten?.() && !start && end === src.value.length) {      // an earlier version comes back: the whole page
+      src.value = text; src.dispatchEvent(new Event('input')); return;
+    }
+    if (noTyping()) return;
     src.focus();
     src.setSelectionRange(start, end);
     // Chrome mishandles insertText with an empty string; a plain delete is reliable
@@ -1742,6 +1781,11 @@
     replaceRange(at, endAt, text, at + a, at + b);
   }
 
+  /** Undo (or redo) from a menu: on the paper of a handwritten note, else in the text. */
+  function undo(back = true) {
+    if (extHooks.undo?.(back)) return;
+    src.focus(); document.execCommand(back ? 'undo' : 'redo');
+  }
   function insertInline(snippet) {
     const { selectionStart: s, selectionEnd: e, value: v } = src;
     const sel = v.slice(s, e);
@@ -1812,9 +1856,13 @@
   ];
   const SNIP = Object.fromEntries(SNIPPETS.map(s => [s[3], s]));
 
+  /** An add-on's own row in the Insert list (Ctrl+/ and the / menu): [group, icon, name, key, '', what it does]. */
+  function addSnippet(s, run) { SNIPPETS.splice(SNIPPETS.findLastIndex(x => x[0] === s[0]) + 1 || SNIPPETS.length, 0, s); SNIP[s[3]] = s; snippetRuns[s[3]] = run; }
+  const snippetRuns = {};
   function runSnippet(key) {
     const s = SNIP[key];
     if (!s) return;
+    if (snippetRuns[key]) { snippetRuns[key](); return; }
     if (key === 'upload') { $('fileInput').click(); return; }
     if (s[4] === 'i') insertInline(s[5]);
     else insertBlock(s[5]);
@@ -1824,6 +1872,7 @@
   // ----------------------------------------------------------------- palette
   let palItems = [], palSel = 0, palCaret = null;
   function openPalette() {
+    if (noTyping()) return;
     palCaret = [src.selectionStart, src.selectionEnd];
     $('palette').hidden = false; $('paletteInput').value = ''; palSel = 0; drawPalette();
     $('paletteInput').focus();
@@ -1870,24 +1919,31 @@
   $('palette').addEventListener('mousedown', e => { if (e.target === $('palette')) closePalette(); });
 
   // ------------------------------------------------------------ media upload
+  /** Store one picture or video for `page` (on a shared page it goes to that page's owner). Resolves to its name. */
+  const uploadMedia = async (f, fname, page) =>
+    (await (await api('POST', '/api/media', f, { 'X-Filename': encodeURIComponent(fname), ...(isShared(page) ? { 'X-Shared-Page': encodeURIComponent(page) } : {}) })).json()).name;
+  /** Put pictures on lines of their own. Selected text stays as it is: they go after it. */
+  function insertMedia(lines) {
+    src.setSelectionRange(src.selectionEnd, src.selectionEnd);
+    insertBlock(lines + '§');
+  }
   async function uploadFiles(files) {
-    if (readOnly()) { sayReadOnly(); return; }
+    if (noTyping()) return;
     const texts = files.filter(f => TEXT_EXT.test(f.name));
     if (texts.length) { importFiles(texts); files = files.filter(f => !TEXT_EXT.test(f.name)); }
     const names = [], page = state.current;
     for (const f of files) {
-      if (!/^(image|video|audio)\//.test(f.type)) { toast(`Skipped ${f.name}: not an image or video`); continue; }
+      if (!/^(image|video|audio)\//.test(f.type)) { toast(/\.pdf$/i.test(f.name) && menuExtras.new.length ? 'To write on a PDF, open a handwritten note and press Add PDF or picture.' : `Skipped ${f.name}: not an image or video`, 5000); continue; }
       const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
       const fname = f.name && f.name !== 'image.png' ? f.name : `pasted-${Date.now()}.${ext}`;
       try {
-        const r = await (await api('POST', '/api/media', f, { 'X-Filename': encodeURIComponent(fname), ...(isShared(page) ? { 'X-Shared-Page': encodeURIComponent(page) } : {}) })).json();
-        names.push([r.name, f.type]);
+        names.push([await uploadMedia(f, fname, page), f.type]);
       } catch (e) { toast('Upload failed: ' + e.message); }
     }
     if (!names.length) return;
     if (state.current !== page) { toast('You went to another page while the picture was uploading: add it again there.', 5000); return; }
     if (state.current === GUIDE) toast('Images are saved, but the guide itself is not');
-    insertBlock(names.map(([n, t]) => (t.startsWith('image/') ? `image: ${n}` : `video: ${n}`)).join('\n') + '§');
+    insertMedia(names.map(([n, t]) => (t.startsWith('image/') ? `image: ${n}` : `video: ${n}`)).join('\n'));
   }
 
   // ----------------------------------------------------------------- export
@@ -1937,18 +1993,56 @@
     }
     return { name, html };
   }
+  /** The .svg of a handwritten note with its pictures inside: as a file of its own it can't fetch them. */
+  async function withPictures(svg) {
+    for (const url of new Set([...svg.matchAll(/<image [^>]*href="([^"]+)"/g)].map(m => m[1]))) {
+      let data = '';
+      try { data = await toDataUrl(renderOpts.mediaBase + url.slice(url.lastIndexOf('/') + 1)); } catch { /* gone: its place stays white */ }
+      svg = svg.split(`href="${url}"`).join(`href="${data}"`);
+    }
+    return svg;
+  }
   /** The page as a Word file (static/convert.js), built from what the preview shows; pictures from /media/ go inside. */
+  /** An .svg picture as { blob: a .png of twice as many pixels (at most 4000 a side), so it prints sharp; width, height: its own }. */
+  async function svgToPng(blob) {
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const w = img.naturalWidth || 600, h = img.naturalHeight || 400, k = Math.min(2, 4000 / Math.max(w, h));
+      const c = el('canvas', { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) });
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return { blob: await new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('picture'))), 'image/png')), width: w, height: h };
+    } finally { URL.revokeObjectURL(url); }
+  }
   const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   async function exportDocx() {
     const r = Verso.render(src.value, { ...renderOpts, preview: false, docLink: n => '#doc:' + encodeURIComponent(n) });
     const article = new DOMParser().parseFromString(r.html, 'text/html').querySelector('article');
+    // handwriting: pictures of at most a page high, one under the other
+    const drawn = [];
+    for (const svg of article.querySelectorAll('.handwriting > .drawing')) {
+      const [, , w, h] = svg.getAttribute('viewBox').split(' ').map(Number), pieces = [];
+      for (let y = 0; y < h; y += 1280) {
+        const part = Math.min(1280, h - y), piece = svg.cloneNode(true);
+        for (const [k, v] of [['viewBox', `0 ${y} ${w} ${part}`], ['height', part]]) piece.setAttribute(k, v);
+        for (const i of piece.querySelectorAll('image')) if (+i.getAttribute('y') >= y + part || +i.getAttribute('y') + +i.getAttribute('height') <= y) i.remove();
+        const file = new Blob([await withPictures(new XMLSerializer().serializeToString(piece))], { type: 'image/svg+xml' });
+        pieces.push(el('p', {}, el('img', { src: `drawn:${drawn.push(file) - 1}` })));
+      }
+      svg.parentNode.replaceWith(...pieces);
+    }
     const image = async url => {
-      if (!url.startsWith(renderOpts.mediaBase)) return null;              // other sites' pictures stay a [picture: …] note
-      const blob = await (await api('GET', url.replace(/&amp;/g, '&'))).blob();
+      const own = /^drawn:(\d+)$/.exec(url);
+      if (!own && !url.startsWith(renderOpts.mediaBase)) return null;      // other sites' pictures stay a [picture: …] note
+      let blob = own ? drawn[+own[1]] : await (await api('GET', url.replace(/&amp;/g, '&'))).blob();
+      let size = null;                                                     // Word can't show .svg
+      if (blob.type.startsWith('image/svg+xml')) ({ blob, ...size } = await svgToPng(blob));
       const ext = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/gif': 'gif' }[blob.type];
       if (!ext) return null;
-      let width = 600, height = 400;
-      try { const bmp = await createImageBitmap(blob); width = bmp.width; height = bmp.height; bmp.close(); } catch { /* keep the guess */ }
+      let { width, height } = size || { width: 600, height: 400 };
+      if (!size) try { const bmp = await createImageBitmap(blob); width = bmp.width; height = bmp.height; bmp.close(); } catch { /* keep the guess */ }
       return { data: new Uint8Array(await blob.arrayBuffer()), ext, width, height };
     };
     return VersoConvert.docx(article, { title: r.title || $('docName').value, image });
@@ -1958,12 +2052,14 @@
    *  with them, so the links in the file keep working. */
   async function exportMarkdown(name) {
     const media = new Set();
-    const md = Verso.toMarkdown(src.value, { media });
+    const drawn = new Map();                 // handwriting becomes a picture beside them
+    const md = Verso.toMarkdown(src.value, { media, drawn });
     const base = name.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'document';
     // only plain names inside media/: a name with .. or an absolute path would land outside it when unpacked
     const files = [...media].filter(m => !m.includes('\\') && !m.split('/').some(p => !p || p === '.' || p === '..'));
-    if (!files.length) return { filename: `${base}.md`, data: md, type: 'text/markdown', missing: 0 };
+    if (!files.length && !drawn.size) return { filename: `${base}.md`, data: md, type: 'text/markdown', missing: 0 };
     const entries = [{ name: `${base}.md`, data: md }];
+    for (const [n, svg] of drawn) entries.push({ name: 'media/' + n, data: new TextEncoder().encode(await withPictures(svg)) });
     let missing = 0;
     for (const m of files) {
       try { entries.push({ name: 'media/' + m, data: new Uint8Array(await (await api('GET', renderOpts.mediaBase + m.split('/').map(encodeURIComponent).join('/'))).arrayBuffer()) }); }
@@ -2022,7 +2118,7 @@
       try { await exportHooks.saveFile(`${name}.docx`, await exportDocx(), DOCX_TYPE); } catch (e) { toast('Word export failed: ' + e.message, 6000); }
     }
     if (kind === 'print') {
-      if (main.classList.contains('view-write')) setView('split');
+      if (extHooks.handwritten?.()) { if (!isRead()) setView('read'); } else if (main.classList.contains('view-write')) setView('split');
       await renderPreview(true);
       frame.contentWindow.print();
     }
@@ -2035,6 +2131,7 @@
     document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
     localStorage.setItem('verso.view', v);
     if (v !== 'read') src.focus();
+    if (renderPreview.waits) renderPreview(true);
     applyZoom();
   }
 
@@ -2206,7 +2303,7 @@
   // ------------------------------------------------------------- scroll sync
   // Side by side: Write and Read scroll together, either one leading. Matched by source line (every
   // preview block carries data-line), so a heading in the text sits level with the same heading in the
-  // preview, however long the blocks in between render. View menu: "Scroll Write and Read together"
+  // preview, however long the blocks in between render. Preferences: "Scroll Write and Read together"
   // (on unless turned off; localStorage verso.scrollSync).
   let scrollSyncOn = localStorage.getItem('verso.scrollSync') !== '0';
   const ss = { quiet: '', until: 0, gen: 0 };   // gen: bumped by every paint and preview render
@@ -2326,15 +2423,13 @@
     else if (b.dataset.snippet) runSnippet(b.dataset.snippet);
   });
   $('insertBtn').onclick = openPalette;
-  const menus = { exportBtn: 'exportMenu', libBtn: 'libMenu', viewBtn: 'viewMenu', suggestBtn: 'suggestMenu' };
+  const menus = { exportBtn: 'exportMenu', libBtn: 'libMenu', viewBtn: 'viewMenu', newBtn: 'newMenu' };
   for (const [btn, menu] of Object.entries(menus)) {
     $(btn).onclick = e => {
       e.stopPropagation();
       const open = $(menu).hidden;
       Object.values(menus).forEach(m => { $(m).hidden = true; });
       $(menu).hidden = !open;
-      // the Library and Import rows stand for the sidebar's buttons (still used by the phone's page drawer): same counts
-      if (open) $(menu).querySelectorAll('[data-count]').forEach(c => { c.textContent = $(c.dataset.count).textContent; });
       // phones: the menu is pinned across the screen (app.css), just under the header, which may wrap
       const head = $(btn).closest('header');
       if (head) $(menu).style.top = innerWidth <= 620 ? Math.round(head.getBoundingClientRect().bottom + 6) + 'px' : '';
@@ -2350,7 +2445,7 @@
     if (b?.id === 'moreLooks') { $('viewMenu').hidden = true; window.VersoStore?.open('look'); }
   });
   document.addEventListener('click', () => { Object.values(menus).forEach(m => { $(m).hidden = true; }); });
-  // Every drop-down (View, Export, Suggestions, the AI add-on's, Move to…) closes on a press anywhere
+  // Every drop-down (View, Export, the AI add-on's, Move to…) closes on a press anywhere
   // outside it and its button. Capture phase, so a click that stops on its way (page rows) still counts.
   // A click in the preview lands in another document: the window loses focus instead, so close on that too.
   function closeMenusOutside(target) {
@@ -2362,26 +2457,51 @@
   }
   /** A menu whose bar was just hidden (View › Show › Top bar) would still be open when the bar comes back. */
   function closeLostMenus() { document.querySelectorAll('.menu:not([hidden])').forEach(m => { if (!m.getClientRects().length) m.hidden = true; }); }
-  document.addEventListener('pointerdown', e => closeMenusOutside(e.target), true);
+  let menuPress = null;                              // the press that puts a menu away
+  const menuBeside = t => (!ctx.hidden && !ctx.contains(t)) || [...document.querySelectorAll('.menu:not([hidden])')].some(m => !ctx.contains(m) && m.getClientRects().length && !m.contains(t));
+  document.addEventListener('pointerdown', e => { menuPress = menuBeside(e.target) ? e : null; closeMenusOutside(e.target); }, true);
+  /** For what draws at a press (Draw's paper): did this one only put a menu away? Then that is all it does. */
+  function putMenuAway(e) {
+    if (menuPress !== e) return false;
+    closeContextMenu();                              // it waits for a mouse event, and there is none when the paper takes the press
+    return true;
+  }
   addEventListener('blur', () => closeMenusOutside(null));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') Object.values(menus).forEach(m => { $(m).hidden = true; }); });
   $('moreBtn').onclick = openPalette;
   $('exportMenu').addEventListener('click', e => { const b = e.target.closest('button'); if (b?.dataset.export) doExport(b.dataset.export); });
-  // Library menu + Import rows: each runs the sidebar button it names (they keep their handlers in one place)
-  for (const m of ['libMenu', 'exportMenu']) {
-    $(m).addEventListener('click', e => {
-      const b = e.target.closest('button[data-click]');
-      if (!b) return;
-      $(m).hidden = true;
-      $(b.dataset.click).click();
-    });
-  }
   document.querySelectorAll('.seg button').forEach(b => { b.onclick = () => setView(b.dataset.view); });
   $('toggleSidebar').onclick = () => toggleBar('sidebar');
+  /** The open page's own buttons (Save, Rename, History…): under the page list, or at the end of the tab row while the list is hidden.
+   *  On a phone they are in the ⋯ menu, and the page's name and any trouble with saving stand in the top bar. */
+  function placeHead() {
+    const phone = document.documentElement.classList.contains('phone'), head = $('docHead');
+    if (phone) { if (head.previousElementSibling !== $('toggleSidebar')) $('toggleSidebar').after(head); if ($('docTab').parentElement !== head) head.prepend($('docTab')); return; }       // (moving it would end a rename)
+    const home = main.classList.contains('no-sidebar') ? $('tabRow') : $('sideActs');
+    if (head.parentElement !== home) home.append(head);
+    if (head.contains($('docTab'))) $('tabRow').prepend($('docTab'));
+  }
+  new MutationObserver(placeHead).observe(main, { attributes: true, attributeFilter: ['class'] });
   $('newDoc').onclick = () => newDoc();
   $('openGuide').onclick = openGuide;
   $('copyGuide').onclick = () => newDoc('My Verso notes', src.value);
   $('search').addEventListener('input', () => { renderList(); scheduleTextSearch(); });
+  /** The search box opens from its icon and goes away again when it is left empty. */
+  function openSearch(q = $('search').value) {
+    needList();
+    $('search').hidden = false; $('searchBtn').setAttribute('aria-expanded', 'true');
+    if (q !== $('search').value) { $('search').value = q; $('search').dispatchEvent(new Event('input')); }
+    $('search').focus();
+  }
+  function closeSearch() {
+    const had = $('search').value;
+    $('search').value = ''; $('search').hidden = true; $('searchBtn').setAttribute('aria-expanded', 'false');
+    if (had) $('search').dispatchEvent(new Event('input'));
+  }
+  $('searchBtn').onmousedown = e => e.preventDefault();       // the box keeps the focus, so this click is not also "left empty"
+  $('searchBtn').onclick = () => { if ($('search').hidden) openSearch(); else closeSearch(); };
+  $('search').addEventListener('blur', () => { if (!$('search').value.trim()) closeSearch(); });
+  $('search').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeSearch(); $('searchBtn').focus(); } });
   $('sortBtn').onclick = e => { e.stopPropagation(); const r = $('sortBtn').getBoundingClientRect(); openContextMenu(r.left, r.bottom + 4, sortItems(), e.detail === 0); };
   $('selectBtn').onclick = () => setSelecting(!state.selecting);
   $('bulkDone').onclick = () => setSelecting(false);
@@ -2417,6 +2537,7 @@
   for (const ev of ['blur', 'keyup', 'mouseup']) src.addEventListener(ev, () => { if (state.followTitle && src.value === state.saved) followTitle(); });
 
   window.addEventListener('beforeunload', e => {
+    if (extHooks.mayLeave?.() === false) e.preventDefault();         // and the text below is still sent
     if (!autosaveOn && unsaved() && !state.conflict) { e.preventDefault(); return; }   // the browser asks "Leave?"
     if (state.current !== GUIDE && state.current && src.value !== state.saved) {
       // a locked page is never sent as typed: start the normal (encrypting) save, and the browser asks
@@ -2619,6 +2740,7 @@
     goToHit(k);
   }
   function openFind(replace = false, q = null, focus = true) {
+    if (extHooks.handwritten?.()) { noTyping(); return; }
     const sel = src.value.slice(src.selectionStart, src.selectionEnd);
     if (q !== null) $('findInput').value = q;
     else if (sel && !sel.includes('\n') && sel.length < 200) $('findInput').value = sel;
@@ -2903,7 +3025,7 @@
     for (let k = 0; k < d.length;) {
       if (!near[k]) { let j = k; while (j < d.length && !near[j]) j++; html += `<div class="d-skip">⋯ ${plural(j - k, 'line')} the same</div>`; k = j; continue; }
       const [op, line] = d[k++];
-      html += `<div class="d-row ${op === '-' ? 'd-del' : op === '+' ? 'd-add' : ''}"><span class="d-op" aria-hidden="true">${op === ' ' ? '' : op === '-' ? '−' : '+'}</span><span class="d-text">${esc(line) || ' '}</span></div>`;
+      html += `<div class="d-row ${op === '-' ? 'd-del' : op === '+' ? 'd-add' : ''}"><span class="d-op" aria-hidden="true">${op === ' ' ? '' : op === '-' ? '−' : '+'}</span><span class="d-text">${esc(line.replace(/[\u2800-\u28ff]{4,}/g, '(a pen stroke)')) || ' '}</span></div>`;
     }
     box.innerHTML = html + '</div>';
   }
@@ -2927,12 +3049,12 @@
     let body = text;
     if (locked) { try { body = await docCodec.write(hs.name, text); } catch (e) { toast(e.message, 5000); return; } }
     await newDoc(`${hs.name.slice(0, 85).trim()} (earlier)`, body);
-    toast(locked ? 'Opened the earlier version as a new page, locked with the same password'
-      : hs.wasLocked ? 'Opened the earlier version as a new page. It is not locked: lock it if it should be.' : 'Opened the earlier version as a new page', 5000);
+    toast(locked ? 'Opened the earlier version as a new note, locked with the same password'
+      : hs.wasLocked ? 'Opened the earlier version as a new note. It is not locked: lock it if it should be.' : 'Opened the earlier version as a new note', 5000);
   };
 
   // --------------------------------------------------------------------- bin
-  function setBinCount(n) { $('binCount').textContent = n || ''; $('binBtn').classList.toggle('has-items', n > 0); }
+  function setBinCount(n) { $('binCount').textContent = n || ''; }
   const IMG_EXT = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
   // Tick several items (Shift+click ticks a run; a click on the row ticks it too), then Restore or Delete
   // forever them together from the bar above the list. The server takes a list of ids for both.
@@ -2966,9 +3088,17 @@
   $('binAll').onchange = () => { bin.picked = new Set($('binAll').checked ? bin.items.map(it => it.id) : []); bin.anchor = null; paintBinPick(); };
   $('binRestoreSel').onclick = () => binAction('restore', [...bin.picked]);
   $('binPurgeSel').onclick = () => confirmClick($('binPurgeSel'), `Sure? No undo`, () => binAction('purge', [...bin.picked]));
+  /** How long the Bin still keeps it, when it clears itself (it looks once an hour). */
+  function goesText(at) {
+    if (!at) return '';
+    const left = at - Date.now() / 1000;
+    return left < 3600 ? 'goes within the hour' : left < 86400 ? 'goes within a day' : `${plural(Math.ceil(left / 86400), 'day')} left`;
+  }
   async function renderBin() {
-    let items;
-    try { items = (await (await api('GET', '/api/trash')).json()).items; } catch (e) { toast(e.message); return; }
+    let items, days;
+    try { ({ items, days } = await (await api('GET', '/api/trash')).json()); } catch (e) { toast(e.message); return; }
+    $('binWait').textContent = days ? `for ${days === 365 ? 'a year' : days + ' days'}, then they are deleted for good` : 'until you delete them for good';
+    $('binPrefs').hidden = !state.mayWrite;
     setBinCount(items.length);
     bin.items = items;
     const live = new Set(items.map(it => it.id));
@@ -2984,7 +3114,7 @@
       restore.onclick = () => binAction('restore', [it.id]);
       const purge = el('button', { className: 'pbtn danger', textContent: 'Delete forever' });
       purge.onclick = () => confirmClick(purge, 'Sure? No undo', () => binAction('purge', [it.id]));
-      const meta = [it.kind === 'page' ? (it.group ? `page from “${showPath(it.group)}”` : 'page') : 'file', fmtSize(it.size), `deleted ${agoText(it.deleted)}`].join(' · ');
+      const meta = [it.kind === 'page' ? (it.group ? `page from “${showPath(it.group)}”` : 'page') : 'file', fmtSize(it.size), `deleted ${agoText(it.deleted)}`, goesText(it.goes)].filter(Boolean).join(' · ');
       const box = el('input', { type: 'checkbox', className: 'bin-sel' });
       box.setAttribute('aria-label', 'Tick ' + it.name);
       box.onclick = e => { e.stopPropagation(); pickBin(it.id, box.checked, e.shiftKey); };
@@ -3136,7 +3266,7 @@
   const anyHidden = () => [...bars.values()].some(b => !b.shown());
   const anyShown = () => [...bars.values()].some(b => b.shown());
   function viewState() {
-    return { textSize, scrollSync: scrollSyncOn, autosave: autosaveOn, bars: [...bars.values()].map(b => ({ id: b.id, label: b.label, keys: b.keys || '', shown: b.shown() })) };
+    return { textSize, handwriting: menuExtras.new.length > 0, bars: [...bars.values()].map(b => ({ id: b.id, label: b.label, keys: b.keys || '', shown: b.shown() })) };
   }
   /** Redraw the View menu's checkboxes and tell the desktop app (its menu bar has the same items). */
   function syncView() {
@@ -3156,7 +3286,8 @@
     emit('view', viewState());
   }
 
-  const isMac = navigator.platform.startsWith('Mac');
+  addEventListener('verso:newkinds', syncView);
+
   function prettyKeys(keys) { return (keys && isMac ? keys.replace('Ctrl', '⌘') : keys) || ''; }
   /** Does a keydown match 'Ctrl+Shift+M'? Letters by key code too, so other keyboard layouts work. */
   function keyMatch(keys, e) {
@@ -3178,8 +3309,6 @@
     e.stopPropagation();
     const b = e.target.closest('[data-text-pick]');
     if (b) setTextSize(b.dataset.textPick);
-    if (e.target.id === 'scrollSyncBox') setScrollSync(e.target.checked);
-    if (e.target.id === 'autosaveBox') setAutosave(e.target.checked);
     if (e.target.closest('#showAllBars')) showAllBars();
     if (e.target.closest('#hideAllBars')) { $('viewMenu').hidden = true; hideAllBars(); }
   });
@@ -3303,7 +3432,7 @@
   document.addEventListener('scroll', e => { if (!ctx.contains(e.target)) closeContextMenu(); }, true);
 
   /** Extra items other layers add (the desktop app: "Open in a new tab"). */
-  const menuExtras = { page: [], folder: [], editor: [], preview: [] };
+  const menuExtras = { page: [], folder: [], editor: [], preview: [], new: [] };    // new: other kinds of page to start (Draw's handwritten note)
   const extras = (kind, ...args) => menuExtras[kind].flatMap(fn => fn(...args) || []);
   const showAllItem = () => (anyHidden() ? ['-', { label: 'Show all bars', keys: SHOW_ALL, run: showAllBars }] : []);
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
@@ -3313,8 +3442,6 @@
     return [
       { head: 'Text size' },
       ...Object.keys(TEXT_SIZES).map(s => ({ label: cap(s), checked: s === textSize, run: () => setTextSize(s) })),
-      { head: 'Side by side' },
-      { label: 'Scroll Write and Read together', checked: scrollSyncOn, run: () => setScrollSync(!scrollSyncOn) },
       { head: 'Show' },
       ...[...bars.values()].map(b => ({ label: b.label, keys: b.keys, checked: b.shown(), run: () => toggleBar(b.id) })),
       '-',
@@ -3342,7 +3469,8 @@
   function folderItems(g, docs, li, open) {
     const r = () => li.getBoundingClientRect();
     return [
-      { label: 'New page in this folder', run: () => newDoc('Untitled', null, g) },
+      ...extras('new', g),
+      { label: 'New note in this folder', run: () => newDoc('Untitled', null, g) },
       { label: 'New folder inside', run: () => newFolderInline(g) },
       { label: open ? 'Fold away' : 'Show its pages', run: () => li.querySelector('.gtoggle')?.click() },
       { label: 'Rename folder', run: () => renameGroupInline(li, g) },
@@ -3370,7 +3498,8 @@
   }
   function sidebarItems() {
     return [
-      { label: 'New page', run: () => newDoc() },
+      ...extras('new', ''),
+      { label: 'New note', run: () => newDoc() },
       { label: 'New folder', run: () => newFolderInline() },
       { label: 'Import…', run: () => $('importBtn').click() },
       '-',
@@ -3378,8 +3507,8 @@
       '-',
       ...sortItems(),
       '-',
-      { label: 'From a template…', run: () => $('newTemplate').click() },
-      { label: 'Today’s page', run: () => $('todayBtn').click() },
+      { label: 'New note from a template…', run: () => $('newTemplate').click() },
+      { label: 'Today’s note', run: () => $('todayBtn').click() },
       { label: 'To-dos', run: () => $('todoBtn').click() },
       { label: 'Bin', run: () => $('binBtn').click() },
       '-',
@@ -3489,10 +3618,10 @@
     jumpTo, checkExternal, loadBacklinks, uniqueName, renameDoc, startRename, titleName, preview: () => previewReady,
     lineDiff, esc, plural,     // lineDiff/esc/plural: also used by extensions/ai/ai.js
     renderStandalone, extensions: () => exts.slice(), activateExtension, deactivateExtension,   // static/store.js
-    isShared, sharedInfo, pageLabel, refreshAccess, restoreUnsaved, sayReadOnly, openModal, closeModal, confirmClick, extHooks, docCodec, setStatus, setText,
+    isShared, sharedInfo, pageLabel, nameOf, openSearch, placeHead, refreshAccess, restoreUnsaved, sayReadOnly, noTyping, undo, openModal, closeModal, confirmClick, extHooks, docCodec, setStatus, setText,
     // View menu and right-click menus (desktop/renderer/desktop.js adds bars, menu items and the menu bar)
-    startChangeAll, CHANGE_ALL, wrapSelection, runSnippet, indentLines, registerBar, toggleBar, showAllBars, hideAllBars, setTextSize, setScrollSync, viewState, TEXT_SIZES, SHOW_ALL, HIDE_ALL,
-    openContextMenu, contextMenu, menuExtras, editorItems, viewItems, pageItems, editorMenu, exportHooks };
+    startChangeAll, CHANGE_ALL, wrapSelection, runSnippet, addSnippet, insertMedia, uploadMedia, indentLines, registerBar, toggleBar, showAllBars, hideAllBars, setTextSize, setScrollSync, viewState, TEXT_SIZES, SHOW_ALL, HIDE_ALL,
+    openContextMenu, contextMenu, putMenuAway, menuExtras, editorItems, viewItems, pageItems, editorMenu, exportHooks };
 
   // ------------------------------------------------------------------- boot
   (async () => {
@@ -3507,14 +3636,14 @@
     setView(localStorage.getItem('verso.view') || 'split');
     if (localStorage.getItem('verso.sidebar') === '0' || innerWidth < 900) main.classList.add('no-sidebar');
     setTextSize(textSize);
-    registerBar({ id: 'topbar', label: 'Top bar', keys: 'Ctrl+Shift+M', help: 'The bar at the top: the page’s tab, Write / Side by side / Read, View, Library and Export / Import.' });
-    registerBar({ id: 'sidebar', label: 'Pages sidebar', keys: 'Ctrl+\\', help: 'Your pages and folders on the left, with search, New page and New folder.',
+    registerBar({ id: 'topbar', label: 'Top bar', keys: 'Ctrl+Shift+M', help: 'The bar at the top: Write, Side by side and Read, Insert, View, Library and Export or import.' });
+    registerBar({ id: 'sidebar', label: 'Pages sidebar', keys: 'Ctrl+\\', help: 'Your pages and folders on the left, with search, New, To-dos and the open page’s own buttons.',
       shown: () => !main.classList.contains('no-sidebar'),
       show: on => { main.classList.toggle('no-sidebar', !on); localStorage.setItem('verso.sidebar', on ? '1' : '0'); } });
     registerBar({ id: 'tags', label: 'Tag filter', help: 'The #tag buttons above the page list. Clicking one shows only the pages with that tag. They come from a tags: line at the top of a page, e.g. tags: work, ideas' });
     registerBar({ id: 'toolbar', label: 'Formatting buttons', keys: 'Ctrl+Shift+B', help: 'The row of buttons above your text: Bold, Italic, Link, Heading, List and More…' });
     registerBar({ id: 'panehead', label: 'Pane titles', keys: 'Ctrl+Shift+L', help: 'The small titles above the text and the preview, with the preview’s zoom buttons.' });
-    registerBar({ id: 'statusbar', label: 'Status bar', keys: 'Ctrl+Shift+F', help: 'The line under your text: where the cursor is, the word count and Suggestions.' });
+    registerBar({ id: 'statusbar', label: 'Status bar', keys: 'Ctrl+Shift+F', help: 'The line under your text: where the cursor is and the word count.' });
     registerBar({ id: 'scrollbars', label: 'Scroll bars', help: 'The scroll bars at the side of the text, the preview, the page list and menus. Hidden, you still scroll with the mouse wheel, the touchpad or the keys.',
       show: on => {
         if (on) hiddenBars.delete('scrollbars'); else hiddenBars.add('scrollbars');

@@ -300,8 +300,19 @@ function makePeople({ dir, verso, openLibrary }) {
     return library(OWNER).app({ ...req, path: '/s/-' });               // "this link doesn't work"
   }
 
+  /** The Bins that clear themselves (store.js clearOldBin): everyone's own library, except of someone who is paused or
+   *  may not change pages (any more): they could not restore anything or change the setting. */
+  function clearBins() {
+    for (const uid of [OWNER, ...Object.keys(list().users)]) {
+      try {
+        if (UID_RE.test(uid) && active(uid) && perms(uid).has('write') && (uid === OWNER || fs.existsSync(path.join(dir, 'users', uid, 'bin.json')))) library(uid).store.clearOldBin();
+      } catch (e) { console.error('bin:', e.message); }
+    }
+  }
+  return Object.assign(handle, { clearBins });
+
   /** One request. uid: who server.py says is asking; null = nobody is signed in (public paths only). */
-  return async function handle(req, uid) {
+  async function handle(req, uid) {
     const { method, path: p } = req, read = method === 'GET' || method === 'HEAD';
     if (p.startsWith('/s/')) return publicLink(req);
     if (uid === null) {
@@ -334,7 +345,7 @@ function makePeople({ dir, verso, openLibrary }) {
       if (p === '/api/rename') { const q = JSON.parse(req.body.toString('utf8')); pageMoved(uid, String(q.from), String(q.to).trim()); }
     } catch (e) { console.error('shares:', e.message); }
     return r;
-  };
+  }
 }
 
 module.exports = { makePeople, NEEDS, PERMS };

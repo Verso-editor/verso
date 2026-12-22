@@ -4,7 +4,7 @@
  * page name in it: double-click or F2 renames); the others stand behind it. The strip also holds the buttons for the desktop features. */
 (() => {
   'use strict';
-  const { P, $, el, command, run, pretty, commands } = window.Desktop;
+  const { P, $, el, command, run, commands } = window.Desktop;
   const KEY = 'verso.desktop.tabs';
   const t = { tabs: [], active: null, closed: [] };
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(s.tabs)) t.tabs = s.tabs.filter(x => typeof x === 'string'); } catch { /* fresh */ }
@@ -14,7 +14,7 @@
   const strip = $('tabRow'), docTab = $('docTab'), docName = $('docName');
   strip.classList.add('dt-strip');
   const list = el('div', { className: 'dt-tabs', role: 'tablist', id: 'dtTabs' });
-  const newBtn = el('button', { className: 'dt-new', title: 'New page (Ctrl+N)', textContent: '+', onclick: () => run('new-page') });
+  const newBtn = el('button', { className: 'dt-new', textContent: '+', onclick: () => run('new-page') });
   const tools = el('div', { className: 'dt-tools' });
   list.append(docTab);
   strip.prepend(list, newBtn);
@@ -28,10 +28,12 @@
   const docX = el('button', { className: 'dt-x', title: 'Close tab (Ctrl+W)', textContent: '×' });
   docTab.append(docX);
 
-  /** Visible buttons for the desktop features (filled in by the other files through Desktop.tool). */
-  function tool(id, text, extra = {}) {
+  newBtn.dataset.tip = 'New note (Ctrl+N)'; newBtn.ariaLabel = 'New note';
+  /** Buttons for the desktop features (filled in by the other files through Desktop.tool). */
+  function tool(id, icon) {
     const c = commands.get(id);
-    const b = el('button', { className: 'dt-tool', textContent: text, title: `${c.label}${c.keys ? ` (${pretty(c.keys)})` : ''}`, onclick: () => run(id), ...extra });
+    const b = el('button', { className: 'ib dt-tool', onclick: () => run(id) });
+    VersoIcons.set(b, icon, c.label.replace(/…$/, '') + (c.keys ? ` (${c.keys})` : ''));
     b.dataset.cmd = id;
     tools.append(b);
     return b;

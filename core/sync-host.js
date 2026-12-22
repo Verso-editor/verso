@@ -14,6 +14,7 @@ const json = (status, obj) => ({ status, body: JSON.stringify(obj), type: 'appli
 /** app: 'desktop' or 'web' (the engine tells other devices what this one is). */
 function makeSyncHost({ dir, isInstalled, app = 'desktop' }) {
   let agent = null, failed = '', paused = false;
+  try { require(AGENT).Agent.upgrade(dir); } catch (e) { console.error('sync:', e.message); }
   function ensure() {
     if (paused) return;
     const want = isInstalled();

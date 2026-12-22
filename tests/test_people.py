@@ -4,6 +4,7 @@ import email
 import json
 import re
 import sys
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -384,6 +385,16 @@ class PeopleTest(unittest.TestCase):
         d = self.people("add-user", name=name, email=to)[1]
         self.assertEqual(self.use(self.mailed()[1][2], email=to), (200, {"ok": True}))
         return d["id"], to
+
+    def test_signing_in_as_someone_else_ends_the_session_this_browser_had(self):
+        cookie = self.add("Ann")[1]                               # Ann is signed in with this browser...
+        self.assertEqual(self.req("GET", "/api/docs", cookie=cookie)[0], 200)
+        self.assertEqual(self.post("/api/auth/login", {"user": "owner", "password": PW}, cookie)[0], 200)      # ...and now the owner
+        for _ in range(50):
+            if self.req("GET", "/api/docs", cookie=cookie)[0] == 401:
+                return
+            time.sleep(0.05)
+        self.fail("the old session still works")
 
     # regressions: found by the review of 2026-12-22, before release
     def test_a_link_made_on_localhost_is_not_emailed(self):

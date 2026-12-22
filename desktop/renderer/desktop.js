@@ -44,6 +44,7 @@
   command('import', 'Import Markdown or text files', '', click('importBtn'), 'File');
   command('store', 'Extensions: add looks and tools', 'Ctrl+Shift+X', click('storeBtn'), 'Extensions');
   command('guide', 'How to write in Verso', 'F1', () => P.openGuide(), 'Help');
+  command('about', 'About Verso', '', click('aboutBtn'), 'Help');
   command('export-html', 'Export page as an HTML file', '', () => P.doExport('html'), 'File');
   command('print', 'Print the page', '', () => P.doExport('print'), 'File');
   command('new-folder', 'New folder', '', click('newFolder'), 'File');
@@ -90,9 +91,8 @@
   command('italic', 'Italic', 'Ctrl+I', () => P.wrapSelection('/'), 'Edit', false);
   command('link', 'Link', 'Ctrl+K', () => P.runSnippet('link'), 'Edit', false);
   command('change-all', 'Change all occurrences', P.CHANGE_ALL, () => P.startChangeAll(), 'Edit', false);
-  command('scroll-sync', 'Scroll Write and Read together (on / off)', '', () => P.setScrollSync(!P.viewState().scrollSync), 'View');
   command('save', 'Save this page', 'Ctrl+S', () => P.saveNow(), 'File', false);   // the editor's own Ctrl+S
-  command('autosave', 'Save automatically as you type (on / off)', '', () => P.setAutosave(!P.autosave()), 'File');
+  command('preferences', 'Preferences…', 'Ctrl+,', () => window.VersoPrefs.open(), 'File', false);   // static/prefs.js has the key
   const sendView = () => desktop.setViewState(P.viewState());
   addEventListener('verso:view', () => { barCommands(); sendView(); });
   sendView();

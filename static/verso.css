@@ -247,6 +247,21 @@ body.verso-page.verso-preview { background: var(--bg); background-image: none; }
 .verso .figure img, .verso .figure video { display: block; max-width: 100%; height: auto; border-radius: var(--radius); }
 .verso .figure.align-left { float: left; margin: .3em 1.5em 1em 0; max-width: 50%; }
 .verso .figure.align-right { float: right; margin: .3em 0 1em 1.5em; max-width: 50%; }
+/* Ink on paper made with the Draw add-on: the files are white paper with dark ink; in the dark they change places (black ink turns
+   white) and each colour stays itself. Only yellow would turn brown: --ink-yellow is what comes out of the filter as gold, and
+   a picture file, whose ink can't be reached from here, gets verso.js INK_FILTER where the document has it. */
+.drawing { mix-blend-mode: multiply; }
+svg.drawing g[stroke="#facc15"]:not([opacity]) { stroke: var(--ink-yellow, #facc15); }
+svg.drawing g[fill="#facc15"] { fill: var(--ink-yellow, #facc15); }
+.mode-dark .drawing { --ink-yellow: #ae841c; filter: invert(1) hue-rotate(180deg) brightness(1.2); mix-blend-mode: screen; }
+.mode-dark:has(.ink-filter) img.drawing, :has(> .ink-filter) .mode-dark img.drawing { filter: url(#verso-ink-dark); }
+@media (prefers-color-scheme: dark) {
+  .mode-auto .drawing { --ink-yellow: #ae841c; filter: invert(1) hue-rotate(180deg) brightness(1.2); mix-blend-mode: screen; }
+  .mode-auto:has(.ink-filter) img.drawing, :has(> .ink-filter) .mode-auto img.drawing { filter: url(#verso-ink-dark); }
+}
+.verso .handwriting { position: relative; }
+.verso .handwriting > svg { display: block; width: 100%; height: auto; }
+.verso .handwriting > .ink-photos { position: absolute; inset: 0; }      /* photos keep their own colours */
 .verso .figure.img-round img { border-radius: 50%; aspect-ratio: 1; object-fit: cover; }
 .verso .figure.img-border img { border: 1px solid var(--line); padding: 4px; }
 .verso .figure.img-shadow img { box-shadow: 0 8px 28px rgba(0,0,0,.2); }
@@ -363,6 +378,7 @@ body.verso-page.verso-preview { background: var(--bg); background-image: none; }
   .verso::before { display: none !important; }
   .verso a.ext::after { content: none; }
   .verso .copy-code { display: none; }
+  .verso.verso .drawing.drawing { --ink-yellow: initial; filter: none; mix-blend-mode: normal; }
   .verso .callout, .verso .card, .verso figure.code, .verso table { break-inside: avoid; }
 }
 

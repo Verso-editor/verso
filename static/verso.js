@@ -153,8 +153,185 @@
     if (FENCE_RE.test(t) || /^#{1,6}\s/.test(t) || /^(-{3,}|\*{3,})$/.test(t) || t.startsWith('//')
       || t.startsWith('>') || t.startsWith('|') || LIST_RE.test(t) || SET_RE.test(t)) return true;
     const m = t.match(KW_RE);
-    return !!(m && BLOCK_KW.has(m[1]));
+    return !!(m && BLOCK_KW.has(m[1])) || INK_RE.test(t);
   }
+
+  // -------------------------------------------------------------- handwriting
+  // A handwritten note is a page with one block in it: a line `handwriting:` and under it one line per pen stroke.
+  // Numbers are written in braille characters (one byte each), because no word, tag, link or to-do is ever made of
+  // them: searching and replacing in the text of pages can't find or damage a stroke. A stroke is
+  // { tool: 'pen' | 'marker', size, color: '#rrggbb', pts: [x, y, pressure 0-9, x, y, pressure, ...] }; solid: true = a filled shape.
+  // The Draw add-on (extensions/draw) writes with these too, also for its pictures.
+  // Before the strokes there may be lines `image: name.webp | x y width height`: pictures under the ink, by the plain
+  // name of an upload (so sharing, Sync and the clean-up of unused uploads find them as on any page). With `| page` it
+  // is a page of a PDF: paper to write on, which follows the look in the dark. Other pictures keep their own colours.
+  const INK_RE = /^handwriting:\s+([\u2800-\u28ff]{4,})$/;
+  const INK_LINE = /^[\u2800-\u28ff]+$/;
+  const INK_PAPERS = ['plain', 'lined', 'squared'], INK_STEADY = 5, INK_MARKER = 0.35, INK_MAX_H = 700000;
+  const INK_PIC = /^image:\s+([\p{L}\p{N}\p{M}_-]{1,100}\.(?:png|jpe?g|gif|webp|avif|svg))\s*\|\s*(?:(page)\s*\|\s*)?(\d{1,6}) (\d{1,6}) (\d{1,6}) (\d{1,6})$/iu;
+  const n1 = v => Math.round(v * 10) / 10;
+  const inkChars = bytes => { let t = ''; for (const b of bytes) t += String.fromCharCode(0x2800 + b); return t; };
+  /** A whole number, small ones (also below 0) in one byte. */
+  function inkPut(out, v) {
+    v = v < 0 ? -2 * v - 1 : 2 * v;
+    while (v > 127) { out.push((v % 128) + 128); v = Math.floor(v / 128); }
+    out.push(v);
+  }
+  function inkGet(t, at) {
+    let v = 0, k = 1, c;
+    do { c = t.charCodeAt(at.i++) - 0x2800; if (!(c >= 0) || k > 1e9) return NaN; v += (c % 128) * k; k *= 128; } while (c > 127);
+    return v % 2 ? -(v + 1) / 2 : v / 2;
+  }
+  /** One stroke as one line. Places are kept to half a unit of a paper about 1000 wide, or a tenth (fine: written zoomed in). */
+  function inkPack(s) {
+    const P = s.pts, same = P.every((p, i) => i % 3 !== 2 || p === P[2]), unit = s.fine ? 10 : 2;
+    const out = [(s.tool === 'marker' ? 1 : 0) + (s.fine ? 2 : 0) + (s.solid ? 4 : 0), s.size, ...[1, 3, 5].map(i => parseInt(s.color.slice(i, i + 2), 16)), same ? P[2] : 255];
+    let x = 0, y = 0;
+    for (let i = 0; i < P.length; i += 3) {
+      const X = Math.round(P[i] * unit), Y = Math.round(P[i + 1] * unit);
+      inkPut(out, X - x); inkPut(out, Y - y);
+      if (!same) out.push(P[i + 2]);
+      x = X; y = Y;
+    }
+    return inkChars(out);
+  }
+  /** The stroke of a line, or null when it can't be read. */
+  function inkUnpack(t) {
+    if (!INK_LINE.test(t) || t.length < 8) return null;
+    const b = k => t.charCodeAt(k) - 0x2800, tool = b(0), size = b(1), press = b(5), pts = [], at = { i: 6 }, unit = tool & 2 ? 10 : 2;
+    if (tool > 7 || !size || size > 99 || (press > 9 && press !== 255)) return null;
+    let x = 0, y = 0;
+    while (at.i < t.length) {
+      x += inkGet(t, at); y += inkGet(t, at);
+      const p = press === 255 ? b(at.i++) : press;
+      if (!(Math.abs(x) <= 1e6 * unit && Math.abs(y) <= 1e6 * unit && p >= 0 && p <= 9)) return null;
+      pts.push(x / unit, y / unit, p);
+    }
+    return { ...(tool & 2 ? { fine: true } : {}), ...(tool & 4 ? { solid: true } : {}), tool: tool % 2 ? 'marker' : 'pen', size, color: '#' + [2, 3, 4].map(k => b(k).toString(16).padStart(2, '0')).join(''), pts };
+  }
+  function inkHead(t) {
+    const m = INK_RE.exec(t);
+    if (!m) return null;
+    const at = { i: 1 }, paper = INK_PAPERS[m[1].charCodeAt(0) - 0x2800], w = inkGet(m[1], at), h = inkGet(m[1], at);
+    return paper && w >= 100 && w <= 4000 && h >= 100 && h <= INK_MAX_H && at.i === m[1].length ? { paper, w, h } : null;
+  }
+  /** A picture under the ink: { name, page, x, y, w, h }, or null when the line is something else. */
+  function inkPic(t) {
+    const m = INK_PIC.exec(t), [x, y, w, h] = m ? m.slice(3).map(Number) : [];
+    return m && w && h ? { name: m[1], page: !!m[2], x, y, w, h } : null;
+  }
+  const inkPacked = new WeakMap();                     // a stroke never changes once drawn: pack it once
+  /** The block of a note: { paper, w, h, pics, strokes } as text. */
+  function inkWrite(d) {
+    const head = [INK_PAPERS.indexOf(d.paper)];
+    inkPut(head, Math.round(d.w)); inkPut(head, Math.round(d.h));
+    return ['handwriting: ' + inkChars(head), ...(d.pics || []).map(p => `  image: ${p.name} | ${p.page ? 'page | ' : ''}${p.x} ${p.y} ${p.w} ${p.h}`), ...d.strokes.map(s => {
+      if (!inkPacked.has(s)) inkPacked.set(s, '  ' + inkPack(s));
+      return inkPacked.get(s);
+    })].join('\n');
+  }
+  /** Is this page a handwritten note? Only title:, tags: and such may come before the handwriting. Then
+   *  { before, after (the text around the block), paper, w, h, pics, strokes }, else null: also when a stroke can't be read,
+   *  because writing on would lose it. */
+  function inkPage(text) {
+    if (!text.includes('handwriting:')) return null;
+    const lines = String(text).split('\n');
+    let i = 0;
+    while (i < lines.length && (!lines[i].trim() || /^(title|subtitle|author|date|tags|theme):(\s|$)/.test(lines[i]))) i++;
+    const head = inkHead((lines[i] || '').trimEnd());
+    if (!head) return null;
+    const strokes = [], pics = [];
+    let j = i + 1;
+    for (; j < lines.length && /^\s+\S/.test(lines[j]); j++) {
+      const t = lines[j].trim(), pic = strokes.length ? null : inkPic(t), s = pic || inkUnpack(t);
+      if (!s) return null;
+      (pic ? pics : strokes).push(s);
+    }
+    return { before: lines.slice(0, i).join('\n') + (i ? '\n' : ''), after: j < lines.length ? '\n' + lines.slice(j).join('\n') : '', ...head, pics, strokes };
+  }
+
+  /** How wide a stroke is where the pen pressed p (0-9). A mouse or finger is always INK_STEADY = the size picked. */
+  const inkWidth = (s, p) => (s.tool === 'marker' ? s.size * 4 : n1(s.size * (0.4 + 0.12 * p)));
+  /** The lines of a stroke: [{ d, w }], one per stretch of the same width, smoothed through the points. */
+  function inkLines(s) {
+    const P = s.pts, n = P.length / 3, out = [];
+    if (n === 1) return [{ d: `M${P[0]} ${P[1]}l0 0.1`, w: inkWidth(s, P[2]) }];
+    const mid = i => [n1((P[i * 3] + P[i * 3 + 3]) / 2), n1((P[i * 3 + 1] + P[i * 3 + 4]) / 2)];
+    let at = [P[0], P[1]], cur = null;
+    for (let i = 0; i < n; i++) {
+      const w = inkWidth(s, P[i * 3 + 2]), to = i === n - 1 ? [P[i * 3], P[i * 3 + 1]] : mid(i);
+      if (!cur || cur.w !== w) out.push(cur = { d: `M${at[0]} ${at[1]}`, w });
+      cur.d += `Q${P[i * 3]} ${P[i * 3 + 1]} ${to[0]} ${to[1]}`;
+      at = to;
+    }
+    return out;
+  }
+  /** The printed lines of the paper from y = top on, as one path ('' for plain). */
+  function inkPaper(paper, w, h, top = 0) {
+    let d = '';
+    if (paper === 'plain') return d;
+    const step = paper === 'lined' ? 40 : 25;
+    for (let y = Math.max(step, Math.ceil(top / step) * step); y < h; y += step) d += `M0 ${y}H${w}`;
+    if (paper === 'squared') for (let x = step; x < w; x += step) d += `M${x} ${top}V${h}`;
+    return d;
+  }
+  /** [left, top, right, bottom] of the ink of these strokes. */
+  function inkBounds(strokes) {
+    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    for (const s of strokes) {
+      const half = (s.tool === 'marker' ? s.size * 4 : s.size * 1.5) / 2;
+      for (let i = 0; i < s.pts.length; i += 3) {
+        l = Math.min(l, s.pts[i] - half); r = Math.max(r, s.pts[i] + half);
+        t = Math.min(t, s.pts[i + 1] - half); b = Math.max(b, s.pts[i + 1] + half);
+      }
+    }
+    return [l, t, r, b];
+  }
+  const inkGroup = (s, attr = '') => `<g${attr} stroke="${s.color}"${s.tool === 'marker' ? ` opacity="${INK_MARKER}"` : ''} fill="${s.solid ? s.color : 'none'}" stroke-linecap="round" stroke-linejoin="round">`
+    + inkLines(s).map(x => `<path d="${x.d}" stroke-width="${x.w}"/>`).join('') + '</g>\n';
+  /** Pictures as they lie under the ink. url(name) says where one is. White behind a photo: it may be see-through. */
+  const inkPics = (pics, url) => pics.map(p => {
+    const at = `x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}"`;
+    return `${p.page ? '' : `<rect ${at} fill="#ffffff"/>`}<image ${at} preserveAspectRatio="none" href="${esc(url(p.name))}"/>\n`;
+  }).join('');
+  /** What is in the <svg>: a white sheet, its printed lines, the pictures and the strokes. attr(stroke) adds to a stroke's <g>. */
+  const inkInside = (d, [x, y, w, h], attr = () => '', url = null) => {
+    const rule = inkPaper(d.paper, d.w, d.h);
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#ffffff"/>\n`
+      + (rule ? `<path d="${rule}" stroke="#d5deea" fill="none"/>\n` : '')
+      + (url ? inkPics(d.pics || [], url) : '')
+      + d.strokes.map(s => inkGroup(s, attr(s))).join('');
+  };
+  /** How far down a note is used: the last stroke or picture. */
+  const inkEnd = d => Math.max(d.strokes.length ? inkBounds(d.strokes)[3] : 0, ...(d.pics || []).map(p => p.y + p.h));
+  const inkHigh = d => Math.max(200, Math.min(d.h, Math.ceil((inkEnd(d) + 24) / 40) * 40));
+  const inkTouch = ([l, t, r, b], p) => l < p.x + p.w && r > p.x && t < p.y + p.h && b > p.y;
+  /** A note as one picture, down to the last thing on it. */
+  function inkSvg(d, url) {
+    const h = inkHigh(d);
+    return `<svg xmlns="http://www.w3.org/2000/svg" class="drawing" viewBox="0 0 ${d.w} ${h}" width="${d.w}" height="${h}" role="img" aria-label="Handwriting">\n${inkInside({ ...d, h }, [0, 0, d.w, h], undefined, url)}</svg>`;
+  }
+  /** The photos of a note once more, with the ink on them, to lie over inkSvg: in the dark the paper and its ink change places
+   *  with each other (verso.css .drawing), but a photo and what is written on it stay as they are. '' without photos. */
+  function inkPhotos(d, url) {
+    const photos = (d.pics || []).filter(p => !p.page);
+    if (!photos.length) return '';
+    const all = d.strokes.map(s => [s, inkBounds([s])]);
+    return `<svg xmlns="http://www.w3.org/2000/svg" class="ink-photos" viewBox="0 0 ${d.w} ${inkHigh(d)}" aria-hidden="true">\n` + photos.map(p =>
+      `<svg x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" viewBox="${p.x} ${p.y} ${p.w} ${p.h}">${inkPics(photos.filter(q => inkTouch([q.x, q.y, q.x + q.w, q.y + q.h], p)), url)}${
+        all.filter(([, b]) => inkTouch(b, p)).map(([s]) => inkGroup(s)).join('')}</svg>\n`).join('') + '</svg>';
+  }
+  /** For a document that shows drawings made with Draw (<img>, so CSS can't reach their ink): in the dark light and dark change
+   *  places and a colour keeps its hue. That alone makes yellow brown, so strong yellow is picked out and becomes gold: the same
+   *  one verso.css gives handwriting, light enough to see and dark enough for white ink on it. Without it a drawing gets brown. */
+  const INK_FILTER = '<svg class="ink-filter" width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="verso-ink-dark" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">'
+    + '<feColorMatrix values="-1 0 0 0 1 0 -1 0 0 1 0 0 -1 0 1 0 0 0 1 0"/><feColorMatrix type="hueRotate" values="180"/><feColorMatrix values="1.2 0 0 0 0 0 1.2 0 0 0 0 0 1.2 0 0 0 0 0 1 0" result="ink"/>'
+    + '<feColorMatrix in="SourceGraphic" values="0 0 0 0 .765 0 0 0 0 .565 0 0 0 0 .075 0 5 -5 0 -2.4" result="yellow"/><feMerge><feMergeNode in="ink"/><feMergeNode in="yellow"/></feMerge></filter></svg>';
+  const ink = { PAPERS: INK_PAPERS, STEADY: INK_STEADY, MARKER_ALPHA: INK_MARKER, MAX_H: INK_MAX_H, n1, pack: inkPack, unpack: inkUnpack, page: inkPage, write: inkWrite,
+    lines: inkLines, paperLines: inkPaper, bounds: inkBounds, touch: inkTouch, end: inkEnd, inside: inkInside, FILTER: INK_FILTER };
+  /** Pictures made with Draw: their paper and ink follow the page (verso.css .drawing). */
+  const DRAWN = /^drawing-\d{4}-\d\d-\d\d-\d{6}(-\d+)?\.svg$/;
+  const drawn = src => (DRAWN.test(String(src || '').trim()) ? 'drawing' : '');
 
   // ------------------------------------------------------------------ parser
   function uniqueId(st, base) {
@@ -183,7 +360,7 @@
         i = j + 1; continue;
       }
       if (t.startsWith('//')) { i++; continue; }              // comment
-      if ((m = t.match(/^(#{1,6})\s+(.+?)\s*#*$/))) {        // heading
+      if ((m = t.match(/^(#{1,6})\s+(.+?)(?:\s+#+)?$/))) {        // heading
         const text = m[2];
         const id = uniqueId(st, slugify(plain(text)));
         st.headings.push({ level: m[1].length, id, text: plain(text) });
@@ -194,6 +371,12 @@
       if (/^(-{3,}|\*{3,})$/.test(t)) { out.push({ type: 'hr', line: L.no }); i++; continue; }
       if ((m = t.match(SET_RE))) { st.vars[m[1]] = m[2]; i++; continue; }
 
+      if ((m = inkHead(t))) {                                // a handwritten note
+        const [body, next] = takeBody(lines, i);
+        out.push({ type: 'kw', kw: 'handwriting', arg: '', children: [], line: L.no,
+          ink: { ...m, pics: body.map(l => inkPic(l.text)).filter(Boolean), strokes: body.map(l => inkUnpack(l.text)).filter(Boolean) } });
+        i = next; continue;
+      }
       if ((m = t.match(KW_RE)) && BLOCK_KW.has(m[1])) {      // keyword block
         const kw = m[1], arg = (m[2] || '').trim();
         const [body, next] = takeBody(lines, i);
@@ -353,7 +536,7 @@
       }
       case 'image': {
         const h = cssLength(opt || o.named.height);
-        return `<img class="inline-img" src="${esc(mediaSrc(main, ctx))}" alt=""${h ? ` style="height:${h}"` : ''}>`;
+        return `<img class="inline-img${drawn(main) && ' drawing'}" src="${esc(mediaSrc(main, ctx))}" alt=""${h ? ` style="height:${h}"` : ''}>`;
       }
       case 'progress': {
         const v = Math.max(0, Math.min(100, parseFloat(main) || 0));
@@ -517,6 +700,7 @@
         inCode = false;
       }
       let m;
+      if (INK_LINE.test(t) || INK_RE.test(t)) return `<span class="tok-com">${line}</span>`;
       if ((m = t.match(FENCE_RE))) { inCode = true; fence = m[1]; return `<span class="tok-mark">${esc(line)}</span>`; }
       if (t.startsWith('//')) return `<span class="tok-com">${esc(line)}</span>`;
       if (/^#{1,6}\s/.test(t)) return `<span class="tok-head">${esc(line)}</span>`;
@@ -939,7 +1123,7 @@
       }
       case 'card': {
         const o = options(arg, COLORS);
-        const img = o.named.image ? `<img class="card-img" src="${esc(mediaSrc(o.named.image, ctx))}" alt="">` : '';
+        const img = o.named.image ? `<img class="card-img${drawn(o.named.image) && ' drawing'}" src="${esc(mediaSrc(o.named.image, ctx))}" alt="">` : '';
         const title = o.main ? (o.named.link ? link(o.main, o.named.link, ctx, 0, ' class="card-link"') : I(o.main)) : '';
         const accent = [...o.flags][0];
         return `<div class="card${accent ? ' card-' + accent : ''}">${img}<div class="card-body">${title ? `<p class="card-title">${title}</p>` : ''}${bodyOf(node, ctx, '')}</div></div>`;
@@ -961,6 +1145,10 @@
 
       case 'table': return renderTable(node.raw, arg, ctx);
       case 'diagram': return renderDiagram(node.raw || '', arg, ctx);
+      case 'handwriting': {
+        const url = n => mediaSrc(n, ctx);
+        return `<figure class="figure handwriting">${inkSvg(node.ink, url)}${inkPhotos(node.ink, url)}</figure>`;
+      }
 
       case 'image': {
         const o = options(arg, IMG_FLAGS);
@@ -969,7 +1157,7 @@
         const width = cssLength(o.named.width) || (size && IMG_SIZES[size]) || '';
         const align = ['left', 'right'].find(a => o.flags.has(a)) || 'center';
         const extras = ['round', 'border', 'shadow'].filter(f => o.flags.has(f)).map(f => ' img-' + f).join('');
-        let img = `<img src="${esc(mediaSrc(o.main, ctx))}" alt="${esc(plain(caption))}" loading="lazy"${width ? ' style="width:100%"' : ''}>`;
+        let img = `<img${drawn(o.main) && ' class="drawing"'} src="${esc(mediaSrc(o.main, ctx))}" alt="${esc(plain(caption))}" loading="lazy"${width ? ' style="width:100%"' : ''}>`;
         if (o.named.link) img = `<a href="${esc(href(o.named.link))}">${img}</a>`;
         return `<figure class="figure align-${align}${extras}"${width ? ` style="width:${width}"` : ''}>${img}${caption ? `<figcaption>${I(caption)}</figcaption>` : ''}</figure>`;
       }
@@ -1051,6 +1239,7 @@
   const MD_TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
   const MD_ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", nbsp: ' ' };
   const MD_TAGS = { b: '*', strong: '*', i: '/', em: '/', u: '_', s: '~', del: '~', strike: '~', mark: '==' };
+  const MD_WORD = { '*': 'b', '/': 'i', _: 'u', '~': 's', '==': 'mark' };
 
   function fromMarkdown(md) {
     let lines = String(md).replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n');
@@ -1222,15 +1411,29 @@
   /** Markdown inline marks -> Verso. Anything left over is escaped so it shows as written. */
   function mdInline(s, C, depth = 0) {
     if (depth > 6) return mdEscape(s, '');
-    const R = x => mdInline(x, C, depth + 1);
+    const R = x => mdInline(x, { ...C, edge: '' }, depth + 1);
+    // The text x in the marks d ("*", "/", or "*/"), with prev and next as its neighbours. Verso can't put a mark inside the same
+    // one, and there it would change nothing. Where a mark can't stand (inside a word, or next to its own character) its word can.
+    const marked = (d, x, prev, next, on = C.inside || '') => {
+      const [c, rest] = d === '==' ? [d, ''] : [d[0], d.slice(1)];
+      const inner = (inside, ...at) => (rest ? marked(rest, x, ...at, inside) : mdInline(x, { ...C, inside, edge: at[0] }, depth + 1));
+      if (on.includes(c)) return inner(on, prev, next);
+      const plain = inner(on + c, c[0], c[0]), start = plain[0] === '\\' ? plain[1] : plain[0];
+      if (isBound(prev || undefined) && isBound(next || undefined) && prev !== c[0] && start !== c[0] && !plain.endsWith(c[0])) return c + plain + c;
+      const word = inner(on, ' ', ']');
+      return /[|\n]/.test(word) ? c + plain + c : `[${MD_WORD[c]}: ${word}]`;
+    };
+    const near = len => [lit.slice(-1) || out.slice(-1) || C.edge || '', s[i + len] || C.edge || ''];
+    const pairs = mdPairs(s);
     let out = '', lit = '', i = 0, m;
-    const emit = x => { out += mdEscape(lit, out) + x; lit = ''; };
+    const edge = C.edge || '';      // the mark s stands between
+    const emit = x => { out += mdEscape(lit, out || edge, C.inside, x[0]) + x; lit = ''; };
     while (i < s.length) {
       const rest = s.slice(i), prev = i ? s[i - 1] : '';
       if (s[i] === '\\' && /[!-/:-@[-`{-~]/.test(s[i + 1] || '')) { emit('\\' + s[i + 1]); i += 2; continue; }
-      if ((m = rest.match(/^(`+)([\s\S]*?[^`])\1(?!`)/))) {
+      if (lit.slice(-1) !== '`' && (m = rest.match(/^(`+)(?!`)([\s\S]*?[^`])\1(?!`)/))) {
         const code = m[2].replace(/^ (.*) $/, '$1');
-        emit(code.includes('`') ? mdEscape(code, ' ').replace(/`/g, '\\`') : '`' + code + '`'); i += m[0].length; continue;
+        emit(code.includes('`') ? mdEscape(code, ' ') : '`' + code + '`'); i += m[0].length; continue;
       }
       if ((m = rest.match(/^!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)/))) { emit(`[image: ${m[2]}]`); i += m[0].length; continue; }
       if ((m = rest.match(/^\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*<?([^)>]*?)>?(?:\s+["'][^"']*["'])?\s*\)/))) { emit(mdLink(R(m[1]), m[2].trim())); i += m[0].length; continue; }
@@ -1242,32 +1445,81 @@
       if ((m = rest.match(/^<br\s*\/?>/i))) { emit('\n'); i += m[0].length; continue; }
       if ((m = rest.match(/^<img\s[^>]*?src=["']([^"']+)["'][^>]*>/i))) { emit(`[image: ${m[1]}]`); i += m[0].length; continue; }
       if ((m = rest.match(/^<(kbd|sup|sub)>([\s\S]*?)<\/\1>/i))) { emit(`[${m[1].toLowerCase()}: ${R(m[2])}]`); i += m[0].length; continue; }
-      if ((m = rest.match(/^<(b|strong|i|em|u|s|del|strike|mark)>([\s\S]*?)<\/\1>/i))) { const d = MD_TAGS[m[1].toLowerCase()]; emit(d + R(m[2]) + d); i += m[0].length; continue; }
+      if ((m = rest.match(/^<(b|strong|i|em|u|s|del|strike|mark)>([\s\S]*?)<\/\1>/i))) { emit(marked(MD_TAGS[m[1].toLowerCase()], m[2], ...near(m[0].length))); i += m[0].length; continue; }
       if ((m = rest.match(/^&(amp|lt|gt|quot|apos|#39|nbsp);/))) { lit += MD_ENT[m[1]]; i += m[0].length; continue; }
-      if ((m = rest.match(/^(\*\*\*|___)(?=\S)((?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^\\`])*?(?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^\s\\`]))\1(?![*_])/))) { emit(`*/${R(m[2])}/*`); i += m[0].length; continue; }
-      if ((m = rest.match(/^(\*\*|__)(?=\S)((?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^\\`])*?(?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^\s\\`]))\1(?![*_])/)) && (m[1] === '**' || !/[\p{L}\p{N}]/u.test(prev))) { emit(`*${R(m[2])}*`); i += m[0].length; continue; }
-      if ((m = rest.match(/^(\*|_)(?=[^\s*_])((?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^*_\\`]|\*\*[^*]+\*\*)*?(?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^\s*_\\`]))\1(?![*_])/)) && (m[1] === '*' || !/[\p{L}\p{N}]/u.test(prev))) { emit(`/${R(m[2])}/`); i += m[0].length; continue; }
-      if ((m = rest.match(/^~~(?=\S)((?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^\\`])*?(?:\\[\s\S]|`[^`\n]*`|`(?![^`\n]*`)|[^\s\\`]))~~/))) { emit(`~${R(m[1])}~`); i += m[0].length; continue; }
+      if ((m = pairs.get(i))) {
+        const q = pairs.get(i + m.n), both = q && s[i + m.n] === s[i] && m.n + q.n === 3 && q.end + q.n === m.end, len = m.end + m.n - i;      // both: ***bold and italic***
+        emit(marked(both ? '*/' : s[i] === '~' ? '~' : m.n === 2 ? '*' : '/', both ? s.slice(i + 3, q.end) : s.slice(i + m.n, m.end), ...near(len))); i += len; continue;
+      }
       lit += s[i]; i++;
     }
-    return out + mdEscape(lit, out);
+    return out + mdEscape(lit, out || edge, C.inside, edge);
+  }
+  /** Which * _ and ~~ marks in s belong together: Map(where one opens -> { n marks, end }). One pass, by CommonMark's rules
+   *  about the spaces and punctuation around a mark. Code, links and <tags> are stepped over. */
+  function mdPairs(s) {
+    const pairs = new Map(), open = [], count = { '*': 0, _: 0, '~': 0 }, space = c => /\s/.test(c), punct = c => /[\p{P}\p{S}]/u.test(c);
+    const drop = to => { while (open.length > to) count[open.pop().c]--; };
+    for (let k = 0; k < s.length; k++) {
+      const c = s[k];
+      if (c === '\\') { k++; continue; }
+      if (c === '`' || c === '<') {
+        const m = (c === '<' ? /<[a-z/][^<>]*>/iy : /(`+)(?!`)[\s\S]*?[^`]\1(?!`)|`+/y);
+        m.lastIndex = k;
+        const hit = m.exec(s);
+        if (hit) k += hit[0].length - 1;
+        continue;
+      }
+      if (c === '[') { const j = matchBracket(s, k), e = j > 0 && s[j + 1] === '(' ? s.indexOf(')', j) : -1; if (e > 0) k = e; continue; }
+      if (count[c] === undefined) continue;
+      let r = 1;
+      while (s[k + r] === c) r++;
+      const p = s[k - 1] || ' ', x = s[k + r] || ' ', end = k + r - 1;
+      const left = !space(x) && (!punct(x) || space(p) || punct(p)), right = !space(p) && (!punct(p) || space(x) || punct(x));
+      const opens = left && (c !== '_' || !right || punct(p)), shuts = right && (c !== '_' || !left || punct(x));
+      if (c === '~' && r !== 2) { k = end; continue; }
+      const len = r;
+      if (shuts) for (let t = open.length - 1; r && count[c] && t >= 0; t = Math.min(t, open.length) - 1) {
+        const o = open[t];
+        if (o.c !== c || ((o.both || opens) && (o.len + len) % 3 === 0 && (o.len % 3 || len % 3))) continue;
+        drop(t + 1);
+        while (r && o.n) {
+          const n = Math.min(o.n, r, 2);
+          o.n -= n;
+          pairs.set(o.at + o.n, { n, end: k + len - r });
+          r -= n;
+        }
+        if (!o.n) drop(t);
+      }
+      if (r && opens) { open.push({ c, at: k + len - r, n: r, len, both: shuts }); count[c]++; }
+      k = end;
+    }
+    return pairs;
   }
 
-  /** Escape plain text so Verso shows it exactly: `before` is what precedes it in the output. */
-  function mdEscape(t, before) {
-    let o = '';
+  /** Escape plain text so Verso shows it exactly: `before` is what precedes it in the output, `next` what follows.
+   *  inside: the marks it stands between; one of those in the text would end them too soon. */
+  function mdEscape(t, before, inside = '', next = '') {
+    const o = [];      // what each character became
     for (let k = 0; k < t.length; k++) {
-      const c = t[k], p = k ? t[k - 1] : before.slice(-1), n = t[k + 1] || '';
-      if (c === '\\') { o += '\\\\'; continue; }
-      if ('*/_~'.includes(c) && isBound(p || undefined) && n && !/\s/.test(n) && n !== c) { o += '\\' + c; continue; }
-      if (c === '=' && n === '=' && isBound(p || undefined)) { o += '\\='; continue; }
-      if (c === '-' && n === '-') { o += '-\\'; continue; }
-      if (c === '`') { o += '\\`'; continue; }
-      if (c === '[' && (n === '[' || /^[a-z]+:/.test(t.slice(k + 1)) || /^[^\]]*->/.test(t.slice(k + 1)) || /^(https?:\/\/|www\.)\S+\]/i.test(t.slice(k + 1)))) { o += '\\['; continue; }
-      if (c === '{' && /^\{[A-Za-z_][\w-]*\}/.test(t.slice(k))) { o += '\\{'; continue; }
-      o += c;
+      const c = t[k], p = k ? t[k - 1] : before.slice(-1), n = t[k + 1] || '', after = n || next;
+      if ('*/_~'.includes(c) && (
+        inside.includes(c) && p && p !== c && !/\s/.test(p) && isBound(after || undefined)      // would end the mark it is in
+        || isBound(p || undefined) && after && !/\s/.test(after) && after !== c                      // would start one
+        || (k ? o[k - 1] === '\\' + c : p === c) || !n && next === c)) {                             // touches a mark like it
+        o.push('\\' + c);
+        for (let j = k - 1; j >= 0 && o[j] === c; j--) o[j] = '\\' + c;      // the others of its row too: "*\*a" would still be a mark
+        continue;
+      }
+      if (c === '\\') o.push('\\\\');
+      else if (c === '=' && n === '=' && isBound(p || undefined)) o.push('\\=');
+      else if (c === '-' && n === '-') o.push('-\\');
+      else if (c === '`') o.push('\\`');
+      else if (c === '[' && (after === '[' || /^[a-z]+:/.test(t.slice(k + 1)) || /^[^\]]*->/.test(t.slice(k + 1)) || /^(https?:\/\/|www\.)\S+\]/i.test(t.slice(k + 1)))) o.push('\\[');
+      else if (c === '{' && /^\{[A-Za-z_][\w-]*\}/.test(t.slice(k))) o.push('\\{');
+      else o.push(c);
     }
-    return o;
+    return o.join('');
   }
 
   // ----------------------------------------------------------- Markdown export
@@ -1549,7 +1801,7 @@
   function mdNode(node, ctx) {
     const I = s => mdIn(s, ctx);
     switch (node.type) {
-      case 'heading': return '#'.repeat(node.level) + ' ' + mdIn(node.text, ctx, 0, false);
+      case 'heading': return '#'.repeat(node.level) + ' ' + mdIn(node.text, ctx, 0, false).replace(/(^|\s)(#+)$/, '$1\\$2');      // a # at its end is part of it
       case 'para': return I(node.text);
       case 'hr': return '---';
       case 'quote': return mdQuote(mdJoinBlocks([mdBlocksOf(node.children, { ...ctx, nested: true }), node.cite ? '— ' + I(node.cite) : '']));
@@ -1603,6 +1855,12 @@
       case 'step': return mdItem('1. ', arg ? mdBold(arg, ctx) : '', mdBody(node, { ...ctx, nested: true }, ''));
       case 'table': return mdTable(node.raw, arg, ctx);
       case 'diagram': return mdDiagram(node.raw || '', arg, ctx);
+      case 'handwriting': {                                  // opts.drawn (a Map) gets the picture: name -> svg
+        if (!ctx.opts.drawn) return '*(handwriting)*';
+        const name = `handwriting-${ctx.opts.drawn.size + 1}.svg`;
+        ctx.opts.drawn.set(name, inkSvg(node.ink, n => mediaSrc(n, ctx)));
+        return `![Handwriting](${ctx.opts.mediaBase}${name})`;
+      }
       case 'image': {
         const o = options(arg, IMG_FLAGS);
         const caption = o.named.caption || o.rest.join(' | ');
@@ -1822,10 +2080,10 @@
     const fonts = opts.fontsCss ? pickFontFaces(opts.fontsCss, fontFamilies(r)) + '\n' : '';
     const script = r.html.includes('class="copy-code"') ? `<script>\n${COPY_SCRIPT}\n</script>\n` : '';
     return `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n`
-      + `<meta name="generator" content="Verso">\n<title>${esc(r.title || 'Document')}</title>\n<style>\n${fonts}${css}\n</style>\n</head>\n<body class="verso-page ${r.classes}">\n${r.html}\n${script}</body>\n</html>\n`;
+      + `<meta name="generator" content="Verso">\n<title>${esc(r.title || 'Document')}</title>\n<style>\n${fonts}${css}\n</style>\n</head>\n<body class="verso-page ${r.classes}">\n${/<img[^>]* class="[^"]*\bdrawing\b/.test(r.html) ? INK_FILTER + '\n' : ''}${r.html}\n${script}</body>\n</html>\n`;
   }
 
-  return { LANGUAGES, THEMES, MODES, COLORS: SECOND, OWN_COLOR, TYPES, TYPEFACES, TYPE_FAMILIES, COPY_SCRIPT, registerTheme, unregisterTheme, rebaseFonts, fontFamilies, pickFontFaces, render, renderPage, parse, fromMarkdown, toMarkdown, parseDiagram, tableAlign, tableAlignRow, inline: (s, o) => inline(s, { opts: { mediaBase: 'media/', today: todayStr(), docLink: n => n, ...o }, vars: {}, meta: {}, headings: [], footnotes: [], seq: 0 }), highlight, highlightVerso, highlightVersoLines, plain, slugify, pageTags, BLOCK_KW, INLINE_KW, CALLOUTS };
+  return { LANGUAGES, THEMES, MODES, COLORS: SECOND, OWN_COLOR, TYPES, TYPEFACES, TYPE_FAMILIES, COPY_SCRIPT, registerTheme, unregisterTheme, rebaseFonts, fontFamilies, pickFontFaces, render, renderPage, parse, fromMarkdown, toMarkdown, parseDiagram, tableAlign, tableAlignRow, inline: (s, o) => inline(s, { opts: { mediaBase: 'media/', today: todayStr(), docLink: n => n, ...o }, vars: {}, meta: {}, headings: [], footnotes: [], seq: 0 }), highlight, highlightVerso, highlightVersoLines, plain, slugify, pageTags, BLOCK_KW, INLINE_KW, CALLOUTS, ink };
 });
 
 // ------------------------------------------------------------------------ CLI

@@ -4,7 +4,7 @@
  *   Backup        a .zip of the library (POST /api/backup) and restore from one (POST /api/backup/restore)
  *   Table grid    right-click / double-click a table in the preview: edit it as cells, Verso writes the text
  *   Smart paste   HTML from web pages / Word becomes Verso (static/convert.js); a web address pasted over
- *                 words links them. Each is its own tick box in View > Pasting; Ctrl+Shift+V = plain text.
+ *                 words links them. Each is its own tick box in Preferences; Ctrl+Shift+V = plain text.
  * Everything here goes through VersoApp.api (same headers, sign-in handling) and textContent: no HTML from
  * pages or pastes is ever put into Verso's own window.
  */

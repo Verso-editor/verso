@@ -18,11 +18,10 @@
     const name = P.state.current;
     btn.hidden = !name || name === P.GUIDE || P.isShared(name);     // someone else's page: theirs to share
     const link = !!mine(), on = link || !!P.extHooks.sharedWithPeople?.(name);
-    btn.textContent = on ? '🔗 Shared' : 'Share';
-    btn.classList.toggle('on', on);
-    btn.dataset.help = on && !link ? 'You share this page with people on this Verso. Click to see who, or to make a public link.'
-      : on ? 'Anyone with this page’s secret link can read it. Click to copy the link or stop sharing.'
-      : 'Make a secret link that shows this page, read-only, to anyone you send it to. No sign-in needed for them.';
+    btn.setAttribute('aria-pressed', on);
+    window.VersoIcons.set(btn, 'share', on && !link ? 'Shared\nYou share this page with people on this Verso. Click to see who, or to make a public link.'
+      : on ? 'Shared\nAnyone with this page’s secret link can read it. Click to copy the link or stop sharing.'
+      : 'Share\nMake a secret link that shows this page, read-only, to anyone you send it to. No sign-in needed for them.');
   }
   function paintWindow() {
     const s = mine();

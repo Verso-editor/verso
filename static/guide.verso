@@ -434,36 +434,36 @@ To write a keyword as plain text, start the line with a backslash: `\note: not a
 
 # Folders, tags and pins
 
-Pages can live in folders in the sidebar. *New folder* (under *New page*) makes one, and folders can sit inside folders. The *−* next to a folder's name folds it away, and *+* opens it again. Hover a folder to write a new page in it, rename it (*✎*) or remove it (*✕*: what is in it is kept and moves up one level). Right-click a folder for *New folder inside* and *Move folder to…*.
+Pages can live in folders in the sidebar. *New folder*, in the *+* menu under the list, makes one, and folders can sit inside folders. The *−* next to a folder's name folds it away, and *+* opens it again. Hover a folder to write a new note in it, rename it (*✎*) or remove it (*✕*: what is in it is kept and moves up one level). Right-click a folder for *New folder inside* and *Move folder to…*.
 
 *Drag and drop* works too: drag a page onto a folder (or onto any page in it) to move it there, and drag a folder's name onto another folder to put it inside. To take a page out of its folder, drop it on *Not in a folder*.
 
-*From a template…* (under *Library*) starts a page from meeting notes, a project plan, a weekly review, a how-to, a server or service page or reading notes. Pages you put in a folder called *Templates* are offered too, and `{{title}}` and `{{date}}` in them are filled in. *Today* opens today's page in the *Daily* folder (it makes it the first time).
+*New note from a template…* (in the *+* menu) starts a note from meeting notes, a project plan, a weekly review, a how-to, a server or service page or reading notes. Pages you put in a folder called *Templates* are offered too, and `{{title}}` and `{{date}}` in them are filled in. *Today’s note* opens the note of the day in the *Daily* folder (it makes it the first time).
 
 Hover a page and press its copy button to make a copy: "Recipe" becomes "Recipe (copy)", in the same folder, and opens.
 
-To move, copy or delete several pages at once, press *Select* next to the search box, or [kbd: Ctrl]-click a page, then tick pages ([kbd: Shift]-click ticks a whole run, a folder's tick box ticks all its pages). The bar at the bottom moves them to a folder (or a new one), copies them, or deletes them (deleted pages go to the Bin). [kbd: Esc] ends selecting.
+To move, copy or delete several pages at once, press the tick box icon above the list, or [kbd: Ctrl]-click a page, then tick pages ([kbd: Shift]-click ticks a whole run, a folder's tick box ticks all its pages). The bar at the bottom moves them to a folder (or a new one), copies them, or deletes them (deleted pages go to the Bin). [kbd: Esc] ends selecting.
 
 *Tags* put a page in several groups at once. Add a line near the top:
 
 code: verso
   tags: work, ideas
 
-The tags show under the title, and a chip for each tag appears under the search box: click one to see only the pages with that tag, click it again to see them all. Without commas, spaces separate the tags (`tags: work ideas`).
+The tags show under the title, and a chip for each tag appears above the list: click one to see only the pages with that tag, click it again to see them all. Without commas, spaces separate the tags (`tags: work ideas`).
 
 *Pin* a page you use a lot: right-click it and choose *Pin to the top*. Pinned pages are listed again at the top of the sidebar. *Unpin* takes it off.
 
-The *⇅* button next to the search box sorts the pages: last changed first (the normal order), oldest change first, or by name.
+The sort icon (an arrow and lines) above the list sorts the pages: last changed first (the normal order), oldest change first, or by name.
 
 Folders and tags only sort the sidebar: a page keeps its name, so `[[links]]` to it keep working.
 
 # Finding things
 
-The search box above the pages looks through page names *and* the text inside every page. Click a hit to open the page at that line, with the word marked.
+The magnifying glass above the pages opens a search box. It looks through page names *and* the text inside every page. Click a hit to open the page at that line, with the word marked. [kbd: Esc] clears the search and puts the box away.
 
 Under the preview, *Linked from* lists the pages that link to the one you are on with `[[its name]]`.
 
-*To-dos*, above *New page* in the sidebar, gathers every unticked `[ ]` line from all your pages in one list. Click one to open its page at that line, or tick it there to mark it done in its page.
+*To-dos*, the ticked list next to *+* under the pages, shows how many are open and gathers every unticked `[ ]` line from all your pages in one list. Click one to open its page at that line, or tick it there to mark it done in its page.
 
 [kbd: Ctrl+F] finds in the page you are writing, [kbd: Ctrl+H] finds and replaces. *Replace all* changes every match in this page (one [kbd: Ctrl+Z] undoes it), or switch to *All pages* to change it everywhere: handy when an address or a name changes. You are asked once more before it happens.
 
@@ -479,21 +479,21 @@ Text copied from a web page, Word or Google Docs keeps its headings, lists, bold
 
 Select some words and paste a web address over them: they become a link, `[the words -> https://…]`.
 
-Both are tick boxes under *View → Pasting*, if you prefer plain pastes.
+Both are tick boxes in *Preferences*, if you prefer plain pastes.
 
 # Safety net
 
-*History* (next to the page name) keeps earlier versions of every page: the text from before each editing session, and from before every restore or replace. Pick one to see what changed since, or the page as it looked, then *Restore* it (that is undoable too) or open it as a new page.
+*History* (the clock under the page list) keeps earlier versions of every page: the text from before each editing session, and from before every restore or replace. Pick one to see what changed since, or the page as it looked, then *Restore* it (that is undoable too) or open it as a new note.
 
-Deleting a page moves it to the *Bin* (bottom of the sidebar). Restore it from there and it goes back into its folder, or delete it for good. Tick several to restore or delete them together. The Bin also finds *unused uploads*: pictures no page shows any more.
+Deleting a page moves it to the *Bin* (under *Library*). Restore it from there and it goes back into its folder, or delete it for good. Tick several to restore or delete them together. It can also clear itself: choose after how many days in *Preferences*. The Bin also finds *unused uploads*: pictures no page shows any more.
 
 If the same page is open in two windows and both change it, Verso does not let one quietly overwrite the other: it shows a bar and you choose which text to keep. The other one goes into History, so nothing typed is lost.
 
-*Backup…* (bottom of the sidebar) saves all your pages, folders, pins and pictures in one `.zip` file; tick *Page history* to include every earlier version too. Keep the file somewhere else. *Restore from a backup* brings back what is missing and never overwrites a page you still have: if the backup has other text for it, that text goes into the page's History. Earlier versions in the backup go back into History too.
+*Backup and restore…* (under *Export or import*) saves all your pages, folders, pins and pictures in one `.zip` file; tick *Page history* to include every earlier version too. Keep the file somewhere else. *Restore from a backup* brings back what is missing and never overwrites a page you still have: if the backup has other text for it, that text goes into the page's History. Earlier versions in the backup go back into History too.
 
 # Locked pages
 
-*Lock* (next to *History*) puts a password on one page, for things like a diary or account notes. The page is locked in the editor before it is saved, so the library folder, backups, History and Sync only ever hold the locked text. Its name stays visible, and search, to-dos and links skip it.
+*Lock* (the padlock next to *History*) puts a password on one page, for things like a diary or account notes. The page is locked in the editor before it is saved, so the library folder, backups, History and Sync only ever hold the locked text. Its name stays visible, and search, to-dos and links skip it.
 
 Once you type the password, the page stays open in this window until you choose *Lock now* (from the *Lock* button) or close the window. The same button changes the password or removes the lock.
 
@@ -501,7 +501,7 @@ warning: Write the password down somewhere safe. If it is forgotten, nobody can 
 
 # Sharing a page
 
-In the web app, *Share* (next to *Lock*) makes a secret link that shows the page, read-only, to anyone you send it to. They don't need to sign in, and they only see that page and its own pictures, nothing else from your library. Renaming the page keeps the link; deleting or locking it ends the link, and *Stop* ends it at any time. The same window lists every page you have shared.
+In the web app, *Share* (beside *Lock*, under the page list) makes a secret link that shows the page, read-only, to anyone you send it to. They don't need to sign in, and they only see that page and its own pictures, nothing else from your library. Renaming the page keeps the link; deleting or locking it ends the link, and *Stop* ends it at any time. The same window lists every page you have shared.
 
 If more people use your Verso, the *Share* window also lists them and their groups. Pick *Can read* or *Can edit* for each: they find the page under *Shared with you*, and those who can edit change the same page you see. The owner and the admins add people under their name at the top > *People and groups*: each gets an email with a link to pick a password.
 
@@ -510,15 +510,17 @@ The link only works for others when your Verso can be reached from the internet.
 # Your Verso, your way
 
 - *View* at the top picks the look, its second colour, the typeface and light or dark. The typeface stays the same when you change the look; each look mixes the colour its own way and remembers it.
-- *View* sets the text size and which bars you see: the top bar, the formatting buttons, the pane titles, the status bar, the pages sidebar and the scroll bars. *Hide all* ([kbd: Ctrl+Shift+H]) leaves only your text and the preview; [kbd: Ctrl+Shift+A] brings everything back. In *Side by side*, the text and the preview scroll together (switch it off under *View*).
-- *Extensions* adds more looks (Manuscript, Letterpress) and tools: *AI* helps you write and answers questions about your notes; *Sync* keeps the folders and pages you choose the same on your devices: pair them, press *Choose…*, or right-click a page or folder. You find it under *Library* (desktop: in the menu bar).
+- *View* sets the text size and which bars you see: the top bar, the formatting buttons, the pane titles, the status bar, the pages sidebar and the scroll bars. *Hide all* ([kbd: Ctrl+Shift+H]) leaves only your text and the preview; [kbd: Ctrl+Shift+A] brings everything back. In *Side by side*, the text and the preview scroll together (switch it off in *Preferences*).
+- *Extensions* adds more looks (Manuscript, Letterpress) and tools: *AI* helps you write and answers questions about your notes; *Sync* keeps the folders and pages you choose the same on your devices: pair them, press *Choose…*, or right-click a page or folder (a new page in a folder that syncs goes along, anywhere else it stays on this device until you tick it); *Draw* is for a pen, a finger or the mouse: *New handwritten note* in the *+* menu gives you a page to write on by hand, and the *Draw* button (or `/draw`) puts a drawing in a typed page (double-click it to change it). Both have a pen, a highlighter, shapes (also *Solid*), an eraser, a *Hand* to move the paper, *Select* (draw a loop round something, or tap it, to move, resize, recolour, copy or delete it) and zoom (Ctrl and the wheel, or two fingers). In a handwritten note *Add PDF or picture* gives you something to write on. You find it under *Library* (desktop: in the menu bar).
 - In the web app, the round button at the top right is you: sign-in settings, people, Sync and signing out. Set up sign-in there to put Verso behind a password, with an authenticator app, an emailed code or a passkey as a second step.
+- *Preferences* (under *Library* and *File*, or [kbd: Ctrl+,]) holds what you choose once: saving by itself, suggestions while typing, pasting, and when the Bin clears itself. In the desktop app also whether Verso starts with the computer and looks for updates. Those last ones, and clearing the Bin, are off until you choose them.
 - Right-click almost anything (a page, a folder, the text, the preview, a bar) for what you can do with it. [kbd: Shift]-right-click in the text gives the browser's own menu with spelling suggestions.
-- Rest the mouse on a setting, or [kbd: Tab] to it, and a bubble says what it does. Labels with *ⓘ* have more to say.
+- Rest the mouse on an icon, or [kbd: Tab] to it, to read what it is for. In menus and windows the *ⓘ* beside a setting explains it.
+- The icons under the page list are for new things and to-dos and, on the right, for the page you have open: saved or not, rename, *History*, *Lock* and *Share*. While the page list is hidden, those of the page are at the end of the row with its name. *About Verso* (under *Library* and *Help*) says which version you have.
 
 # Importing
 
-*Import* in the sidebar brings in notes from other apps. Pick files, a whole folder, or a `.zip`:
+*Import notes…*, under *Export or import*, brings in notes from other apps. Pick files, a whole folder, or a `.zip`:
 
 - **Obsidian**: the vault folder (or a `.zip` of it). Folders, `[[links]]`, pictures (`![[photo.png]]`) and tags come across.
 - **Notion**: *Export* > *Markdown & CSV* gives a `.zip`. Pages, sub-pages, links and pictures come across; databases become tables, and Notion's long ID numbers are taken off the names.
@@ -542,10 +544,11 @@ table: Shortcuts | compact
   [kbd: Ctrl+F] / [kbd: Ctrl+H] | Find / find and replace (Enter: next, Shift+Enter: previous, Esc: close)
   [kbd: Ctrl+Shift+K] | Change all occurrences of the word or selection
   [kbd: Ctrl+Shift+V] | Paste as plain text
+  [kbd: Ctrl+,] | Preferences
   [kbd: Ctrl] and the backslash key | Show / hide the pages sidebar
   [kbd: Ctrl+Shift+H] / [kbd: Ctrl+Shift+A] | Hide all bars / show them all again
   [kbd: Ctrl+Space] | Suggestion list now: languages after `code:`, otherwise words from this page
-  [kbd: Tab] in a suggestion list | Put the highlighted suggestion in (Enter too, except for words: there Enter starts a new line unless you chose one with the arrows). Switch each kind on or off under *Suggestions* below the editor.
+  [kbd: Tab] in a suggestion list | Put the highlighted suggestion in (Enter too, except for words: there Enter starts a new line unless you chose one with the arrows). Switch each kind on or off in *Preferences*.
   `(` `[` `{` `"` `'` and backtick | Add their closing partner. Type the closer to step over it; Backspace removes an empty pair. With text selected they wrap it.
 
 # Exporting

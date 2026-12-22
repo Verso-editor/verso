@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('desktop', {
   saveFile: (filename, text) => ipcRenderer.invoke('save-file', { filename, text }),   // HTML / .verso export
   openExported: file => ipcRenderer.invoke('open-exported', file),   // '' when it opened, else the error
   setViewState: state => ipcRenderer.send('view-state', state),   // View menu ticks + menu bar shown/hidden
+  prefs: () => ipcRenderer.invoke('prefs'),   // Preferences: { autostart, updates, titlebar }, only what this system can do
+  setPref: (id, on) => ipcRenderer.invoke('set-pref', id, on),
   onCommand: fn => ipcRenderer.on('cmd', (e, id) => fn(id)),
   onLibraryChanged: fn => ipcRenderer.on('lib-changed', () => fn()),
   // the bundled AI helper is up (it starts with the window, so it can be a moment behind the page)

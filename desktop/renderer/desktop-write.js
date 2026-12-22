@@ -26,7 +26,7 @@
       if (/^(code|html|css)\s*:/.test(t)) { skipIndent = indent; return; }
       let m;
       if (i < 40 && (m = /^title\s*:\s*(.+)$/.exec(t)) && !out.length) out.push({ level: 0, text: m[1], line: i + 1 });
-      else if ((m = /^(#{1,6})\s+(.+?)\s*#*$/.exec(t))) out.push({ level: m[1].length, text: m[2].replace(/[*/_=~`]/g, ''), line: i + 1 });
+      else if ((m = /^(#{1,6})\s+(.+?)(?:\s+#+)?$/.exec(t))) out.push({ level: m[1].length, text: m[2].replace(/[*/_=~`]/g, ''), line: i + 1 });
     });
     return out;
   }

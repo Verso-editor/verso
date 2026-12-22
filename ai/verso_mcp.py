@@ -26,6 +26,8 @@ DEFAULT_PROTOCOL = "2025-06-18"
 MAX_READ = 60_000
 NAME_RE = re.compile(r"^[\w][\w .,()&'+-]{0,99}$")       # same rule as server.py valid_name
 DOCLINK_RE = re.compile(r"\[\[([^\]\n]*)\]\]")
+# a handwritten note: its strokes are only numbers, and the names of pictures under them say nothing (static/verso.js ink)
+INK_RE = re.compile(r"handwriting:\s+[\u2800-\u28ff]+(?:\n[ \t]+image:[^\n]*)*(?:\s+[\u2800-\u28ff]+)*")
 
 TOOLS = [
     {"name": "list_pages", "description": "List every page in the Verso library (name and folder).",
@@ -118,7 +120,7 @@ def call_tool(name: str, a: dict) -> tuple:
         p = page_path(a["name"])
         if not p.is_file():
             return f"no page named {a['name']!r}", True
-        text = read(p)
+        text = INK_RE.sub("(handwriting: can't be read here)", read(p))
         return (text if len(text) <= MAX_READ else text[:MAX_READ] + "\n[... page cut here ...]"), False
     if name == "backlinks":
         want = page_path(a["name"]).stem.casefold()

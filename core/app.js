@@ -22,6 +22,8 @@ const APP_CSP = "default-src 'self'; img-src * data: blob:; media-src * blob:; f
 const LOGIN_CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; "
   + "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const MEDIA_CSP = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self'";
+// an add-on's worker (Draw reads PDFs in one) has the rules of its own file: it may load its own parts, nothing else
+const EXT_CSP = "default-src 'none'; script-src 'self'; connect-src 'self'";
 const SAFE = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-cache' };
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -118,7 +120,7 @@ function makeApp({ store, api, ext = null, sync = null, shares = null, staticDir
       const at = p.indexOf('/', 5), id = at < 0 ? '' : p.slice(5, at);
       if (!ext.isInstalled(id)) return notFound();
       const f = inside(path.join(ext.dir, id), p.slice(at + 1));
-      return f ? fileAnswer(f, header) : notFound();
+      return f ? fileAnswer(f, header, { 'Content-Security-Policy': EXT_CSP }) : notFound();
     }
     if (p.startsWith('/static/')) {
       const rel = p.slice(8);

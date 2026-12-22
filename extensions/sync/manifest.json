@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "kind": "tool",
   "summary": "Keep the pages you choose the same on your devices",
-  "description": "Pair your devices once with a code, then choose which folders and pages sync with each of them, or everything. They stay the same on both, at home or away, and a mark in the page list shows what has arrived. Devices talk to each other directly, encrypted end to end: the relay that connects them passes the data on but cannot read it. When a page was changed on two devices at once, the newer text wins and the other is kept in the page's History, so nothing is lost. Deleted pages go to the Bin on the other devices.",
+  "description": "Pair your devices once with a code, then choose which folders and pages sync with each of them. A new page syncs when it is in one of those folders; anywhere else it stays on the device until you tick it. They stay the same on both, at home or away, and a mark in the page list shows what has arrived. Devices talk to each other directly, encrypted end to end: the relay that connects them passes the data on but cannot read it. When a page was changed on two devices at once, the newer text wins and the other is kept in the page's History, so nothing is lost. Deleted pages go to the Bin on the other devices.",
   "author": "Verso",
   "icon": "⇅",
   "editorCss": [

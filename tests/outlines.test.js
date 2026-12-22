@@ -9,7 +9,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const APP = ['static/app.css', 'static/mobile.css', 'desktop/renderer/desktop.css', 'extensions/ai/ai.css',
-  'static/signin/signin.css', 'extensions/sync/sync.css', 'extensions/letterpress/app.css', 'extensions/manuscript/app.css'];
+  'static/signin/signin.css', 'extensions/sync/sync.css', 'extensions/draw/draw.css', 'extensions/letterpress/app.css', 'extensions/manuscript/app.css'];
 const DOC = ['static/verso.css', 'extensions/letterpress/doc.css', 'extensions/manuscript/doc.css'];
 
 // drawings and things that are lines by nature, not outlines

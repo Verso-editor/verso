@@ -99,6 +99,8 @@ class Relay extends EventEmitter {
 }
 
 // ------------------------------------------------------------------------------------- the agent
+/** Is a device's choice still the one of Verso 2.7 or older, that meant everything? */
+const old = d => !d.pick || d.pick.all === true;
 class Agent {
   constructor(dir, app = 'desktop') {
     const Store = loadStore();
@@ -140,10 +142,40 @@ class Agent {
     let relay = DEFAULT_RELAY;
     try { relay = relayBase(c.relay || DEFAULT_RELAY); } catch { relay = DEFAULT_RELAY; }
     const devices = (Array.isArray(c.devices) ? c.devices : []).filter(d => d && I.isDeviceId(d.id) && d.id !== this.identity.id)
-      .map(d => ({ id: d.id, name: cleanName(d.name) || 'Verso device', added: Number(d.added) || Date.now(), lastSync: Number(d.lastSync) || 0,
+      .map(d => { this.upgraded = this.upgraded || old(d); return { id: d.id, name: cleanName(d.name) || 'Verso device', added: Number(d.added) || Date.now(), lastSync: Number(d.lastSync) || 0,
         ...(d.renamed === true ? { renamed: true } : {}),      // named here: the device's own name no longer replaces it
-        pick: this.cleanPick(d.pick || { all: true }) }));    // paired before there was a choice: everything, as it was
+        pick: old(d) ? this.ticked(d.pick) : this.cleanPick(d.pick) }; });
     return { name, relay, devices, paused: c.paused === true };
+  }
+  /**
+   * The choice of Verso 2.7 and older for "everything", or from before there was a choice: every folder and page there
+   * is now gets a tick: a new page outside the ticked folders must not sync by itself.
+   * Pages the index still knows count as well: one deleted or renamed while Verso was closed has yet to be told.
+   */
+  ticked(pick) {
+    const { groups, docs } = this.known(), p = this.cleanPick({ ...pick, every: true });
+    P.setNew(p, false, groups, docs);
+    return p;
+  }
+  /** Take over an older choice when the app starts, also without the add-on: a page made or moved from then on is not one that was there. */
+  static upgrade(dir) {
+    let c;
+    try { c = JSON.parse(fs.readFileSync(path.join(dir, 'sync', 'config.json'), 'utf8')); } catch { return; }
+    if (!c || !Array.isArray(c.devices) || !c.devices.some(d => d && old(d))) return;
+    const a = new Agent(dir);
+    if (a.upgraded) a.writeConfig();
+  }
+  /** Every folder, and every page with its folder: { groups, docs }. Also pages the index (else: the one on the disk) still has that are gone. */
+  known(index) {
+    const { groups, docs } = this.store.loadGroups(), own = (o, k) => Object.prototype.hasOwnProperty.call(o, k), pages = {};
+    if (!index) try { index = JSON.parse(fs.readFileSync(path.join(this.dir, 'index.json'), 'utf8')) || {}; } catch { index = {}; }
+    const places = index.places || {};
+    for (const k of Object.keys(index.files || {})) {
+      const n = k.startsWith('docs/') && k.endsWith('.verso') ? k.slice(5, -6) : '';
+      if (this.Store.validName(n)) pages[n] = own(places, n) && typeof places[n].g === 'string' ? places[n].g : '';
+    }
+    for (const n of this.store.liveNames()) pages[n] = own(docs, n) ? docs[n] : '';
+    return { groups, docs: pages };
   }
   /** Take the settings from the disk as they are. `saved`: what the disk had then, to tell this app's changes from another's. */
   readConfig() {
@@ -226,6 +258,11 @@ class Agent {
   moved(m) {
     const runs = this.owner || this.alone;
     if (!this.owner) this.readConfig();
+    if (m.kind === 'move') {
+      const less = this.config.devices.filter(d => { const was = JSON.stringify(d.pick); P.pagesMoved(d.pick, m.names, m.group); return JSON.stringify(d.pick) !== was; });
+      if (!this.owner) { if (less.length) this.saveConfig(); } else for (const d of less) this.picked(d);
+      return;
+    }
     if (runs) {                                // first what else was renamed, by the choices as they were; nothing is sent before all is done
       if (m.kind === 'page') this.lib.renamed(m.from, m.to); else try { this.lib.scan(); } catch (e) { console.error('scan:', e.message); }
     }
@@ -317,6 +354,7 @@ class Agent {
   }
   becomeOwner() {
     this.readConfig();              // another app ran sync until now: its choices and its index are the newest
+    if (this.upgraded) { this.writeConfig(); this.upgraded = false; }      // now: pages made from here on are new
     this.lib = this.library();
     this.owner = true;
     this.other = null;
@@ -667,8 +705,18 @@ class Agent {
         const d = this.device(a.id);
         if (!d) throw new Error('No such device');
         if (!a.pick) throw new Error('Nothing was chosen');
-        if (a.base) P.merge(d.pick, this.cleanPick(a.base), this.cleanPick(a.pick));     // only what was changed in the window
-        else d.pick = { ...this.cleanPick(a.pick), ...(d.pick.gone ? { gone: d.pick.gone } : {}), ...(d.pick.went ? { went: d.pick.went } : {}) };
+        if ('all' in a.pick || (a.base && 'all' in a.base)) throw new Error('Verso was updated while this window was open. Reload the page and choose again.');
+        if (a.base) {                                                                    // only what was changed in the window
+          const base = this.cleanPick(a.base), next = this.cleanPick(a.pick);
+          // "new pages too" on or off: what the window did not show stays as it is as well, like a deleted page (one that was
+          // shared is still told, a private one is not named). Not when everything was ticked: then nothing is left out.
+          const all = next.every && ![...Object.values(next.folders), ...Object.values(next.pages)].includes(false);
+          if (!!base.every !== !!next.every && !!d.pick.every === !!base.every && !all) {
+            const { groups, docs } = this.known(this.owner ? this.lib.index : null);
+            P.setNew(d.pick, !!next.every, groups, docs);
+          }
+          P.merge(d.pick, base, next);
+        } else d.pick = { ...this.cleanPick(a.pick), ...(d.pick.gone ? { gone: d.pick.gone } : {}), ...(d.pick.went ? { went: d.pick.went } : {}) };
         this.picked(d);
         return this.state();
       }

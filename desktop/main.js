@@ -23,6 +23,7 @@ const { buildMenu, contextMenu, describe, runItem } = require('./menu');
 const { startHelper, helperDir } = require('./ai-helper');
 const lib = require('./library');
 const updates = require('./updates');
+const { makeAutostart } = require('./autostart');
 
 const IS_WIN = process.platform === 'win32';
 const PROFILE = process.env.VERSO_PROFILE || (IS_WIN ? path.join(app.getPath('appData'), 'Verso') : path.join(os.homedir(), 'Appdata', 'verso-desktop'));
@@ -43,6 +44,7 @@ const START = 'verso://app/';
 let store, ext, sync = null, win = null, watchers = [], aiHelper = null, aiShared = false;   // aiShared: an AI helper installed on its own was already running
 let view = { textSize: 'medium', bars: [] };   // the page's View state (preload setViewState)
 let upd = { auto: false, last: 0 };            // update-check settings (updates.json)
+const autostart = makeAutostart({ app, profile: PROFILE }); // Preferences > Start Verso with the computer (kept by the system)
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
@@ -60,7 +62,7 @@ function saveBounds() {
 
 // ------------------------------------------------------------- title bar
 // Verso's own title bar (default): the tabs sit in the window's title bar, like a web browser's, and the File,
-// Edit, View… menus in the row under it. View > Use the system title bar goes back to the usual frame + menu bar.
+// Edit, View… menus in the row under it. Preferences > Use the system title bar goes back to the usual frame + menu bar.
 // titlebar.json in the app state; read once at start (a window can't change its frame while open).
 const titleBarFile = () => path.join(app.getPath('userData'), 'titlebar.json');
 function loadTitleBar() {
@@ -171,7 +173,7 @@ ipcMain.handle('show-library', () => shell.openPath(store.dir));
 // The page draws the menus: it asks what is in them and says which item was picked. 'app' = File, Edit, View…
 // (Verso's own title bar), 'text' = the last right-click menu of a text box.
 let textMenu = null;
-ipcMain.handle('menu-items', () => { const m = Menu.getApplicationMenu(); return m ? describe(m) : []; });
+ipcMain.handle('menu-items', () => { setMenu(); const m = Menu.getApplicationMenu(); return m ? describe(m) : []; });
 ipcMain.on('menu-pick', (e, which, at, label) => {
   if (win && !win.isDestroyed()) runItem(which === 'text' ? textMenu : Menu.getApplicationMenu(), at, label, win);
 });
@@ -183,7 +185,6 @@ ipcMain.on('titlebar-colors', (e, color, symbolColor) => {
 });
 async function setSystemTitleBar(on) {
   try { fs.writeFileSync(titleBarFile(), JSON.stringify({ system: !!on })); } catch (e) { console.error('titlebar.json:', e.message); }
-  setMenu();
   const r = await dialog.showMessageBox(win, { type: 'question', title: 'Verso', message: 'Restart Verso to change the title bar?',
     detail: on ? 'The window gets your system’s usual title bar, with the menu bar under it.'
       : 'The tabs move into the title bar, and the menus take the row under it.',
@@ -270,6 +271,20 @@ ipcMain.on('view-state', (e, state) => {
   }
 });
 
+// The settings in Preferences that this process keeps (static/prefs.js); a missing one is not possible on this system.
+const PREFS = {
+  autostart: { get: () => autostart.isOn(), set: setAutostart, can: () => autostart.supported },
+  updates: { get: () => upd.auto, set: setAutoUpdates },
+  titlebar: { get: () => loadTitleBar() === 'system', set: setSystemTitleBar },
+};
+const prefs = () => Object.fromEntries(Object.entries(PREFS).filter(([, p]) => !p.can || p.can()).map(([id, p]) => [id, p.get()]));
+ipcMain.handle('prefs', prefs);
+ipcMain.handle('set-pref', async (e, id, on) => {
+  const p = Object.hasOwn(PREFS, id) && PREFS[id];
+  if (p && typeof on === 'boolean' && (!p.can || p.can())) await p.set(on);
+  return prefs();                        // what counts now: the system may have refused
+});
+
 // the close handler listens with once(); these keep a stray reply harmless
 ipcMain.on('flushed', () => {});
 ipcMain.on('flush-asking', () => {});
@@ -277,8 +292,7 @@ ipcMain.on('flush-asking', () => {});
 // ---------------------------------------------------------------- the menu
 function setMenu() {
   Menu.setApplicationMenu(buildMenu(id => send('cmd', id), view, {
-    changeLibrary, checkUpdates: () => checkUpdates(true), autoUpdates: upd.auto, setAutoUpdates,
-    systemTitleBar: loadTitleBar() === 'system', setSystemTitleBar,
+    changeLibrary, checkUpdates: () => checkUpdates(true),
   }));
 }
 
@@ -441,8 +455,13 @@ async function checkUpdates(manual) {
 function setAutoUpdates(on) {
   upd.auto = !!on;
   try { updates.saveSettings(PROFILE, upd); } catch (e) { console.error('updates.json:', e.message); }
-  setMenu();
   if (upd.auto && updates.dueAtStart(upd)) checkUpdates(false);
+}
+
+function setAutostart(on) {
+  try { autostart.set(on); } catch (e) {
+    dialog.showMessageBox(win, { type: 'warning', message: on ? 'Verso could not be set to start with the computer' : 'Verso could not be taken off the start-up list', detail: `${cap(e.message)}.` });
+  }
 }
 
 // ------------------------------------------------------------------- boot
@@ -450,6 +469,7 @@ app.whenReady().then(() => {
   const dir = libraryAtStart();
   if (dir === false) return app.exit(0);
   upd = updates.loadSettings(PROFILE);
+  try { autostart.repair(); } catch (e) { console.error('autostart:', e.message); }
   try { store = new Store(dir); } catch (e) {
     // e.g. the folder became read-only: say so, and use the standard folder this time (the choice is kept)
     if (!dir) throw e;
@@ -471,6 +491,10 @@ app.whenReady().then(() => {
     onReady: () => send('ai-ready'),   // a page that loads later finds it by itself (extensions/ai/ai.js)
     onShared: () => { aiShared = true; },
   }).then(h => { aiHelper = h; }, e => console.error('AI helper:', e.message));
+  // the Bin may clear itself (Preferences, off until chosen): a minute after the start, then every hour
+  const clearBin = () => { try { if (store.clearOldBin()) send('lib-changed'); } catch (e) { console.error('bin:', e.message); } };
+  setTimeout(clearBin, 60000).unref();
+  setInterval(clearBin, 3600000).unref();
   // the start-up update check: only when the user turned it on, at most once a day, never in tests
   if (updates.dueAtStart(upd) && !process.env.VERSO_SAVE_TO) setTimeout(() => checkUpdates(false), 8000).unref();
 });

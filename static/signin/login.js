@@ -46,6 +46,17 @@
     });
   });
 
+  // Opened from another app, a link or the home screen, the browser leaves the (SameSite=Strict) cookie out of that first
+  // request, so a signed-in device lands here too. Asked from this page the cookie does go along: then open Verso.
+  (async () => {
+    const KEY = 'verso.reopened', last = +sessionStorage.getItem(KEY) || 0;
+    if (location.hash.startsWith('#invite=') || Date.now() - last < 10000) return;      // never round in circles
+    const s = await (await fetch('/api/auth/state')).json();
+    if (!s.signedIn || st.busy || st.ticket) return;
+    sessionStorage.setItem(KEY, Date.now());
+    done();
+  })().catch(() => { /* no answer: the form is there */ });
+
   function second(r) {
     const ways = [...r.methods, ...(r.backup ? ['backup'] : [])];
     $('pwForm').hidden = true;

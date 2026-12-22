@@ -62,6 +62,16 @@ test('backups on disk: written and read one entry at a time, readable by Python,
   assert.throws(() => readZip(path.join(d, 'x.zip')), /not a zip/);
 });
 
+// regression: replacing a word in all pages broke the pictures of a handwritten note, 2026-12-22
+test('replace leaves the pictures of a handwritten note alone, and changes the words around it', () => {
+  const { call } = client(tmp()), { ink } = require('../static/verso.js');
+  const block = ink.write({ paper: 'plain', w: 1000, h: 1400, pics: [{ name: 'report-page-1.webp', page: true, x: 0, y: 0, w: 1000, h: 1414 }], strokes: [{ tool: 'pen', size: 4, color: '#1f2937', pts: [1, 2, 5] }] });
+  call('PUT', '/api/docs/Inky', `title: A page\n${block}\n\nThe page after\n`);
+  const r = call('POST', '/api/replace', { find: 'page', replace: 'sheet', names: ['Inky'] }).data;
+  assert.equal(r.total, 2);
+  assert.equal(String(call('GET', '/api/docs/Inky').data), `title: A sheet\n${block}\n\nThe sheet after\n`);
+});
+
 test('locked pages: found by name only, left out of to-dos, links and replace; their pictures are never "surely unused"', () => {
   const d = tmp(), { call } = client(d);
   call('PUT', '/api/docs/Diary', LOCKED);
@@ -193,10 +203,108 @@ test('phone version: the home-screen manifest and icons are served, and the desk
   for (const f of ['manifest.webmanifest', 'apple-touch-icon.png', 'mobile.css', 'mobile.js']) assert.ok(html.includes('/static/' + f), f);
   const install = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'install.sh'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'desktop', 'package.json'), 'utf8'));
+  assert.ok(html.includes(`<meta name="verso-version" content="${pkg.version}">`), 'About Verso says the version of the desktop app');
   const shared = pkg.build.files.find(f => f.from === '../static').filter;
   for (const f of new Set(html.match(/\/static\/[^"]+/g).map(s => s.slice(8)))) {
     const top = f.split('/')[0];
     assert.ok(new RegExp(`[ (]${top.replace('.', '\\.')}[ )"]`).test(install), 'install.sh copies ' + f);
     assert.ok(shared.includes(top) || shared.includes(top + '/**'), 'package.json build.files has ' + f);
   }
+});
+
+// 2026-12-22: the Bin can clear itself after a number of days
+test('the Bin clears itself: off until chosen, never within a day of the choice, and by the last sign of life', () => {
+  const dir = tmp(), { store, call } = client(dir), DAY = 86400000, now = Date.now();
+  const bin = () => call('GET', '/api/trash').data;
+  for (const n of ['Old', 'Old twice', 'Listed long ago']) { call('PUT', `/api/docs/${n}`, 'x'); call('PUT', `/api/docs/${n}`, 'changed'); store.snapshot(n, Buffer.from('x'), 'auto'); call('DELETE', `/api/docs/${n}`); }
+  call('PUT', '/api/docs/Old twice', 'a new page with that name');
+  fs.writeFileSync(path.join(dir, 'trash', 'media', 'pic.png'), 'p');
+  assert.strictEqual(store.clearOldBin(now + 5000 * DAY), 0, 'off');
+  assert.strictEqual(bin().days, 0);
+  assert.ok(!('goes' in bin().items[0]));
+  for (const days of [1, -7, '7', null, 1e9]) assert.strictEqual(call('POST', '/api/trash', { action: 'keep', days }).status, 400, String(days));
+
+  assert.deepStrictEqual(call('POST', '/api/trash', { action: 'keep', days: 7 }).data, { ok: true, days: 7 });
+  const since = JSON.parse(fs.readFileSync(path.join(dir, 'bin.json'), 'utf8')).since;
+  call('POST', '/api/trash', { action: 'keep', days: 7 });
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'bin.json'), 'utf8')).since, since, 'the same choice again does not start over');
+  // the list is wrong or missing (it syncs, it can be damaged), and the file itself was last written years ago: still not old
+  const idx = store.loadTrashIndex(), id = Object.keys(idx).find(k => k.startsWith('Listed'));
+  idx[id].deleted = 1000; fs.writeFileSync(path.join(dir, 'trash', 'index.json'), JSON.stringify(idx));
+  for (const f of ['pic.png']) fs.utimesSync(path.join(dir, 'trash', 'media', f), 1000, 1000);
+  assert.strictEqual(store.clearOldBin(now + 6 * DAY), 0);
+  assert.ok(bin().items.every(i => i.goes * 1000 > now + 6.9 * DAY));
+  // a clock that was wrong when it was deleted: waits, never early
+  idx[Object.keys(idx).find(k => k.startsWith('Old ('))].deleted = (now + 20 * DAY) / 1000; fs.writeFileSync(path.join(dir, 'trash', 'index.json'), JSON.stringify(idx));
+
+  assert.strictEqual(store.clearOldBin(now + 8 * DAY), 3);
+  assert.deepStrictEqual(bin().items.map(i => i.name), ['Old']);
+  assert.ok(!fs.existsSync(path.join(dir, 'history', 'Listed long ago')), 'its History goes along');
+  assert.ok(fs.existsSync(path.join(dir, 'history', 'Old twice')), 'but not that of a page with the same name');
+  assert.ok(store.exists('Old twice'));
+  assert.deepStrictEqual(Object.keys(store.loadTrashIndex()), [bin().items[0].id]);
+  assert.strictEqual(store.clearOldBin(now + 28 * DAY), 1);
+
+  // chosen today with old things in the Bin: a day to look first
+  fs.writeFileSync(path.join(dir, 'bin.json'), JSON.stringify({ days: 7, since: now + 100 * DAY }));
+  call('PUT', '/api/docs/Later', 'x'); call('DELETE', '/api/docs/Later');
+  assert.strictEqual(store.clearOldBin(now + 100.9 * DAY), 0);
+  for (const bad of ['{', '[]', 'null', '{"days":7}', '{"days":1,"since":5}', '{"days":7,"since":"1"}', '{"days":7,"since":-1}']) {
+    fs.writeFileSync(path.join(dir, 'bin.json'), bad);
+    assert.strictEqual(store.clearOldBin(now + 5000 * DAY), 0, bad);
+  }
+  assert.strictEqual(call('POST', '/api/trash', { action: 'keep', days: 0 }).data.days, 0);
+});
+
+test('the Bin of each person clears by their own choice; not of someone who is paused', () => {
+  const { makePeople } = require('../core/people'), dir = tmp(), DAY = 86400000, A = 'u' + 'a'.repeat(12), B = 'u' + 'b'.repeat(12), C = 'u' + 'c'.repeat(12), R = 'u' + 'd'.repeat(12);
+  const person = (name, disabled = false) => ({ name, disabled, role: 'member', perms: ['write'], groups: [] });
+  fs.writeFileSync(path.join(dir, 'users.json'), JSON.stringify({ owner: 'o', groups: {}, users: { [A]: person('a'), [B]: person('b'), [C]: person('c', true) } }));
+  const people = makePeople({ dir, verso: null, openLibrary: (uid, d) => ({ store: new Store(d), shares: null, app: null }) });
+  const long = JSON.stringify({ days: 7, since: Date.now() - 100 * DAY }), libs = {};
+  const users = JSON.parse(fs.readFileSync(path.join(dir, 'users.json'), 'utf8'));
+  users.users[R] = { ...person('r'), perms: [] };             // may only read by now: could not change the setting or restore any more
+  fs.writeFileSync(path.join(dir, 'users.json'), JSON.stringify(users));
+  for (const [uid, d] of [['owner', dir], [A, path.join(dir, 'users', A)], [C, path.join(dir, 'users', C)], [R, path.join(dir, 'users', R)]]) {
+    libs[uid] = new Store(d);
+    fs.writeFileSync(libs[uid].docPath('Page'), 'x'); libs[uid].trashDoc('Page');
+    if (uid !== 'owner') fs.writeFileSync(path.join(d, 'bin.json'), long);
+  }
+  const real = Date.now;
+  try { Date.now = () => real() + 30 * DAY; people.clearBins(); } finally { Date.now = real; }
+  assert.deepStrictEqual(Object.values(libs).map(l => l.trashItems().length), [1, 0, 1, 1]);      // the owner chose nothing, C is paused, R may not change pages
+  assert.ok(!fs.existsSync(path.join(dir, 'users', B)), 'no folder is made for someone who never came');
+});
+
+test('a Bin item that can not be deleted does not keep the others, or leave their History behind', () => {
+  const dir = tmp(), { store, call } = client(dir), DAY = 86400000;
+  for (const n of ['A', 'Z']) { call('PUT', `/api/docs/${n}`, 'x'); store.snapshot(n, Buffer.from('old'), 'auto'); call('DELETE', `/api/docs/${n}`); }
+  const stuck = path.join(dir, 'trash', 'M (20200101-000000).verso');
+  fs.mkdirSync(stuck);                                         // stands for a file another program holds
+  store.setBinClearing(7);
+  assert.strictEqual(store.clearOldBin(Date.now() + 30 * DAY), 2);
+  assert.deepStrictEqual(store.trashItems().map(i => i.name), ['M']);
+  assert.deepStrictEqual(fs.readdirSync(path.join(dir, 'history')), []);
+  assert.strictEqual(call('POST', '/api/trash', { action: 'empty' }).status, 500, 'by hand: said, not hidden');
+});
+
+// review 2026-12-22: the Bin clearing itself on one device took the History of a page restored on another, offline one
+test('with Sync, a page the Bin cleared by itself keeps its History 30 days more, in case it comes back', () => {
+  const dir = tmp(), { store, call } = client(dir), DAY = 86400000, now = Date.now(), has = n => fs.existsSync(path.join(dir, 'history', n));
+  fs.mkdirSync(path.join(dir, 'sync'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'sync', 'config.json'), JSON.stringify({ devices: [{ id: 'X', name: 'phone' }] }));
+  for (const n of ['Back', 'Gone', 'constructor']) { call('PUT', `/api/docs/${n}`, 'x'); store.snapshot(n, Buffer.from('old'), 'auto'); call('DELETE', `/api/docs/${n}`); }
+  store.setBinClearing(7);
+  assert.strictEqual(store.clearOldBin(now + 10 * DAY), 3);
+  assert.ok(has('Back') && has('Gone') && has('constructor'));
+  store.setBinClearing(0);                                     // switched off meanwhile: what went still loses its History
+  call('PUT', '/api/docs/Back', 'restored on the other device');
+  assert.strictEqual(store.clearOldBin(now + 39 * DAY), 0);
+  assert.ok(has('Gone'), 'not yet');
+  store.clearOldBin(now + 41 * DAY);
+  assert.deepStrictEqual([has('Back'), has('Gone'), has('constructor')], [true, false, false]);
+  assert.deepStrictEqual(store.binClearing().history, {});
+  call('DELETE', '/api/docs/Back');                            // by hand it goes at once, as before
+  call('POST', '/api/trash', { action: 'empty' });
+  assert.ok(!has('Back'));
 });

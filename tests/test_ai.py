@@ -362,6 +362,14 @@ class Mcp(unittest.TestCase):
     def tool(self, n, tool_name, **args):
         return {"jsonrpc": "2.0", "id": n, "method": "tools/call", "params": {"name": tool_name, "arguments": args}}
 
+    def test_a_note_with_pictures_gives_no_strokes(self):
+        # regression: the picture lines under a note's first line let all its strokes through, 2026-12-22
+        sys.path.insert(0, str(AI))
+        import verso_mcp
+        pics = "  image: report-page-1.webp | page | 0 0 1000 1414\n  image: cat.png | 40 50 600 400\n"
+        text = "title: A\nhandwriting: \u2801\u2890\u280f\u28f0\n" + pics + "  \u2800\u2804\u281f\n  \u2800\u2805\n\nTyped after.\n"
+        self.assertEqual(verso_mcp.INK_RE.sub("(ink)", text), "title: A\n(ink)\n\nTyped after.\n")
+
     def test_pages_are_found_with_the_wide_at_too(self):
         # regression: Claude gets a question with a wide @ (engine.py stand_in) and searches with it, 2026-12-22
         with tempfile.TemporaryDirectory() as d:
