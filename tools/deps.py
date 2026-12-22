@@ -4,6 +4,10 @@ packages (requirements.txt), PDF.js (extensions/draw/vendor/pdfjs) and the image
 
   tools/deps.py check             what is behind, changes nothing
   tools/deps.py update            write the newer versions into those files; run the tests afterwards
+  tools/deps.py release WHAT      after an update that changes nothing else: the next version number (2.9.1 -> 2.9.2) and its changelog
+                                  entry; WHAT = the lines `update` printed
+  tools/deps.py proof OLD NEW     is NEW (a folder with Verso) exactly OLD with newer libraries, and perhaps such a version? Prints the files
+                                  that hold nothing but public library data; exit 1 and the reason when anything else changed
   tools/deps.py electron FOLDER   unpack the Electron that desktop/package-lock.json names (checked), for tests without npm
 
 Rules: only versions that have been out for 3 days (a bad release is usually pulled by then), never a new major version of
@@ -274,6 +278,120 @@ def images(root, now, write):
     return said
 
 
+# ------------------------------------------------------------------------------- a version with only newer libraries
+def release(root, said, today):
+    """Raise the last part of the version everywhere it stands, and say in the changelog what is newer. Returns the version."""
+    pkg = root / "desktop/package.json"
+    have = json.loads(pkg.read_text())["version"]
+    major, minor, patch = number(have)
+    to = f"{major}.{minor}.{patch + 1}"
+    for name, times in (("desktop/package.json", 1), ("desktop/package-lock.json", 2)):
+        text = (root / name).read_text()
+        (root / name).write_text(text.replace(f'"version": "{have}"', f'"version": "{to}"', times))
+    page, log = root / "static/index.html", root / "CHANGELOG.md"
+    page.write_text(page.read_text().replace(VERSION_META % have, VERSION_META % to))
+    what = "; ".join(x.replace(" -> ", " to ") for x in said if x.strip() and not x.startswith("BY HAND")) or "smaller packages"
+    text = log.read_text()
+    at = text.index("\n## ") + 1
+    log.write_text(f"{text[:at]}## {to} - {today}\n\n- Security and upkeep: newer versions of the libraries Verso is built on ({what}). "
+                   f"They passed all of Verso's tests. Verso itself did not change.\n\n{text[at:]}")
+    return to
+
+
+VERSION_META = '<meta name="verso-version" content="%s">'
+
+
+def proof(old, new):
+    """Raises SystemExit unless `new` is `old` with newer libraries, with the same version or the next one. Returns the files made of public library data only."""
+    old, new = Path(old), Path(new)
+    def files(root):
+        return {p.relative_to(root).as_posix(): p for p in root.rglob("*") if p.is_symlink() or not p.is_dir()}
+    a, b = files(old), files(new)
+    if any(p.is_symlink() for p in (*a.values(), *b.values())):       # Verso has none; one could point at a private file
+        raise SystemExit("there is a link among the files")
+    changed = {n for n in {*a, *b} if n not in a or n not in b or a[n].read_bytes() != b[n].read_bytes()}
+    texts = {n: (a[n].read_text(), b[n].read_text()) for n in changed if n in a and n in b and not n.startswith(PDFJS + "/")}
+    was, now = (json.loads((r / "desktop/package.json").read_text())["version"] for r in (old, new))
+    if now != was and number(now) != (*number(was)[:2], number(was)[2] + 1):
+        raise SystemExit(f"the version goes from {was} to {now}, not one step up")
+    proven = []
+    for name in sorted(changed):
+        if name.startswith(PDFJS + "/"):
+            continue
+        if name not in texts:
+            raise SystemExit(f"{name} is new or gone")
+        x, y = texts[name]
+        if name == "Containerfile":
+            same, public = masked(r"@sha256:[0-9a-f]{64}", x, y), True
+        elif name == "requirements.txt":
+            same, public = newer(r"(?m)==([0-9][0-9.]*) --hash=sha256:[0-9a-f]{64}$", x, y, same_major=False), True
+        elif name == "desktop/package.json":
+            same, public = newer(r'(?<="electron": )"([0-9.]+)"|(?<="electron-builder": )"([0-9.]+)"|(?<="version": )"([0-9.]+)"', x, y), False
+        elif name == "desktop/package-lock.json":
+            same, public = from_npm(x, y, json.loads((new / "desktop/package.json").read_text())), True
+        elif name == "static/index.html":
+            same, public = x.replace(VERSION_META % was, VERSION_META % now) == y, False
+        elif name == "CHANGELOG.md":        # one entry more, nothing else touched
+            at = x.index("\n## ") + 1
+            same, public = now != was and y.startswith(f"{x[:at]}## {now} - ") and y.endswith("\n\n" + x[at:]) and y[at:len(y) - len(x) + at].count("\n## ") == 0, False
+        else:
+            raise SystemExit(f"{name} changed, and that is not a library")
+        if not same:
+            raise SystemExit(f"{name}: more changed in it than library versions")
+        if public:
+            proven.append(name)
+    if any(n.startswith(PDFJS + "/") for n in changed):
+        proven += pdfjs_proof(old / PDFJS, new / PDFJS)
+    return proven
+
+
+def masked(pattern, x, y):
+    return re.sub(pattern, "*", x) == re.sub(pattern, "*", y)
+
+
+def newer(pattern, x, y, same_major=True):
+    """The same text but for the versions `pattern` finds, and none of those went back or (same_major) to a new major one."""
+    if not masked(pattern, x, y):
+        return False
+    pairs = [[number(next(g for g in m.groups() if g)) for m in pair] for pair in zip(re.finditer(pattern, x), re.finditer(pattern, y))]
+    return all(a and b and b >= a and (not same_major or a[0] == b[0]) for a, b in pairs)
+
+
+LOCK_FIELDS = {"version", "resolved", "integrity", "dev", "optional", "peer", "devOptional", "license", "dependencies", "optionalDependencies",
+               "peerDependencies", "peerDependenciesMeta", "engines", "os", "cpu", "libc", "bin", "funding", "deprecated", "hasInstallScript", "workspaces"}
+
+
+def from_npm(old, new, pkg):
+    """A lock file as npm writes it for this package.json: each package at its own address in the public registry, with nothing
+    unknown beside it; and each one that is new has the hash the registry gives for it."""
+    old, new = json.loads(old), json.loads(new)
+    had, has = old.pop("packages"), new.pop("packages")
+    root = has.pop("")
+    if {**old, "version": pkg["version"]} != new or root != {**had.pop(""), "version": pkg["version"], "devDependencies": pkg["devDependencies"]}:
+        return False
+    for path, v in has.items():
+        name = path.rpartition("node_modules/")[2]
+        if v.keys() - LOCK_FIELDS or v.get("resolved") != f"{NPM}/{name}/-/{name.rpartition('/')[2]}-{v['version']}.tgz":
+            return False
+        if v.get("integrity") != had.get(path, {}).get("integrity") and v.get("integrity") != get_json(f"{NPM}/{name}/{v['version']}")["dist"]["integrity"]:
+            return False
+    return True
+
+
+def pdfjs_proof(old, new):
+    """Every file of the PDF.js folder is the one in Mozilla's package, whose hash npm gives."""
+    said = r"pdfjs-dist (\S+)", r"sha512\s+(\S+)"
+    x, y = (old / "README.txt").read_text(), (new / "README.txt").read_text()
+    if not masked(r"pdfjs-dist [0-9.]+|sha512\s+\S{88}", x, y) or not newer(r"pdfjs-dist ([0-9.]+)", *(re.sub(r"sha512\s+\S{88}", "", t) for t in (x, y))):
+        raise SystemExit("PDF.js: its README says more than a newer version")
+    version, digest = (re.search(p, y)[1] for p in said)
+    want = pdfjs_files(npm_package("pdfjs-dist", version, "sha512-" + digest)[0]) or {}       # (stops when the hash is another)
+    have = {p.relative_to(new).as_posix(): p.read_bytes() for p in new.rglob("*") if p.is_file() and p.name != "README.txt"}
+    if have != want:
+        raise SystemExit("PDF.js: a file is not the one in Mozilla's package")
+    return [f"{PDFJS}/{n}" for n in sorted([*have, "README.txt"])]
+
+
 def electron(folder):
     """The Electron of package-lock.json: its npm package (sha512 from the lock file) lists the sha256 of the real download."""
     e = json.loads((ROOT / "desktop/package-lock.json").read_text())["packages"]["node_modules/electron"]
@@ -296,6 +414,12 @@ def electron(folder):
 def main(argv):
     if len(argv) == 2 and argv[0] == "electron":
         return electron(argv[1])
+    if len(argv) == 2 and argv[0] == "release":
+        print(release(ROOT, argv[1].splitlines(), datetime.date.today().isoformat()))
+        return 0
+    if len(argv) == 3 and argv[0] == "proof":
+        print("\n".join(proof(argv[1], argv[2])))
+        return 0
     if argv not in (["check"], ["update"]):
         print(__doc__.strip())
         return 2
