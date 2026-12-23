@@ -184,11 +184,11 @@ code (`archmap.py`); this part is written by hand.
 
 ### verso/extensions/letterpress/
 - `extensions/letterpress/app.css` (32 lines): Letterpress look for the Verso editor. Tokens only (see the rule at the top of static/app.css):
-- `extensions/letterpress/doc.css` (83 lines): Letterpress look for Verso documents (preview + exports). An add-on: installed from the Store.
+- `extensions/letterpress/doc.css` (82 lines): Letterpress look for Verso documents (preview + exports). An add-on: installed from the Store.
 
 ### verso/extensions/manuscript/
 - `extensions/manuscript/app.css` (35 lines): Manuscript look for the Verso editor. Tokens only (see the rule at the top of static/app.css):
-- `extensions/manuscript/doc.css` (87 lines): Manuscript look for Verso documents (preview + exports). An add-on: installed from the Store.
+- `extensions/manuscript/doc.css` (86 lines): Manuscript look for Verso documents (preview + exports). An add-on: installed from the Store.
 
 ### verso/extensions/sync/
 - `extensions/sync/sync.css` (69 lines): Sync add-on: the top-bar button and the Sync dialog (sync.js). Tokens only, so every look skins it;
@@ -268,7 +268,7 @@ code (`archmap.py`); this part is written by hand.
 - `static/tools.js` (411 lines): Verso tools (2026-12-18, the user's to-do list): built on window.VersoApp (app.js), like the desktop layer.
   $, el, loadTodos, drawTodos, openTodos, goTo, lineRe, tick, tableNodes, indentOf, tableSource, cells, cellText, openGrid, drawGrid, gridTools, snapshot, remember, undoRedo, focusCell, gridKey, gridAction, saveGrid, tableIndex, isOn, inCode
 - `static/verso.css` (389 lines): Verso document themes - used by the live preview and by exported pages.
-- `static/verso.js` (2124 lines): Verso - a friendly document language that renders to HTML.
+- `static/verso.js` (2127 lines): Verso - a friendly document language that renders to HTML.
   esc, isBound, cls, slugify, plain, safeUrl, safeColor, cssLength, matchBracket, splitPipes, options, toLines, takeBody, dedent, isBlockStart, n1, inkChars, inkPut, inkGet, inkPack, inkUnpack, inkHead, inkPic, inkWrite, inkPage, inkWidth, inkLines, inkPaper, inkBounds, inkGroup, inkPics, inkInside, inkEnd, inkHigh, inkTouch, inkSvg, inkPhotos, drawn, uniqueId, parseBlocks (+79 more)
 - `static/zip.js` (116 lines): Verso zip - a small .zip writer and reader, for Word (.docx) export in the editor and for library
   crc32, utf8, bytesOf, dosTime, zip, unzip
@@ -331,7 +331,7 @@ code (`archmap.py`); this part is written by hand.
   PeopleTest{setUp, tearDown, wipe, people, use, info, add, put, get, share, with_me, test_everyone_has_their_own_library, test_only_the_owner_manages, test_permissions_from_the_person_and_their_groups, test_sharing_pages, +24}
 - `tests/test_server.py` (786 lines): Server tests: python3 -m unittest discover -s tests
   tuned{}, ServerTest{setUpClass, tearDownClass, req, test_doc_lifecycle, test_bin_restore_never_uses_a_path_from_the_bin_list, test_tags_pins_and_todos, test_backup_and_restore, test_restore_brings_back_page_history, test_restore_refuses_bad_zips, test_restore_damaged_case_and_old_dates, test_rename_conflict, test_bad_names_rejected, test_windows_device_names_rejected, test_case_only_rename_keeps_history, test_writes_need_header, +21}, ExtensionsTest{setUp, ext, page, test_catalog_lists_looks_and_ai, test_install_and_remove, test_tool_scripts_go_after_app_js, test_refusals, test_corrupt_state_file, test_removed_from_catalog_is_ignored}, SyncApiTest{tearDownClass, ext, sync, test_lifecycle}, LegacyMigrationTest{test_moves_library_and_renames_files}
-- `tests/verso.test.js` (818 lines): Run: node --test tests/
+- `tests/verso.test.js` (848 lines): Run: node --test tests/
   html, inl, has, lacks, FUZZ_BASE, fuzzSeed, fuzzRuns, manifest, fams, unesc, rnd, pick, e, rnd, md, rnd, md, md, shown, rnd, im, rnd, st, read, read, read, lum, contrast, read, rgb, lum, hex, contrast, lab
 - `tests/voice.test.js` (201 lines): The Voice add-on without a page: its arithmetic (extensions/voice/sound.js) and the speech models (core/voice.js).
   loud, p, el, tmp, site, post, said, settled, get

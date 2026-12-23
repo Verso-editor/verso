@@ -3,6 +3,11 @@
 What changed in Verso (called Plume before 2026-12-16), newest first. From 2.1.0 on, entries go by
 version and date; older entries go by the date the change was made (those changes are in v2.0.0).
 
+## 2.12.1 - 2026-12-23
+
+- Fixed: in the *Letterpress* and *Manuscript* looks, a box such as `warning: Wet paint` also showed the word **Warning** (or Note, Tip, Info…), which you never typed. So did a box with only text under it, in every look. A box now holds only your own words, in every look; its colour and icon say what kind it is, and a screen reader still says it.
+- Security: a link with a hidden character in it could get past the check that stops links from running a script, for example in a page you exported and opened in a browser. Such links now do nothing, also in a page exported as Markdown, and `embed:` no longer takes a page written out as `data:`.
+
 ## 2.12.0 - 2026-12-23
 
 - New: **deleting a folder asks what happens to what is in it**. Keep it, and it moves up one level as before, or delete it too: the pages go to the bin. *Undo* in the message brings back the folder, the folders in it and all its pages. The menu now says *Delete folder…*, the same word as for a page.

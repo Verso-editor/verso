@@ -48,13 +48,12 @@
 .theme-manuscript h2 { font-size: 1.18em; font-style: italic; font-weight: 500; }
 .theme-manuscript h3 { font-variant: small-caps; letter-spacing: .05em; font-weight: 600; }
 /* every box gets a light wash of its own colour (note: yellow, like its icon) */
-.theme-manuscript .callout { --wash: var(--ic, var(--c)); display: grid; grid-template-columns: 1.05em 4.6em 1fr; gap: 0 .55em; padding: .6em .85em;
+.theme-manuscript .callout { --wash: var(--ic, var(--c)); display: flex; gap: .55em; padding: .6em .85em;
   background: color-mix(in srgb, var(--wash) 14%, var(--bg));
   -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .theme-manuscript.mode-dark .callout { background: color-mix(in srgb, var(--wash) 13%, var(--bg)); }
 @media (prefers-color-scheme: dark) { .theme-manuscript.mode-auto .callout { background: color-mix(in srgb, var(--wash) 13%, var(--bg)); } }
-.theme-manuscript .callout-icon { order: -1; margin-top: .3em; }
-.theme-manuscript .callout::before { content: var(--label); font-variant: small-caps; letter-spacing: .06em; color: var(--c); font-weight: 600; }
+.theme-manuscript .callout-icon { margin-top: .3em; }
 .theme-manuscript .callout:not(:has(.callout-title)) .callout-body { font-style: italic; }
 .theme-manuscript .callout-title { font-weight: 600; }
 .theme-manuscript .card-title { font-variant: small-caps; letter-spacing: .05em; font-weight: 600; color: var(--accent); font-size: 1.05em; }

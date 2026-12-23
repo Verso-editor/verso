@@ -53,7 +53,6 @@
 @media (prefers-color-scheme: dark) { .theme-letterpress.mode-auto .callout { background: color-mix(in srgb, var(--wash) 15%, var(--bg)); } }
 .theme-letterpress .callout-icon { width: 1.15em; height: 1.15em; margin-top: .2em; }
 .theme-letterpress .callout-title { font: 900 1.05em var(--display); }
-.theme-letterpress .callout:not(:has(.callout-title)) .callout-body > p:first-child::before { content: var(--label) ". "; font-weight: 800; }
 .theme-letterpress .card-title { font: 900 1.2em var(--display); letter-spacing: -.02em; }
 .theme-letterpress .card-body p { font-size: .92em; }
 .theme-letterpress caption { font: 900 1em var(--display); }

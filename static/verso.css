@@ -146,12 +146,12 @@ body.verso-page.verso-preview { background: var(--bg); background-image: none; }
 .verso blockquote.big-quote p { margin: 0; }
 .verso blockquote.big-quote cite { margin-top: .5em; color: var(--muted); }
 
-/* callouts: every type carries a label (used by the themes) */
+/* callouts: every type has a colour and an icon; a box holds only the words that were typed */
 .verso .callout { --c: var(--blue); margin: 1.3em 0; }
-.verso .callout-note { --c: var(--gray); --label: "Note"; } .verso .callout-tip { --c: var(--tip); --label: "Tip"; }
-.verso .callout-info { --c: var(--blue); --label: "Info"; } .verso .callout-warning { --c: var(--orange); --label: "Warning"; }
-.verso .callout-danger { --c: var(--red); --label: "Danger"; } .verso .callout-success { --c: var(--green); --label: "Done"; }
-.verso .callout-question { --c: var(--purple); --label: "Question"; }
+.verso .callout-note { --c: var(--gray); } .verso .callout-tip { --c: var(--tip); }
+.verso .callout-info { --c: var(--blue); } .verso .callout-warning { --c: var(--orange); }
+.verso .callout-danger { --c: var(--red); } .verso .callout-success { --c: var(--green); }
+.verso .callout-question { --c: var(--purple); }
 /* tip is a darker green than success/done (2026-12-16, user: "same as success"): darker = towards black on paper,
    towards the page in dark mode, so it stays readable in both */
 .verso { --tip: color-mix(in srgb, var(--green) 70%, #000); }

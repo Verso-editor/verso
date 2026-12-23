@@ -605,6 +605,36 @@ test('markdown export: odd pages never throw', () => {
   assert.ok(P.toMarkdown(guide).length > 10000);
 });
 
+// regression: Letterpress and Manuscript wrote "Warning" or "Note" in a box, a word nobody typed, 2026-12-23
+test('callouts: a box holds only what was typed, in every look', () => {
+  for (const f of ['static/verso.css', 'extensions/letterpress/doc.css', 'extensions/manuscript/doc.css']) {
+    const css = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+    lacks(css, '--label');
+    for (const m of css.matchAll(/\.callout[^{},]*::(?:before|after)[^{]*\{([^}]*)\}/g)) assert.match(m[1], /content: "";/, `${f}: ${m[0]}`);
+  }
+  for (const kw of ['note', 'tip', 'info', 'warning', 'danger', 'success', 'question']) {
+    lacks(html(`${kw}:\n  Text below.`), 'callout-title');
+    assert.match(html(`${kw}: x`), /<aside[^>]* role="note" aria-label="\w+">/);      // a screen reader can't see the colour or the icon
+    has(html(`${kw}: Mine\n  Text below.`), '<p class="callout-title">Mine</p>');
+  }
+});
+
+// regression: a tab in the word, or a control character before it, hid javascript: from the check; a browser skips both, 2026-12-23
+test('links: javascript: is refused however it is spelled', () => {
+  for (const u of ['java\tscript:alert(1)', 'java\t\tscr\tipt:alert(1)', '\x01javascript:alert(1)', '\x01 \x1fJavaScript:alert(1)', 'vb\tscript:x', '\x01data:text/html,x', 'da\tta:text/html,x', '\x01\u00a0\x01javascript:x', '\ufeff\x01javascript:x', 'data:image/svg+xml,<svg/onload=alert(1)>'])
+    for (const t of [`[x -> ${u}]`, `button: [x -> ${u}]`, `button: x | ${u}`, `card: A | link: ${u}`, `card: A | link=${u}`, `image: a.png | link: ${u}`, `image: a.png | link=${u}`, `embed: ${u}`]) {
+      for (const m of html(t).matchAll(/<(?:a|iframe)\b[^>]*?\b(?:href|src)="([^"]*)"/g)) assert.doesNotMatch(new URL(m[1], 'https://x.test/').protocol, /script|data/, JSON.stringify(t));
+      for (const m of P.toMarkdown(t).matchAll(/\]\(<?([^)>]*)/g)) assert.doesNotMatch(new URL(m[1], 'https://x.test/').protocol, /script|data/, 'Markdown: ' + JSON.stringify(t));
+    }
+  // Markdown reads entities and backslashes in an address too
+  for (const u of ['javascript&colon;x', 'javascript\\:x', 'java&#115;cript:x', '&#x6a;avascript:x', 'java&Tab;script:x'])
+    assert.doesNotMatch(P.toMarkdown(`[x -> ${u}]`), /\\|&(?!amp;)#?\w+;/, u);
+  assert.equal(P.toMarkdown('[x -> https://example.com/?a=1&b=2]').trim(), '[x](https://example.com/?a=1&b=2)');
+  has(html('image: data:image/png;base64,AAAA'), 'src="data:image/png;base64,AAAA"');
+  has(inl('[x -> https://example.com/a?b=c]'), 'href="https://example.com/a?b=c"');
+  has(inl('[x -> mailto:a@example.com]'), 'href="mailto:a@example.com"');
+});
+
 test('callouts: every type has an icon in manuscript + letterpress, tip is not the success green', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'static', 'verso.css'), 'utf8');
   for (const kw of ['note', 'tip', 'info', 'warning', 'danger', 'success', 'question']) {

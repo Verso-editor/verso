@@ -60,9 +60,11 @@
       .trim();
   }
 
-  function safeUrl(u) {
-    u = String(u || '').trim();
-    if (/^\s*(javascript|vbscript|data):/i.test(u) && !/^data:image\//i.test(u)) return '#';
+  /** An address that can't run anything, else '#'. `picture`: it goes into an <img> or the like, where a picture written out as data: is harmless. */
+  function safeUrl(u, picture) {
+    // as a browser reads it: tabs and line breaks anywhere, and spaces and control characters at the ends, don't count
+    u = String(u || '').replace(/[\t\n\r]/g, '').replace(/^[\s\x00-\x20]+|[\s\x00-\x20]+$/g, '');
+    if (/^(javascript|vbscript|data):/i.test(u) && !(picture && /^data:image\//i.test(u))) return '#';
     return u;
   }
 
@@ -471,7 +473,7 @@
   function mediaSrc(src, ctx) {
     src = String(src || '').trim();
     if (!src) return '';
-    if (/^([a-z][a-z0-9+.-]*:|\/|\.|#)/i.test(src)) return safeUrl(src);
+    if (/^([a-z][a-z0-9+.-]*:|\/|\.|#)/i.test(src)) return safeUrl(src, true);
     return ctx.opts.mediaBase + encodeURI(src);
   }
 
@@ -1083,9 +1085,9 @@
     const { kw, arg } = node;
 
     if (CALLOUTS[kw]) {
-      const [icon, label] = CALLOUTS[kw];
-      const title = node.children.length ? (arg || label) : '';
-      return `<aside class="callout callout-${kw}"><span class="callout-icon" aria-hidden="true">${icon}</span>`
+      const [icon, label] = CALLOUTS[kw];      // the label is for screen readers only: the page shows what was typed
+      const title = node.children.length ? arg : '';
+      return `<aside class="callout callout-${kw}" role="note" aria-label="${label}"><span class="callout-icon" aria-hidden="true">${icon}</span>`
         + `<div class="callout-body">${title ? `<p class="callout-title">${I(title)}</p>` : ''}${bodyOf(node, ctx, node.children.length ? '' : arg)}</div></aside>`;
     }
 
@@ -1582,7 +1584,8 @@
   }
 
   /** A link address Markdown keeps in one piece. */
-  const mdUrl = u => String(u).trim().replace(/[ ()<>|]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+  // (Markdown reads backslashes and entities in an address: javascript&colon; would be a script again)
+  const mdUrl = u => String(u).trim().replace(/[ ()<>|\\]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')).replace(/&(?=#?\w+;)/g, '&amp;');
 
   /** Where a Verso link points, in the Markdown file: #Heading -> GitHub's anchor for it. */
   function mdHref(url, ctx) {
@@ -1597,7 +1600,7 @@
 
   function mdMedia(src, ctx) {
     src = String(src || '').trim();
-    if (!src || /^([a-z][a-z0-9+.-]*:|\/|\.|#)/i.test(src)) return safeUrl(src);
+    if (!src || /^([a-z][a-z0-9+.-]*:|\/|\.|#)/i.test(src)) return safeUrl(src, true);
     if (ctx.opts.media) ctx.opts.media.add(src);
     return ctx.opts.mediaBase + mdUrl(src.split('/').map(encodeURIComponent).join('/'));
   }
@@ -1876,7 +1879,7 @@
       case 'video': case 'audio': {
         const o = options(arg);
         const caption = o.named.caption || o.rest.join(' | ');
-        const url = /^([a-z][a-z0-9+.-]*:|\/|\.|#)/i.test(o.main) ? safeUrl(o.main) : mdMedia(o.main, ctx);
+        const url = /^([a-z][a-z0-9+.-]*:|\/|\.|#)/i.test(o.main) ? safeUrl(o.main, true) : mdMedia(o.main, ctx);
         return o.main ? `[${caption ? mdIn(caption, { ...ctx, inLink: true }, 0, false) : node.kw === 'audio' ? 'Listen to the recording' : 'Watch the video'}](${mdUrl(url)})` : '';
       }
       case 'embed': { const u = safeUrl(options(arg).main); return u && u !== '#' ? mdBare(u, ctx) : ''; }
