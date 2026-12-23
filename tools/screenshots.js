@@ -1,21 +1,21 @@
 'use strict';
 /*
  * Takes every picture in docs/screenshots again (README and website), from a library with made-up pages, so they always
- * show the Verso that is in this folder.   node tools/screenshots.js [FOLDER]
+ * show the Verso that is in this folder.   node tools/screenshots.js [FOLDER [quick]]      (quick = without demo.gif and the phone)
  * Needs Chromium, Python 3 and ffmpeg (for demo.gif). Look at the pictures before you commit them.
  */
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
 const ROOT = path.join(__dirname, '..'), OUT = path.resolve(process.argv[2] || path.join(ROOT, 'docs/screenshots'));
-const Verso = require('../static/verso.js'), Drawing = require('../extensions/draw/drawing.js');
+const Verso = require('../static/verso.js'), Drawing = require('../extensions/draw/drawing.js'), { MODELS } = require('../core/voice.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'verso-shots-')), PORT = 8491, DEBUG = 9791;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const DOCS = {
   'Ideas': 'title: Ideas\n',
   'Meeting notes': 'title: Meeting notes\ntags: work, planning\n\n[ ] Send the agenda\n',
-  'Pancakes': 'title: Pancakes\ntags: recipes, personal\n\n[ ] Buy eggs\n',
   'Reading list': 'title: Reading list\ntags: personal\n\n[ ] Finish the novel\n',
+  'Pancakes': 'title: Pancakes\ntags: recipes, personal\n\n[ ] Buy eggs\n',
   'Launch status': `title: Launch status
 tags: work
 
@@ -93,6 +93,7 @@ table:
   'Trail map': trailMap(),
 };
 const GROUPS = { groups: ['Home', 'Work'], docs: { 'Pancakes': 'Home', 'Reading list': 'Home', 'Weekend in the mountains': 'Home', 'Trail map': 'Home', 'Meeting notes': 'Work', 'Product launch': 'Work', 'Launch status': 'Work' } };
+const SPOKEN = 'For the cabin: we take two cars, and Ben brings the tent. Ask Cleo about the maps, and buy snacks for the trail on Thursday.';
 const TYPED = `title: Weekend trip
 
 tip: Leave before five.
@@ -144,10 +145,13 @@ function trailMap() {
 
 (async () => {
   fs.mkdirSync(path.join(TMP, 'lib/docs'), { recursive: true });
-  for (const [n, t] of Object.entries(DOCS)) fs.writeFileSync(path.join(TMP, 'lib/docs', n + '.verso'), t);
+  Object.entries(DOCS).forEach(([n, t], i) => {      // a second apart, so the page list has the same order every time
+    const f = path.join(TMP, 'lib/docs', n + '.verso'), when = Date.now() / 1000 - 20 + i;
+    fs.writeFileSync(f, t); fs.utimesSync(f, when, when);
+  });
   fs.writeFileSync(path.join(TMP, 'lib/groups.json'), JSON.stringify(GROUPS));
   const server = spawn('python3', [path.join(ROOT, 'server.py')], { env: { ...process.env, VERSO_PORT: PORT, VERSO_DATA: path.join(TMP, 'lib') }, stdio: 'ignore' });
-  const chrome = spawn('chromium-browser', ['--headless', '--user-data-dir=' + path.join(TMP, 'chrome'), '--remote-debugging-port=' + DEBUG, '--hide-scrollbars', 'about:blank'], { stdio: 'ignore', detached: true });
+  const chrome = spawn('chromium-browser', ['--headless', '--user-data-dir=' + path.join(TMP, 'chrome'), '--remote-debugging-port=' + DEBUG, '--hide-scrollbars', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', 'about:blank'], { stdio: 'ignore', detached: true });
   try {
     let page;
     for (let i = 0; i < 80 && !page; i++) { await sleep(250); try { page = (await (await fetch(`http://127.0.0.1:${DEBUG}/json/list`)).json()).find(x => x.type === 'page'); } catch { /* not up yet */ } }
@@ -168,16 +172,32 @@ function trailMap() {
     const dark = on => cmd('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: on ? 'dark' : 'light' }] });
     const go = async () => { await cmd('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }); await sleep(500); await until('window.VersoApp && VersoApp.state.current'); };
     const look = async (id_, face) => { await run(`VersoApp.pickLook('${id_}')`); await run(`document.querySelector('[data-type-pick=${face}]').click()`); };
+    const top = () => run(`(() => { VersoApp.src.scrollTop = 0; document.getElementById('preview').contentDocument.scrollingElement.scrollTo({ top: 0, behavior: 'instant' }); })()`);
+    const pair = async name => { await sleep(500); await top(); await shot(name); };      // Write and Read, both from the start of the page
     const open = async (name, view) => { await run(`VersoApp.openDoc('${name}')`); await run(`VersoApp.setView('${view}')`); };
 
     await size(1440, 900, 1, false); await dark(false); await go();
     for (const x of ['draw', 'manuscript', 'letterpress']) await run(`VersoApp.jpost('/api/extensions', { id: '${x}', action: 'install' }).then(() => 1)`);
     await go();
-    await open('Product launch', 'split'); await shot('editor');
-    await look('manuscript', 'newsreader'); await dark(true); await shot('dark');
-    await dark(false); await look('letterpress', 'bricolage'); await open('Launch status', 'read'); await shot('read');
+    // the same page in every look, light and dark (the website shows them in pairs)
+    await open('Product launch', 'split'); await pair('editor'); await dark(true); await pair('notebook-dark');
+    await look('manuscript', 'newsreader'); await pair('dark'); await dark(false); await pair('manuscript-light');
+    await look('letterpress', 'bricolage'); await pair('letterpress-light'); await dark(true); await pair('letterpress-dark');
+    await dark(false); await open('Launch status', 'read'); await shot('read');
     await look('notebook', 'nunito');
     await open('Trail map', 'write'); await sleep(500); await shot('handwritten');
+
+    // Voice while it records. The microphone is the browser's test one and the speech model an empty file of the right size, so the words are put there by hand.
+    fs.mkdirSync(path.join(TMP, 'lib/voice'), { recursive: true });
+    const model = path.join(TMP, 'lib/voice', MODELS.better.file); fs.writeFileSync(model, ''); fs.truncateSync(model, MODELS.better.size);
+    const voice = action => run(`VersoApp.jpost('/api/extensions', { id: 'voice', action: '${action}' }).then(() => 1)`);
+    await voice('install'); await size(960, 600, 1.5, false); await go(); await open('Weekend in the mountains', 'split');
+    await run(`document.getElementById('newVoice').click()`); await until(`document.getElementById('voiceMain').textContent === 'Done'`);
+    await run(`document.getElementById('voiceText').textContent = ${JSON.stringify(SPOKEN)}`);
+    await sleep(8000); await until(`parseInt(document.getElementById('voiceLevel').style.width) > 30`); await picture(path.join(OUT, 'voice.png')); console.log('voice');
+    await run(`document.getElementById('voiceCancel').click()`); await run(`document.getElementById('voiceCancel').click()`);
+    await voice('remove');
+    if (process.argv[3] === 'quick') return;
     await cmd('Emulation.setFocusEmulationEnabled', { enabled: true });
 
     // demo.gif: the page builds itself while you type

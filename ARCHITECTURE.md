@@ -343,7 +343,7 @@ code (`archmap.py`); this part is written by hand.
   shot, square
 - `tools/deps.py` (450 lines): Keep everything Verso takes from others up to date: Electron and the installer tools (desktop/), the sign-in
   get, get_json, number, old_enough, newest, npm_info, npm_package, desktop, versions, went_back, npm_command, wheel, python_packages, pdfjs, pdfjs_files, whisper, images, release, proof, masked, newer, from_npm, pdfjs_proof, electron, main
-- `tools/screenshots.js` (212 lines): Takes every picture in docs/screenshots again (README and website), from a library with made-up pages, so they always
+- `tools/screenshots.js` (232 lines): Takes every picture in docs/screenshots again (README and website), from a library with made-up pages, so they always
   sleep, trailMap, line, write, shape
 
 ### verso/tools/voice/
