@@ -22,7 +22,7 @@ tip: Write like you talk.
 - **Import** from Obsidian, Notion, Evernote and Markdown. **Export** to HTML, PDF, Word and Markdown.
 - **Your style**: three looks, six typefaces, light and dark, and your own keyboard shortcuts.
 - **Web app**: sign-in, several people, share links and a phone layout.
-- **Optional extensions**: Sync, handwritten notes and drawings (also on a PDF or picture), Voice (you speak, your device types; nothing is sent anywhere), and an AI helper.
+- **Optional extensions**: Sync, handwritten notes and drawings (also on a PDF or picture), Voice (you speak, Verso types), and an AI helper.
 
 ![The Verso app: pages and folders on the left, the Verso text in the middle, the finished page on the right](docs/screenshots/editor.png)
 
@@ -80,6 +80,16 @@ share them to read or edit. [How email works](docs/mail.md).
 - A forgotten page password can't be recovered.
 - *Backup* covers only your own pages. To back up everyone, copy the data folder.
 - Owner locked out? Run `python3 server.py reset-password`, or `reset-2fa` for a lost second step.
+
+## Voice (optional)
+
+Talk, and your words are typed into the page. Your voice stays on your device: it is turned into text
+there and never sent anywhere. Voice hears which language you speak, and can write it in English.
+
+Install **Voice** from *Extensions*, then choose *New voice note* under **+**. The first time, it asks to
+download its speech model (252 MB); after that it needs no internet.
+
+![The Voice window while recording: the time, the sound level and the words so far, with Cancel, Pause and Done](docs/screenshots/voice.png)
 
 ## Sync (optional)
 

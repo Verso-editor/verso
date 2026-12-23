@@ -199,7 +199,7 @@ test('everyday tasks', { timeout: 120000 }, async t => {
       await app.eval('Promise.all(["A page with quite a long name", "Voice note 2026-12-23"].map(n => fetch("/api/docs/" + encodeURIComponent(n), { method: "PUT", headers: { "X-Verso": "1", "X-Base-Version": "0" }, body: "x" }))).then(() => VersoApp.loadList()).then(() => VersoApp.openDoc("A page with quite a long name")).then(() => VersoApp.openDoc("Voice note 2026-12-23"))');
       await app.eval('(VersoApp.toggleBar("sidebar", false), VersoApp.setView("split"))');
       let over = 0, apart = 0;
-      for (let width = 910; width <= 1390; width += 40) {
+      for (let width = 910; width <= 1590; width += 40) {      // wide enough for any order of the tabs (it depends on timing)
         await app.cmd('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
         await sleep(150);
         const at = await app.eval(`(() => { const r = q => document.querySelector(q).getBoundingClientRect(), t = r('#docTab'), e = r('.editor-pane'), p = r('.preview-pane'); return { left: t.left, right: t.right, foot: t.bottom, gap: [e.right, p.left] }; })()`);

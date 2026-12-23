@@ -10,6 +10,8 @@ version and date; older entries go by the date the change was made (those change
 - Fixed: in the desktop app, renaming a page that was in a tab, but not the open one, could close its tab.
 - Fixed: with *Sync*, pages that you deleted shortly before their folder stayed on your other devices, and the folder could come back. The guide also still described the old buttons of a folder.
 
+The last release before this one was 2.9.1. Also new since then (the details are in the entries below): **Voice**, an extension that types what you say, on your own device; **your own keyboard shortcuts**; a page list that works with the keyboard; **Undo** after deleting a page; and sound in a page.
+
 ## 2.11.0 - 2026-12-23
 
 - New: **choose your own keyboard shortcuts**. *Preferences > Keyboard > Shortcuts…* (also under *Help*) lists every shortcut. Click one and press the keys you want instead. If they already do something else, Verso says so and asks first. Things that had no shortcut, such as *Search your pages* and *To-dos*, can get one too. *Put back* undoes a choice. Your shortcuts count on that device only.
