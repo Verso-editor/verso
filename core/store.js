@@ -254,6 +254,7 @@ class Store {
     }
     return out.sort((a, b) => b.deleted - a.deleted);
   }
+  /** Move a page to the Bin. Returns its id there (Undo restores exactly that one). */
   trashDoc(name) {
     const d = new Date(), z = n => String(n).padStart(2, '0');
     const stamp = `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
@@ -266,6 +267,7 @@ class Store {
     const idx = this.loadTrashIndex();
     idx[path.basename(dest)] = { name, group: group || '', deleted: Date.now() / 1000 };
     this.saveTrashIndex(idx);
+    return path.basename(dest);
   }
   /** Delete these Bin items ([{ id, kind, name }]) for good; a page with no other copy takes its History along. One that can't be
    *  deleted (another program holds it) stays and does not keep the others. Returns { done, failed: [error], over: [page names with no copy left] }. */

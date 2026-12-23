@@ -7,7 +7,7 @@
   const CONTAINER_KW = new Set(['more', 'columns', 'column', 'cards', 'card', 'tabs', 'tab', 'steps', 'step',
     'table', 'code', 'html', 'css', 'quote', 'center', 'right', 'diagram']);
 
-  const state = { docs: [], groups: [], selected: new Set(), selecting: false, anchor: null, current: null, saved: '', saveTimer: 0, renderTimer: 0, saving: null, guideText: '',
+  const state = { docs: [], groups: [], renaming: new Set(), selected: new Set(), selecting: false, anchor: null, current: null, saved: '', saveTimer: 0, renderTimer: 0, saving: null, guideText: '',
     version: null,      // the page version the editor holds (server mtime_ns); every save says it was based on it
     conflict: null,     // set when a save was refused (409): autosave pauses until the user chooses
     snap: null,         // ask the server to keep a version before the next save ('restore', 'replace')
@@ -98,6 +98,7 @@
   // Select mode (button, Ctrl+click or Shift+click) adds checkboxes and a bar to move or delete many.
   const collapsed = new Set(JSON.parse(localStorage.getItem('verso.collapsed') || '[]'));
   const saveCollapsed = () => localStorage.setItem('verso.collapsed', JSON.stringify([...collapsed]));
+  const K = window.VersoKeys;            // what each key does: static/keys.js
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
   const isMac = navigator.platform.startsWith('Mac');
   const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -116,9 +117,10 @@
     if (!t.getClientRects().length) return;
     if (helpFor && helpFor !== t) hideHelp();
     helpFor = t;
+    const words = o => ('ownKeys' in o.dataset ? o.dataset.help : K.text(o.dataset.help));      // data-own-keys: its keys are not in the table
     const seen = owners.filter(o => (o.dataset.help || o.dataset.tip) && !o.hidden);
-    helpTip.textContent = seen.length === 1 ? seen[0].dataset.help || tipOf(seen[0])      // text only, never HTML
-      : seen.map(o => (o.tagName === 'BUTTON' ? `${nameOf(o)}: ` : '') + o.dataset.help).join('\n');
+    helpTip.textContent = seen.length === 1 ? words(seen[0]) || tipOf(seen[0])      // text only, never HTML
+      : seen.map(o => (o.tagName === 'BUTTON' ? `${nameOf(o)}: ` : '') + words(o)).join('\n');
     helpTip.hidden = !seen.length;
     if (!t.dataset.tip) t.setAttribute('aria-describedby', 'helpTip');       // an icon button already has these words as its name
     const r = t.getBoundingClientRect(), w = helpTip.offsetWidth, h = helpTip.offsetHeight, gap = 8;
@@ -133,7 +135,7 @@
   // A button that is only an icon (data-tip, icons.js) says what it is for when the pointer rests on it, or Tab reaches it.
   // Not on a touch screen, and not while a menu is open.
   let tipSoon = 0, tipLast = -1e9;
-  const tipOf = t => (isMac ? t.dataset.tip.replace(/\bCtrl\b/g, '⌘') : t.dataset.tip);
+  const tipOf = t => (isMac ? K.text(t.dataset.tip).replace(/\bCtrl\b/g, '⌘') : K.text(t.dataset.tip));
   const menuOpen = () => !!document.querySelector('.menu:not([hidden])');
   document.addEventListener('pointerover', e => {
     const t = e.pointerType === 'touch' ? null : e.target.closest?.('[data-tip]') || null;
@@ -274,7 +276,7 @@
 
   function renderList() {
     const q = $('search').value.trim().toLowerCase();
-    const ul = $('docList'), box = document.activeElement;
+    const ul = $('docList'), box = document.activeElement, before = ul.contains(box) ? rows().map(r => r.dataset.row) : null;
     if (box?.matches('#docList :is(.dname-edit, .gname-edit)') && !box.done) return;   // a name is being typed in the list (a save or sync landed): the list is drawn when that ends
     ul.textContent = '';
     ul.classList.toggle('selecting', state.selecting);
@@ -306,7 +308,7 @@
         render(g, depth + 1);                                   // its folders first, then its pages
         for (const d of direct.get(g).filter(match)) ul.append(docItem(d, true, depth + 1));
         if (!all.length && !hasKids(g)) {
-          const empty = el('li', { className: 'folder-empty', textContent: 'Empty. Right-click the folder to write a page here, or drag pages onto it.' });
+          const empty = el('li', { className: 'folder-empty', textContent: 'Empty' });
           empty.dataset.drop = g;
           empty.style.setProperty('--ind', (depth + 1) * INDENT + 'px');
           ul.append(empty);
@@ -333,14 +335,122 @@
     }
     const textHits = q && state.textHits?.q === $('search').value.trim() ? state.textHits.results : null;
     if ((!state.docs.length && !theirs.length) || (filtering && !theirs.length && !state.visible.length && !shownGroups && !textHits?.length)) {
-      ul.append(el('li', { className: 'empty', textContent: q ? (textHits ? 'No matches' : 'No page names match…') : tag ? 'No pages with this tag' : 'No documents yet' }));
+      if (filtering) ul.append(el('li', { className: 'empty', textContent: q ? (textHits ? 'No matches' : 'No page names match…') : 'No pages with this tag' }));
+      else ul.append(el('li', { className: 'empty first' }, 'No pages yet', el('button', { className: 'pbtn primary new-first', textContent: 'New note', onclick: () => newDoc() })));
     }
     if (textHits?.length) {
       ul.append(el('li', { className: 'loose-head', textContent: `In the text of ${plural(textHits.length, 'page')}` }));
       for (const r of textHits) ul.append(textHit(r, q));
     }
     extHooks.listDrawn?.();             // Sync puts its marks on the rows
-        renderBulkBar();
+    drawRowKeys(before);
+    renderBulkBar();
+  }
+
+  // -------------------------------------------------- the page list with the keyboard
+  // One row of the list is the one the keys are for: rowAt = its data-row ('n:Page', 'p:' its Pinned copy, 'g:Folder',
+  // 's:' shared, 'h:' a search hit). Tab goes to that row, the arrows to the others. The list is drawn anew all the time
+  // (saving, Sync, selecting): the row keeps the focus, and when it is gone the next one gets it.
+  let rowAt = '', reach = null, takeBack = null, deleting = false;
+  const rows = () => [...$('docList').querySelectorAll('li[data-row]')];
+  const rowPage = li => (/^[nph]:/.test(li?.dataset.row || '') ? li.dataset.row.slice(2) : null);      // a page of your own
+  function drawRowKeys(before) {
+    const list = rows(), named = new Map(list.map(li => [li.dataset.row, li]));
+    if (before && !named.has(rowAt)) {
+      const k = before.indexOf(rowAt);
+      rowAt = k < 0 ? '' : before.slice(k).find(r => named.has(r)) || before.slice(0, k).reverse().find(r => named.has(r)) || '';
+    }
+    for (const li of $('docList').children) li.setAttribute('role', li.dataset.row ? 'treeitem' : 'none');
+    for (const li of list) li.tabIndex = -1;
+    const li = named.get(rowAt) || $('docList').querySelector('li.active[data-row]') || list[0];
+    if (li) li.tabIndex = 0;
+    if (before && li) { drawRowKeys.back = true; li.focus({ preventScroll: true }); drawRowKeys.back = false; }
+  }
+  function goToRow(li) {
+    if (!li) return;
+    for (const r of $('docList').querySelectorAll('li[tabindex="0"]')) r.tabIndex = -1;
+    li.tabIndex = 0; li.focus();
+  }
+  $('docList').addEventListener('focusin', e => {
+    const li = e.target.closest('li[data-row]');
+    if (li) rowAt = li.dataset.row;
+    // the ring is only for the keyboard; a row that is drawn anew keeps what it had
+    if (!drawRowKeys.back && e.target.matches('li, button')) $('docList').classList.toggle('by-keys', e.target.matches(':focus-visible'));
+  });
+  /** Shift + arrow: select from the row where it began to the next page; going back lets go again. */
+  function reachTo(li, step) {
+    const list = rows(), pages = list.filter(rowPage), at = list.indexOf(li);
+    const next = k => list.slice(step > 0 ? k + 1 : 0, step > 0 ? undefined : Math.max(0, k))[step > 0 ? 'find' : 'findLast'](rowPage);
+    const to = next(at);
+    if (!to && !rowPage(li)) return;
+    const from = reach && reach.at === li.dataset.row ? pages.find(r => r.dataset.row === reach.from) : null;
+    if (!from) reach = { from: (rowPage(li) ? li : to).dataset.row, before: new Set(state.selected) };
+    const end = to || li, a = pages.indexOf(from || (rowPage(li) ? li : to)), b = pages.indexOf(end);
+    state.selected.clear();
+    for (const n of reach.before) state.selected.add(n);
+    for (const r of pages.slice(Math.min(a, b), Math.max(a, b) + 1)) state.selected.add(rowPage(r));
+    const now = reach = { ...reach, at: end.dataset.row };
+    state.anchor = rowPage(pages[a]);
+    goToRow(end);
+    setSelecting(true);
+    reach = now;
+  }
+  /** Del in the list: the selected pages (asks once more when there are several), else the page or folder you are on. */
+  async function deleteHere(li, repeat) {
+    if (repeat || deleting) return;                      // a key held down is not a second yes
+    const names = state.selecting ? [...state.selected] : [];
+    if (names.length > 1) {
+      if (!$('bulkDelete').classList.contains('confirm')) toast(`Press ${K.pretty(K.keys('page-delete'))} again to move ${plural(names.length, 'page')} to the bin`, 3000);
+      await deleteSelected();
+      return;
+    }
+    const name = names[0] || rowPage(li);
+    if (!name) { if (li?.dataset.group) askDeleteFolder(li, li.dataset.group); return; }
+    await deletePages([name]);
+  }
+  /** Rename what you are on in the list, else the open page. */
+  function renameHere() {
+    const li = document.activeElement?.closest?.('#docList li[data-row]'), kind = li?.dataset.row[0];
+    if (kind === 'g') renameGroupInline(li, li.dataset.group);
+    else if (kind === 'n' || kind === 'p') renameDocInline(li, rowPage(li));
+    else if (!li) startRename();
+  }
+  /** A key in the page list. True = it was for the list. */
+  function listKey(e) {
+    if (e.target.closest('input:not([type=checkbox]), select, #moveMenu')) return false;
+    const li = e.target.closest('#docList li[data-row]'), name = rowPage(li), g = li?.dataset.group;
+    if (K.hit('page-delete', e)) { if (!li && !state.selected.size) return false; deleteHere(li, e.repeat); return true; }
+    if (!li) return false;
+    const list = rows(), at = list.indexOf(li), mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a') { reach = null; state.visible.forEach(n => state.selected.add(n)); if (state.visible.length) setSelecting(true); return true; }
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && takeBack) { takeBack(); return true; }
+    if (mod || e.altKey) return false;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step && e.shiftKey) { reachTo(li, step); return true; }
+    if (e.shiftKey) return false;
+    if (step) { goToRow(list[at + step]); return true; }
+    if (e.key === 'Home' || e.key === 'End') { goToRow(list.at(e.key === 'Home' ? 0 : -1)); return true; }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const open = li.querySelector('.gtoggle')?.getAttribute('aria-expanded') === 'true', right = e.key === 'ArrowRight';
+      if (g && open !== right && !$('search').value.trim() && !state.tag) li.querySelector('.gtoggle').click();      // while filtering every folder is open
+      else if (right) { if (g && list[at + 1]?.dataset.row !== undefined) goToRow(list[at + 1]); }
+      else { const up = g ? parentOf(g) : li.dataset.row[0] === 'n' && state.docs.find(d => d.name === name)?.group; if (up) goToRow(list.find(r => r.dataset.group === up)); }
+      return true;
+    }
+    if (e.target.closest('button')) return false;           // Enter and Space press the button
+    if (e.key === 'Enter') {
+      if (g) li.querySelector('.gtoggle').click();
+      else if (name === state.current && li.dataset.row[0] !== 'h') src.focus();         // it is open already: go and write
+      else if (name && li.dataset.row[0] !== 'h') openDoc(name);
+      else li.click();
+      return true;
+    }
+    if (e.key === ' ') {
+      reach = null;
+      if (g) { const box = li.querySelector('.gsel'); if (!box.disabled) box.click(); } else if (name) toggleSelect(name);
+      return true;
+    }
+    return false;
   }
 
   /** The row of a page someone shares with you: it only opens. */
@@ -350,6 +460,7 @@
     el('span', { className: 'dfill' }), el('span', { className: 'dtime', textContent: d.can === 'edit' ? d.owner : `${d.owner} · read` }));
     li.classList.toggle('active', d.id === state.current);
     li.dataset.name = d.id;
+    li.dataset.row = 's:' + d.id;
     li.onclick = () => openDoc(d.id);
     return li;
   }
@@ -360,14 +471,16 @@
     const li = el('li', { className: (grouped ? 'in-group' : '') + (picked ? ' selected' : '') + (d.pinned ? ' is-pinned' : ''), draggable: true });
     li.classList.toggle('active', d.name === state.current);
     li.dataset.name = d.name;
+    li.dataset.row = (pinCopy ? 'p:' : 'n:') + d.name;
+    li.setAttribute('aria-selected', picked);
     // dropping pages on this row moves them into its folder; the Pinned copy is no drop target (its
     // place in the list says nothing about a folder)
     if (!pinCopy) li.dataset.drop = grouped ? d.group : '';
     if (grouped) li.style.setProperty('--ind', depth * INDENT + 'px');
-    const box = el('input', { type: 'checkbox', className: 'dsel', checked: picked, tabIndex: state.selecting ? 0 : -1 });
+    const box = el('input', { type: 'checkbox', className: 'dsel', checked: picked, tabIndex: -1 });       // Space on the row ticks it
     box.setAttribute('aria-label', 'Select ' + d.name);
     box.onchange = () => toggleSelect(d.name, box.checked);
-    const ren = el('button', { className: 'dren', textContent: '✎', title: 'Rename (or double-click the name)' });
+    const ren = el('button', { className: 'dren', title: 'Rename (or double-click the name)' }, window.VersoIcons.svg('pencil'));
     ren.setAttribute('aria-label', `Rename ${d.name}`);
     ren.onclick = e => { e.stopPropagation(); renameDocInline(li, d.name); };
     const copy = el('button', { className: 'dcopy', title: 'Make a copy', innerHTML: COPY_ICON });
@@ -380,7 +493,7 @@
       openDoc(d.name);
     };
     const nameEl = el('span', { className: 'dname', textContent: d.name, title: d.pinned ? `${d.name} (pinned)` : d.name });
-    if (d.locked) { nameEl.prepend(el('span', { className: 'dlock', textContent: '🔒 ', ariaHidden: 'true' })); nameEl.title += ' (locked with a password)'; }
+    if (d.locked) { nameEl.prepend(el('span', { className: 'dlock', ariaHidden: 'true' }, window.VersoIcons.svg('locked'))); nameEl.title += ' (locked with a password)'; }
     nameEl.ondblclick = e => { if (!state.selecting) { e.stopPropagation(); renameDocInline(li, d.name); } };
     li.append(box, nameEl, el('span', { className: 'dfill' }),
       el('span', { className: 'dtime', textContent: ago(d.modified) }), ren, copy);
@@ -392,16 +505,18 @@
   function groupHeader(g, docs, open, depth = 0) {
     const li = el('li', { className: 'group' + (depth ? ' sub' : ''), draggable: true });
     li.dataset.group = g;
+    li.dataset.row = 'g:' + g;
+    li.setAttribute('aria-expanded', open);
     li.dataset.drop = g;
     li.style.setProperty('--ind', depth * INDENT + 'px');
     if (!open && docs.some(d => d.name === state.current)) {   // folded, but the open page is inside
       li.classList.add('has-active'); li.title = `The page you are on is in this folder`;
     }
     const all = docs.length > 0 && docs.every(d => state.selected.has(d.name));
-    const box = el('input', { type: 'checkbox', className: 'gsel', checked: all, disabled: !docs.length, tabIndex: state.selecting ? 0 : -1 });
+    const box = el('input', { type: 'checkbox', className: 'gsel', checked: all, disabled: !docs.length, tabIndex: -1 });
     box.setAttribute('aria-label', `Select every page in the folder ${showPath(g)}`);
     box.onchange = () => { docs.forEach(d => (box.checked ? state.selected.add(d.name) : state.selected.delete(d.name))); setSelecting(true); };
-    const toggle = el('button', { className: 'gtoggle', title: (open ? 'Fold away: ' : 'Show pages: ') + showPath(g) },
+    const toggle = el('button', { className: 'gtoggle', tabIndex: -1, title: (open ? 'Fold away: ' : 'Show pages: ') + showPath(g) },
       el('span', { className: 'gcaret', ariaHidden: 'true' }), el('span', { className: 'gname', textContent: leaf(g) }),
       el('span', { className: 'gcount', textContent: docs.length }));
     toggle.setAttribute('aria-expanded', open);
@@ -409,11 +524,11 @@
     const add = el('button', { className: 'gadd', innerHTML: PAGE_ICON, title: 'New note in this folder' });
     add.setAttribute('aria-label', 'New note in this folder');
     add.onclick = () => newDoc('Untitled', null, g);
-    const ren = el('button', { className: 'gren', textContent: '✎', title: 'Rename folder' });
-    ren.onclick = () => renameGroupInline(li, g);
-    const del = el('button', { className: 'gdel', textContent: '✕', title: 'Remove folder (what is in it moves up one level)' });
-    del.onclick = () => removeGroup(g, del);
-    li.append(box, toggle, el('span', { className: 'gacts' }, add, ren, del));
+    const more = el('button', { className: 'gmore', title: 'Rename, move or delete this folder' }, window.VersoIcons.svg('more'));
+    more.setAttribute('aria-label', `More for the folder ${showPath(g)}`);
+    more.setAttribute('aria-haspopup', 'true');
+    more.onclick = e => { const r = more.getBoundingClientRect(); openContextMenu(r.left, r.bottom + 2, folderItems(g, docs, li, open), !e.detail); };      // detail 0 = Enter or Space
+    li.append(box, toggle, el('span', { className: 'gacts' }, add, more));
     li.oncontextmenu = e => contextMenu(e, () => folderItems(g, docs, li, open));
     return li;
   }
@@ -458,6 +573,7 @@
     try {
       const r = await (await api('POST', '/api/groups', JSON.stringify({ action: 'rename', name: from, to }), { 'Content-Type': 'application/json' })).json();
       remapCollapsed(c => (isUnder(c, from) ? r.group + c.slice(from.length) : c));
+      if (rowAt.startsWith('g:') && isUnder(rowAt.slice(2), from)) rowAt = 'g:' + r.group + rowAt.slice(2 + from.length);       // the row keeps the keyboard under its new name
       const p = parentOf(r.group);
       if (p) { collapsed.delete(p); saveCollapsed(); }          // show where it went
       toast(message(r.group));
@@ -486,22 +602,20 @@
     input.onblur = () => finish(true);
   }
 
-  /** Remove a folder; its pages and folders move up one level. btn: the ✕ button, which asks first;
-   *  null when the caller already asked (right-click menu). */
-  async function removeGroup(g, btn) {
-    if (btn && !btn.classList.contains('confirm')) {
-      btn.classList.add('confirm'); btn.textContent = 'Remove?';
-      setTimeout(() => { btn.classList.remove('confirm'); btn.textContent = '✕'; }, 3000);
-      return;
-    }
-    const full = state.docs.some(d => d.group && isUnder(d.group, g)) || state.groups.some(x => x.startsWith(g + '/'));
-    try {
-      await api('POST', '/api/groups', JSON.stringify({ action: 'delete', name: g }), { 'Content-Type': 'application/json' });
-    } catch (e) { toast(e.message); return; }
+  /** What a folder holds, its folders' pages too: { pages: [name], folders: [path] }. */
+  const inFolder = g => ({ pages: state.docs.filter(d => d.group && isUnder(d.group, g)).map(d => d.name), folders: state.groups.filter(x => x.startsWith(g + '/')) });
+  /** The folder itself goes; what is still in it moves up one level. */
+  async function dropFolder(g) {
+    await jpost('/api/groups', { action: 'delete', name: g });
     const p = parentOf(g);
     remapCollapsed(c => (c === g ? '' : isUnder(c, g) ? (p ? p + '/' : '') + c.slice(g.length + 1) : c));
-    toast(!full ? `Removed the folder “${leaf(g)}”`
-      : `Removed the folder “${leaf(g)}”. What was in it is kept: it moved ${p ? `up into “${leaf(p)}”` : 'to the top of the list'}`, 5000);
+  }
+  /** Delete a folder and keep what is in it (its menu has asked): that moves up one level. */
+  async function deleteFolder(g) {
+    const { pages, folders } = inFolder(g), p = parentOf(g);
+    try { await dropFolder(g); } catch (e) { toast(e.message); return; }
+    toast(!pages.length && !folders.length ? `Deleted the folder “${leaf(g)}”`
+      : `Deleted the folder “${leaf(g)}”. What was in it is kept: it moved ${p ? `up into “${leaf(p)}”` : 'to the top of the list'}`, 5000);
     await loadList();
   }
 
@@ -553,12 +667,13 @@
   // ------------------------------------------------------------- selection
   function setSelecting(on) {
     state.selecting = on;
-    if (!on) { state.selected.clear(); state.anchor = null; }
+    if (!on) { state.selected.clear(); state.anchor = null; reach = null; }
     $('selectBtn').setAttribute('aria-pressed', on);
     window.VersoIcons.set($('selectBtn'), 'check', on ? 'Done selecting (Esc)' : 'Select several pages to move, copy or delete');
     renderList();
   }
   function toggleSelect(name, on = !state.selected.has(name)) {
+    reach = null;
     if (on) state.selected.add(name); else state.selected.delete(name);
     state.anchor = name;
     setSelecting(true);
@@ -573,7 +688,7 @@
   function renderBulkBar() {
     const n = state.selected.size;
     $('bulkBar').hidden = !state.selecting;
-    $('bulkCount').textContent = n ? `${plural(n, 'page')} selected` : 'Tick pages, or Shift+click for a run';
+    $('bulkCount').textContent = n ? `${plural(n, 'page')} selected` : document.documentElement.classList.contains('phone') ? 'Tick the pages' : 'Tick pages, or Shift+click for a run';
     $('bulkMove').disabled = $('bulkDelete').disabled = $('bulkCopy').disabled = !n;
     const allShown = state.visible.length && state.visible.every(v => state.selected.has(v));
     $('bulkAll').textContent = allShown ? 'None' : 'All';
@@ -717,12 +832,67 @@
       return;
     }
     resetBulkDelete();
-    let done = 0;
-    for (const n of names) { try { await api('DELETE', docUrl(n)); done++; } catch (e) { toast(`${n}: ${e.message}`); } }
-    toast(`${plural(done, 'page')} moved to trash`);
+    await deletePages(names);
+  }
+  /** Move pages to the bin; the message takes it back. What was typed and not saved yet in the open one goes along.
+   *  folder: they are all that is in it, and it goes too, with the folders in it (not when a page had to stay). */
+  async function deletePages(names, folder = '') {
+    if (deleting) return;                               // asked again while it is still busy: two at once would each undo only their own part
+    deleting = true;
+    try { await binPages(names, folder); } finally { deleting = false; }
+  }
+  async function binPages(names, folder) {
+    const gone = [], follow = state.followTitle;
+    let open = state.current;
+    if (names.includes(open)) {
+      if (extHooks.mayLeave?.() === false) return;       // an add-on holds work that is not in the page yet (it says so)
+      state.followTitle = false;                          // it must not take its title as its name on the way to the bin
+      while (following) await new Promise(r => setTimeout(r, 20));
+      if (state.current !== open && !state.docs.some(d => d.name === open)) { names = names.map(n => (n === open ? state.current : n)); open = state.current; }      // it just did
+      if (unsaved()) await save();
+      if (unsaved()) { state.followTitle = follow; toast(`“${open}” is not deleted: what you typed in it could not be saved first.`, 6000); return; }
+    }
+    const pinned = new Set(state.docs.filter(d => d.pinned).map(d => d.name));
+    let trouble = '';
+    for (const n of names) { try { gone.push({ name: n, id: (await (await api('DELETE', docUrl(n))).json()).bin }); } catch (e) { trouble ||= `“${n}” was not deleted: ${e.message}`; } }
+    if (state.current === open && !gone.some(p => p.name === open)) state.followTitle = follow;
+    // the deepest folder first: a page that came into it meanwhile moves up and is kept
+    const dirs = [];
+    if (folder && !trouble) for (const x of [...inFolder(folder).folders, folder].sort((a, b) => b.length - a.length)) {
+      try { await dropFolder(x); dirs.push(x); } catch (e) {
+        if (e.status === 404) continue;                 // gone already, in another window or by Sync
+        trouble = `The folder “${showPath(x)}” was not deleted: ${e.message}`; break;
+      }
+    }
     setSelecting(false);
     await loadList();
-    if (names.includes(state.current)) { if (state.docs.length) openDoc(state.docs[0].name); else openGuide(); }
+    if (gone.some(p => p.name === open) && state.current === open) { if (state.docs.length) await openDoc(state.docs[0].name); else await openGuide(); }
+    const said = [dirs.includes(folder) && `Deleted the folder “${leaf(folder)}”`, gone.length && `${plural(gone.length, 'page')} moved to the bin`].filter(Boolean);
+    const undo = () => { if (takeBack === undo) takeBack = null; undoDelete(gone, pinned, open, dirs); }, some = gone.length || dirs.length;
+    if (some) takeBack = undo;                          // Ctrl+Z in the page list
+    toast([...said, trouble].filter(Boolean).join('. '), 8000, some ? { label: 'Undo', run: undo } : null);
+  }
+  /** Take back a delete: exactly these pages out of the Bin, in their folder, pinned and open as they were. dirs: the folders that went with them. */
+  async function undoDelete(gone, pinned, open, dirs = []) {
+    let back = [];
+    const all = gone.length;
+    try {
+      if (all) {                                        // one that was deleted for good meanwhile must not keep the others there
+        const there = new Set((await (await api('GET', '/api/trash')).json()).items.map(i => i.id));
+        gone = gone.filter(p => there.has(p.id));
+        if (!gone.length && !dirs.length) throw new Error(all === 1 ? 'the page is not in the bin any more' : 'the pages are not in the bin any more');
+      }
+      for (const x of dirs) await jpost('/api/groups', { action: 'create', name: x, back: true });       // also the empty ones, which no page brings back
+      if (gone.length) back = (await jpost('/api/trash', { action: 'restore', ids: gone.map(p => p.id) })).restored;
+    } catch (e) { toast('Undo did not work: ' + e.message, 5000); if (dirs.length) await loadList(); return; }
+    const pins = gone.flatMap((p, k) => (pinned.has(p.name) ? [back[k].name] : []));
+    if (pins.length) await jpost('/api/pin', { names: pins, pinned: true }).catch(e => toast('Pin failed: ' + e.message));
+    await loadList();
+    const k = gone.findIndex(p => p.name === open);
+    if (k >= 0) await openDoc(back[k].name);
+    const top = dirs.at(-1), lost = all - gone.length;
+    toast((top ? `The folder “${leaf(top)}” is back` : back.length === 1 ? `“${back[0].name}” is back` : `${plural(back.length, 'page')} are back`)
+      + (lost ? `, without ${plural(lost, 'page')} that ${lost === 1 ? 'is' : 'are'} not in the bin any more` : ''), lost ? 6000 : undefined);
   }
 
   function uniqueName(base, except = '') {
@@ -737,12 +907,14 @@
     if (!(await leavePage())) return false;
     name = uniqueName(name);
     await api('PUT', docUrl(name), text ?? `title: ${name}\n\n`, { 'X-Base-Version': '0' });
-    if (group) {
-      await api('POST', '/api/move', JSON.stringify({ names: [name], group }), { 'Content-Type': 'application/json' });
-      collapsed.delete(group); saveCollapsed();
-    }
-    await loadList();
-    await openDoc(name);
+    try {
+      if (group) {
+        await api('POST', '/api/move', JSON.stringify({ names: [name], group }), { 'Content-Type': 'application/json' });
+        collapsed.delete(group); saveCollapsed();
+      }
+      await loadList();
+      await openDoc(name);
+    } catch (e) { e.made = name; throw e; }          // it is there: trying again would make a second one
     if (text === null) { src.focus(); src.setSelectionRange(src.value.length, src.value.length); }
   }
 
@@ -921,6 +1093,7 @@
   async function renameDoc(from, to, { quiet = false } = {}) {
     to = to.trim();
     if (!from || from === GUIDE || !to || to === from) return false;
+    state.renaming.add(from);      // the page list may hear of the new name first: the old one is not a deleted page
     try {
       if (from === state.current) await flushSave();
       await api('POST', '/api/rename', JSON.stringify({ from, to }), { 'Content-Type': 'application/json' });
@@ -930,6 +1103,7 @@
         if (!quiet) state.followTitle = titleName(src.value) === to;  // renamed by hand: follow the title only if it matches
       }
       if (state.selected.delete(from)) state.selected.add(to);
+      if (/^[nph]:/.test(rowAt) && rowAt.slice(2) === from) rowAt = rowAt.slice(0, 2) + to;
       emit('rename', { from, to });
       await loadList();
       toast(quiet ? `Named “${to}” after its title` : `Renamed to “${to}”`);
@@ -938,7 +1112,7 @@
       if (from === state.current) $('docName').value = state.current;
       toast('Rename failed: ' + e.message);
       return false;
-    }
+    } finally { state.renaming.delete(from); }
   }
 
   async function rename() {
@@ -1271,6 +1445,7 @@
     return from;
   }
 
+  const TODO = /^(\s*(?:[-*+]\s+)?\[)([ xX])\]/;
   /**
    * Tick or untick the checklist item on source line `no`: flips the one character between [ and ].
    * Goes through replaceRange, so it autosaves and Ctrl+Z undoes it; the caret is put back where it was.
@@ -1282,7 +1457,7 @@
     let start = 0;
     for (let k = 1; k < no; k++) { start = v.indexOf('\n', start) + 1; if (!start) return; }
     const nl = v.indexOf('\n', start), end = nl < 0 ? v.length : nl;
-    const m = /^(\s*(?:[-*+]\s+)?\[)([ xX])\]/.exec(v.slice(start, end));
+    const m = TODO.exec(v.slice(start, end));
     if (!m) return;                       // the text changed since the preview was drawn
     const [selA, selB, top] = [src.selectionStart, src.selectionEnd, src.scrollTop];
     const at = start + m[1].length;
@@ -1451,7 +1626,7 @@
     success: 'Box: done', question: 'Box: question', more: 'Collapsible section', columns: 'Columns side by side',
     column: 'One column, inside columns:', cards: 'A row of cards', card: 'One card, inside cards:', tabs: 'Tabbed panels',
     tab: 'One tab, inside tabs:', steps: 'Numbered steps', step: 'One step, inside steps:', table: 'Table', image: 'Picture',
-    video: 'Video', embed: 'Embed a web page', code: 'Code box', html: 'Raw HTML', css: 'Custom CSS', toc: 'Table of contents',
+    video: 'Video', audio: 'Sound', embed: 'Embed a web page', code: 'Code box', html: 'Raw HTML', css: 'Custom CSS', toc: 'Table of contents',
     quote: 'Big quote', center: 'Centred text', right: 'Right-aligned text', title: 'Page title', subtitle: 'Subtitle',
     author: 'Author', date: 'Date', theme: 'Look of this page', tags: 'Tags (filter the sidebar by them)', pagebreak: 'Page break when printing', space: 'Extra space',
     button: 'Buttons', diagram: 'Boxes and arrows',
@@ -1733,6 +1908,34 @@
     else src.setSelectionRange(ls, ls + text.length);
   }
 
+  /** The whole lines the selection touches, as [start, end]. */
+  function pickedLines() {
+    const { selectionStart: s, selectionEnd: e, value: v } = src;
+    return [lineBounds(s)[0], lineBounds(e > s && v[e - 1] === '\n' ? e - 1 : e)[1]];
+  }
+  /** Tick the to-dos on the selected lines, or untick them when all of them are ticked. */
+  function tickLines() {
+    if (noTyping()) return;
+    const { selectionStart: s, selectionEnd: e, scrollTop } = src, [ls, le] = pickedLines();
+    const lines = src.value.slice(ls, le).split('\n'), todos = lines.filter(l => TODO.test(l));
+    if (!todos.length) { toast('There is no to-do on this line. A to-do starts with [ ]'); return; }
+    const mark = todos.every(l => TODO.exec(l)[2] !== ' ') ? ' ' : 'x';
+    replaceRange(ls, le, lines.map(l => l.replace(TODO, (m, a) => `${a}${mark}]`)).join('\n'), s, e);
+    closeSuggest();                                        // nothing was typed
+    src.scrollTop = scrollTop;
+  }
+  /** Move the selected lines one line up (-1) or down (1). */
+  function moveLines(step) {
+    if (noTyping()) return;
+    const { selectionStart: s, selectionEnd: e, value: v } = src, [ls, le] = pickedLines(), block = v.slice(ls, le);
+    if (step < 0 ? !ls : le === v.length) return;
+    const [a, b] = lineBounds(step < 0 ? ls - 1 : le + 1), other = v.slice(a, b), by = step * (other.length + 1);
+    replaceRange(Math.min(a, ls), Math.max(b, le), step < 0 ? block + '\n' + other : other + '\n' + block, s + by, e + by);
+    closeSuggest();
+    const y = caretXY(src.selectionStart).y;
+    if (y < 8) src.scrollTop += y - 8;                     // the browser only shows the end of what was put in
+  }
+
   function onEnter(e) {
     const { selectionStart: s, selectionEnd: end, value: v } = src;
     if (s !== end) return;
@@ -1807,7 +2010,7 @@
   // §...§ = selected placeholder, single § = caret
   const SNIPPETS = [
     ['Text', '🔗', 'Link', 'link', 'i', '[§text§ -> https://]'],
-    ['Text', '📄', 'Link to another document', 'doclink', 'i', '[[§Document name§]]'],
+    ['Text', '📄', 'Link to another page', 'doclink', 'i', '[[§Page name§]]'],
     ['Text', '🏷', 'Badge', 'badge', 'i', '[badge: §New§ | green]'],
     ['Text', '🎨', 'Coloured text', 'color', 'i', '[red: §text§]'],
     ['Text', '🖍', 'Highlight', 'mark', 'i', '==§text§=='],
@@ -1821,7 +2024,7 @@
     ['Structure', '🅷', 'Heading', 'h1', 'b', '# §Heading§'],
     ['Structure', '🅷', 'Sub-heading', 'h2', 'b', '## §Sub-heading§'],
     ['Structure', '🅷', 'Small heading', 'h3', 'b', '### §Heading§'],
-    ['Structure', '📰', 'Title block', 'titleblock', 'b', 'title: §Document title§\nsubtitle: A short description\nauthor: Your name\ndate:'],
+    ['Structure', '📰', 'Title block', 'titleblock', 'b', 'title: §Page title§\nsubtitle: A short description\nauthor: Your name\ndate:'],
     ['Structure', '📑', 'Table of contents', 'toc', 'b', 'toc:§'],
     ['Structure', '#', 'Tags', 'tags', 'b', 'tags: §work, ideas§'],
     ['Structure', '•', 'Bullet list', 'list', 'b', '- §item§\n- item'],
@@ -1847,6 +2050,7 @@
     ['Media', '🖼', 'Image from your computer', 'upload', 'x', ''],
     ['Media', '🌐', 'Image from a web address', 'imageurl', 'b', 'image: §https://§ | medium | Caption'],
     ['Media', '▶', 'Video (YouTube, Vimeo or file)', 'video', 'b', 'video: §https://www.youtube.com/watch?v=§'],
+    ['Media', '🔊', 'Sound file', 'audio', 'b', 'audio: §recording.mp3§ | Caption'],
     ['Media', '🪟', 'Embed a web page', 'embed', 'b', 'embed: §https://§ | height: 400'],
     ['Media', '</>', 'Code', 'code', 'b', 'code: §python§\n  print("hello")'],
     ['Media', '🔀', 'Diagram (boxes and arrows)', 'diagram', 'b', 'diagram: §Home network§\n  Laptop -> Router: Wi-Fi\n  Router -> Server\n  Router -> Printer\n  Server | blue'],
@@ -1933,7 +2137,7 @@
     if (texts.length) { importFiles(texts); files = files.filter(f => !TEXT_EXT.test(f.name)); }
     const names = [], page = state.current;
     for (const f of files) {
-      if (!/^(image|video|audio)\//.test(f.type)) { toast(/\.pdf$/i.test(f.name) && menuExtras.new.length ? 'To write on a PDF, open a handwritten note and press Add PDF or picture.' : `Skipped ${f.name}: not an image or video`, 5000); continue; }
+      if (!/^(image|video|audio)\//.test(f.type)) { toast(/\.pdf$/i.test(f.name) && exts.some(x => x.id === 'draw') ? 'To write on a PDF, open a handwritten note and press Add PDF or picture.' : `Skipped ${f.name}: not a picture, video or sound file`, 5000); continue; }
       const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
       const fname = f.name && f.name !== 'image.png' ? f.name : `pasted-${Date.now()}.${ext}`;
       try {
@@ -1943,7 +2147,7 @@
     if (!names.length) return;
     if (state.current !== page) { toast('You went to another page while the picture was uploading: add it again there.', 5000); return; }
     if (state.current === GUIDE) toast('Images are saved, but the guide itself is not');
-    insertMedia(names.map(([n, t]) => (t.startsWith('image/') ? `image: ${n}` : `video: ${n}`)).join('\n'));
+    insertMedia(names.map(([n, t]) => `${t.split('/')[0]}: ${n}`).join('\n'));
   }
 
   // ----------------------------------------------------------------- export
@@ -2195,6 +2399,41 @@
     if (!syncToCaret.typing) syncScroll('editor');
   });
 
+  // --------------------------------------------------------------- shortcuts
+  // Every key of the shared editor, in the table of static/keys.js. The desktop app adds its own (Desktop.command);
+  // only the web app needs some of them here, because there the desktop app has them already.
+  const WRITING = { bold: () => wrapSelection('*'), italic: () => wrapSelection('/'), underline: () => wrapSelection('_'), link: () => runSnippet('link'),
+    todo: tickLines, 'line-up': () => moveLines(-1), 'line-down': () => moveLines(1) };
+  const ANYWHERE = [
+    { id: 'save', label: 'Save this page', keys: 'Ctrl+S', group: 'File', run: () => save() },
+    { id: 'find', label: 'Find in this page', keys: 'Ctrl+F', group: 'Edit', run: () => openFind(false) },
+    { id: 'replace', label: 'Replace', keys: 'Ctrl+H', group: 'Edit', run: () => openFind(true) },
+    { id: 'insert', label: 'Insert a block', keys: 'Ctrl+/', group: 'Edit', run: () => { if ($('palette').hidden) openPalette(); else closePalette(); } },
+    { id: 'view-write', label: 'Write only', keys: 'Ctrl+1', group: 'View', run: () => setView('write') },
+    { id: 'view-split', label: 'Side by side', keys: 'Ctrl+2', group: 'View', run: () => setView('split') },
+    { id: 'view-read', label: 'Read only', keys: 'Ctrl+3', group: 'View', run: () => setView('read') },
+    { id: 'rename', label: 'Rename the page or folder', keys: 'F2', group: 'Page', run: () => renameHere() },
+    { id: 'search', label: 'Search your pages', group: 'Page', run: () => openSearch() },
+    { id: 'todos', label: 'To-dos', group: 'Page', run: () => $('todoBtn').click() },
+    ...(window.desktop ? [] : [
+      { id: 'new-page', label: 'New note', group: 'File', run: () => newDoc() },
+      { id: 'history', label: 'Page history', group: 'Page', run: () => { if (!$('historyBtn').hidden) openHistory(); } },
+      { id: 'bin', label: 'Bin', group: 'Page', run: () => $('binBtn').click() },
+    ]),
+  ];
+  for (const c of ANYWHERE) K.add(c.id, c);
+  for (const [id, label, keys] of [['bold', 'Bold', 'Ctrl+B'], ['italic', 'Italic', 'Ctrl+I'], ['underline', 'Underline', 'Ctrl+U'], ['link', 'Link', 'Ctrl+K'],
+    ['todo', 'Tick or untick the to-do', 'Ctrl+Enter'], ['line-up', 'Move the line up', 'Alt+ArrowUp'], ['line-down', 'Move the line down', 'Alt+ArrowDown'],
+    ['change-all', 'Change all occurrences', 'Ctrl+Shift+K'], ['suggest', 'Show suggestions', 'Ctrl+Space']]) K.add(id, { label, keys, group: 'Edit' });
+  K.add('page-delete', { label: 'Move to the bin', keys: 'Delete', group: 'In the page list', bare: true });
+  for (const [group, label, keys, shown] of [
+    ['In the page list', 'Go up or down', 'ArrowUp', '↑ ↓'], ['In the page list', 'Fold or unfold a folder', 'ArrowLeft', '← →'], ['In the page list', 'Open the page', 'Enter'],
+    ['In the page list', 'Select the page', 'Space'], ['In the page list', 'Select several in a row', 'Shift+ArrowUp', 'Shift+↑ ↓'],
+    ['Edit', 'Undo', 'Ctrl+Z'], ['Edit', 'Redo', 'Ctrl+Y'], ['Edit', 'Select all', 'Ctrl+A'], ['Edit', 'Cut', 'Ctrl+X'], ['Edit', 'Copy', 'Ctrl+C'],
+    ['Edit', 'Paste', 'Ctrl+V'], ['Edit', 'Paste as plain text', 'Ctrl+Shift+V'], ['Edit', 'Indent or outdent', 'Tab', 'Tab, Shift+Tab'],
+    ['View', 'Read: larger or smaller text', 'Ctrl+=', 'Ctrl+= Ctrl+-'], ['View', 'Read: normal size', 'Ctrl+0']]) K.add('fixed ' + keys, { label, keys, group, shown, fixed: true });
+  for (const [k, what] of [['Ctrl+Shift+Z', 'Redo'], ['Ctrl+-', 'smaller text'], ['Ctrl++', 'larger text'], ['Ctrl+Shift+_', 'smaller text'], ['Ctrl+Shift++', 'larger text']]) K.reserve(k, `is for “${what}”`);
+
   // ------------------------------------------------- change all occurrences
   // Select some text (or put the caret in a word) and choose "Change all occurrences" (right-click,
   // Ctrl+Shift+K): every copy on the page is marked and what you type changes them all at once, like
@@ -2292,7 +2531,7 @@
   src.addEventListener('blur', stopChangeAll);
   src.addEventListener('keydown', e => {
     if (ca.on && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); stopChangeAll(); return; }
-    if (keyMatch(CHANGE_ALL, e)) { e.preventDefault(); e.stopImmediatePropagation(); startChangeAll(); }
+    if (K.hit('change-all', e)) { e.preventDefault(); e.stopImmediatePropagation(); startChangeAll(); }
   }, true);
   document.addEventListener('selectionchange', () => {
     if (!ca.on || ca.busy || document.activeElement !== src) return;
@@ -2382,24 +2621,16 @@
   src.addEventListener('keydown', e => {
     const mod = e.ctrlKey || e.metaKey;
     if (!e.isComposing && suggestKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
-    if (e.key === ' ' && e.ctrlKey) { e.preventDefault(); updateSuggest(true, true); return; }
+    if (K.hit('suggest', e)) { e.preventDefault(); updateSuggest(true, true); return; }
+    for (const [id, run] of Object.entries(WRITING)) if (K.hit(id, e)) { e.preventDefault(); run(); return; }
     if (e.key === 'Tab' && !mod && !e.altKey) { e.preventDefault(); indentLines(e.shiftKey); return; }
     if (e.key === 'Enter' && !mod && !e.shiftKey && !e.isComposing) { onEnter(e); return; }
     if (e.key === 'Escape' && fd.open && !sg.open) { e.preventDefault(); closeFind(); return; }
-    if (!mod) return;
-    const k = e.key.toLowerCase();
-    const acts = { b: () => wrapSelection('*'), i: () => wrapSelection('/'), u: () => wrapSelection('_'), k: () => runSnippet('link') };
-    if (acts[k] && !e.shiftKey) { e.preventDefault(); acts[k](); }
   });
 
   document.addEventListener('keydown', e => {
-    const mod = e.ctrlKey || e.metaKey;
-    if (!mod) return;
-    if (zoomKey(e)) return;
-    if (e.key === 's') { e.preventDefault(); save(); }
-    else if ((e.key === 'f' || e.key === 'h') && !e.shiftKey && !e.altKey) { e.preventDefault(); openFind(e.key === 'h'); }
-    else if (e.key === '/') { e.preventDefault(); if ($('palette').hidden) openPalette(); else closePalette(); }
-    else if (['1', '2', '3'].includes(e.key) && !e.shiftKey && !e.altKey) { e.preventDefault(); setView(['write', 'split', 'read'][+e.key - 1]); }
+    if (e.defaultPrevented || zoomKey(e)) return;
+    for (const c of ANYWHERE) if (K.hit(c.id, e)) { e.preventDefault(); c.run(); return; }
   });
 
   src.addEventListener('paste', e => {
@@ -2415,6 +2646,7 @@
   });
   $('fileInput').addEventListener('change', e => { uploadFiles([...e.target.files]); e.target.value = ''; });
 
+  $('toolbar').firstElementChild.addEventListener('focusout', e => { e.currentTarget.scrollTop = 0; });       // Tab went through the buttons that don't fit
   $('toolbar').addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
   $('toolbar').addEventListener('click', e => {
     const b = e.target.closest('button');
@@ -2482,6 +2714,17 @@
     if (head.contains($('docTab'))) $('tabRow').prepend($('docTab'));
   }
   new MutationObserver(placeHead).observe(main, { attributes: true, attributeFilter: ['class'] });
+  /** Side by side: is the open page's tab (with the curves at its foot) over the gap between the halves, or over their round corners there? */
+  function joinPanes() {
+    const tab = $('docTab'), left = $('editorPane'), right = left.nextElementSibling;
+    let joined = false;
+    if (tab.offsetParent && left.offsetParent && right.offsetParent) {
+      const t = tab.getBoundingClientRect(), row = tab.parentElement.getBoundingClientRect(), r = parseFloat(getComputedStyle(tab).borderTopLeftRadius) || 0;
+      joined = Math.min(t.right + r, row.right) > left.getBoundingClientRect().right - r && Math.max(t.left - r, row.left) < right.getBoundingClientRect().left + r;
+    }
+    $('panes').classList.toggle('joined', joined);
+  }
+  { const seen = new ResizeObserver(joinPanes); for (const id of ['docTab', 'editorPane', 'panes']) seen.observe($(id)); }
   $('newDoc').onclick = () => newDoc();
   $('openGuide').onclick = openGuide;
   $('copyGuide').onclick = () => newDoc('My Verso notes', src.value);
@@ -2501,6 +2744,7 @@
   $('searchBtn').onmousedown = e => e.preventDefault();       // the box keeps the focus, so this click is not also "left empty"
   $('searchBtn').onclick = () => { if ($('search').hidden) openSearch(); else closeSearch(); };
   $('search').addEventListener('blur', () => { if (!$('search').value.trim()) closeSearch(); });
+  $('search').addEventListener('keydown', e => { if (e.key === 'ArrowDown') { e.preventDefault(); goToRow(rows()[0]); } });       // from the words to what they found
   $('search').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeSearch(); $('searchBtn').focus(); } });
   $('sortBtn').onclick = e => { e.stopPropagation(); const r = $('sortBtn').getBoundingClientRect(); openContextMenu(r.left, r.bottom + 4, sortItems(), e.detail === 0); };
   $('selectBtn').onclick = () => setSelecting(!state.selecting);
@@ -2517,6 +2761,8 @@
   $('newFolder').onclick = () => { needList(); newFolderInline(); };
   document.addEventListener('click', e => { if (!e.target.closest('#moveMenu, #bulkMove')) $('moveMenu').hidden = true; });
   $('sidebar').addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.isComposing) return;
+    if (listKey(e)) { $('docList').classList.add('by-keys'); e.preventDefault(); e.stopPropagation(); return; }
     if (e.key !== 'Escape') return;
     if (!$('moveMenu').hidden) $('moveMenu').hidden = true; else if (state.selecting) setSelecting(false);
   });
@@ -2885,6 +3131,7 @@
     const li = el('li', { className: 'text-hit' + (r.name === state.current ? ' active' : '') });
     const snip = el('small', { className: 'hit-snip' });
     snip.innerHTML = markWords(first.text, words);
+    li.dataset.row = 'h:' + r.name;
     li.append(el('span', { className: 'dname', textContent: r.name }), el('span', { className: 'hit-count', textContent: r.count, title: `${r.count} matches` }), snip);
     li.title = r.lines.map(l => `line ${l.line}: ${l.text}`).join('\n');
     li.oncontextmenu = e => contextMenu(e, () => pageItems(r.name, null));
@@ -2962,6 +3209,9 @@
       };
       ul.append(li);
     });
+    const bare = !hs.versions.length;
+    $('historyModal').querySelector('.version-view').hidden = bare;
+    $('historyModal').querySelector('.modal').classList.toggle('bare', bare);
     $('versionRestore').disabled = $('versionCopy').disabled = true;
     $('versionDiff').textContent = ''; $('versionPage').srcdoc = '';
     openModal('historyModal');
@@ -3109,7 +3359,7 @@
     for (const it of items) {
       const file = it.id.startsWith('media/') ? it.id.slice(6) : '';
       const thumb = file && IMG_EXT.test(file) ? el('img', { className: 'bin-thumb', src: '/trash-media/' + encodeURIComponent(file), alt: '', loading: 'lazy' })
-        : el('span', { className: 'bin-icon', textContent: it.kind === 'page' ? '📄' : '🎞', ariaHidden: 'true' });
+        : el('span', { className: 'bin-icon', ariaHidden: 'true' }, window.VersoIcons.svg(it.kind === 'page' ? 'page' : 'video'));
       const restore = el('button', { className: 'pbtn', textContent: 'Restore' });
       restore.onclick = () => binAction('restore', [it.id]);
       const purge = el('button', { className: 'pbtn danger', textContent: 'Delete forever' });
@@ -3158,7 +3408,7 @@
       box.dataset.name = f.name; box.dataset.size = f.size;
       box.onchange = updateCleanBtn;
       const thumb = IMG_EXT.test(f.name) ? el('img', { className: 'bin-thumb', src: '/media/' + encodeURIComponent(f.name), alt: '', loading: 'lazy' })
-        : el('span', { className: 'bin-icon', textContent: '🎞', ariaHidden: 'true' });
+        : el('span', { className: 'bin-icon', ariaHidden: 'true' }, window.VersoIcons.svg('video'));
       const note = f.old ? 'an earlier version or a page in the bin still uses it'
         : f.locked ? 'no page shows it, but a locked page might (its text can’t be checked)' : 'no page uses it';
       ul.append(el('li', {}, el('label', { className: 'unused-row' }, box, thumb,
@@ -3220,6 +3470,10 @@
     syncView();
   }
 
+  const PLACEHOLDER_TEXT = 'Start writing… press Ctrl+/ to insert boxes, tables, columns and more.';
+  const barKey = b => (b.id === 'sidebar' ? 'toggle-sidebar' : 'bar-' + b.id);       // its id in the table of shortcuts
+  K.add('show-all-bars', { label: 'Show all bars', keys: SHOW_ALL, group: 'View' });
+  K.add('hide-all-bars', { label: 'Hide all bars', keys: HIDE_ALL, group: 'View' });
   const hiddenBars = new Set();
   try { (JSON.parse(localStorage.getItem('verso.hidden')) || []).forEach(b => hiddenBars.add(b)); } catch { /* none hidden */ }
   const bars = new Map();
@@ -3235,6 +3489,7 @@
       ...bar,
     };
     bars.set(b.id, b);
+    K.add(barKey(b), { label: `Show or hide: ${b.label}`, keys: b.keys || '', group: 'View' });
     if (!bar.show) document.documentElement.classList.toggle('hide-' + b.id, hiddenBars.has(b.id));
     syncView();
     return b;
@@ -3248,7 +3503,8 @@
     if (want === b.shown()) return;
     b.show(want);
     closeLostMenus();
-    if (!want) toast(`${b.label} hidden. ${b.keys ? prettyKeys(b.keys) : 'View menu'} shows it again (${prettyKeys(SHOW_ALL)}: all bars).`, 4500);
+    const all = K.keys('show-all-bars');
+    if (!want) toast(`${b.label} hidden. ${K.pretty(K.keys(barKey(b))) || 'View menu'} shows it again${all ? ` (${K.pretty(all)}: all bars)` : ''}.`, 4500);
     syncView();
   }
   function showAllBars() {
@@ -3260,13 +3516,13 @@
     if (!anyShown()) return;
     for (const b of bars.values()) if (b.shown()) b.show(false);
     closeLostMenus();
-    toast(`All bars hidden. ${prettyKeys(SHOW_ALL)} or a right-click brings them back.`, 5000);
+    toast(`All bars hidden. ${[K.pretty(K.keys('show-all-bars')), 'a right-click'].filter(Boolean).join(' or ').replace(/^a/, 'A')} brings them back.`, 5000);
     syncView();
   }
   const anyHidden = () => [...bars.values()].some(b => !b.shown());
   const anyShown = () => [...bars.values()].some(b => b.shown());
   function viewState() {
-    return { textSize, handwriting: menuExtras.new.length > 0, bars: [...bars.values()].map(b => ({ id: b.id, label: b.label, keys: b.keys || '', shown: b.shown() })) };
+    return { textSize, kinds: extras('new', '').map(k => ({ cmd: k.cmd, label: k.label })), bars: [...bars.values()].map(b => ({ id: b.id, label: b.label, shown: b.shown() })), keys: Object.fromEntries(K.list().filter(c => !c.fixed).map(c => [c.id, K.keys(c.id)])) };
   }
   /** Redraw the View menu's checkboxes and tell the desktop app (its menu bar has the same items). */
   function syncView() {
@@ -3275,8 +3531,9 @@
       list.replaceChildren(...[...bars.values()].map(b => {
         const box = el('input', { type: 'checkbox', checked: b.shown() });
         box.onchange = () => toggleBar(b.id, box.checked);
-        const row = el('label', { className: 'bar-row' }, box, el('span', { textContent: b.label }), el('kbd', { textContent: prettyKeys(b.keys) }));
-        row.dataset.help = `${b.help || `Show or hide the ${b.label.toLowerCase()}.`}${b.keys ? ` Shortcut: ${prettyKeys(b.keys)}.` : ''}`;
+        const keys = K.pretty(K.keys(barKey(b)));
+        const row = el('label', { className: 'bar-row' }, box, el('span', { textContent: b.label }), el('kbd', { textContent: keys }));
+        row.dataset.help = (b.help || `Show or hide the ${b.label.toLowerCase()}.`) + (keys ? ` Shortcut: ${keys}.` : '');
         return row;
       }));
     }
@@ -3287,22 +3544,13 @@
   }
 
   addEventListener('verso:newkinds', syncView);
+  addEventListener('verso:keys', () => { syncView(); showSaveState(); src.placeholder = K.text(PLACEHOLDER_TEXT); });
 
-  function prettyKeys(keys) { return (keys && isMac ? keys.replace('Ctrl', '⌘') : keys) || ''; }
-  /** Does a keydown match 'Ctrl+Shift+M'? Letters by key code too, so other keyboard layouts work. */
-  function keyMatch(keys, e) {
-    const parts = keys.split('+'), key = parts.pop();
-    if ((e.ctrlKey || e.metaKey) !== parts.includes('Ctrl') || e.shiftKey !== parts.includes('Shift') || e.altKey !== parts.includes('Alt')) return false;
-    if (key === '\\') return e.code === 'Backslash' || e.key === '\\';
-    return /^[A-Z]$/.test(key) ? e.code === 'Key' + key || e.key.toUpperCase() === key : e.key === key;
-  }
   document.addEventListener('keydown', e => {
     if (e.defaultPrevented || e.isComposing) return;
-    if (keyMatch(SHOW_ALL, e)) { e.preventDefault(); showAllBars(); return; }
-    if (keyMatch(HIDE_ALL, e)) { e.preventDefault(); hideAllBars(); return; }
-    for (const b of bars.values()) {
-      if (b.keys && keyMatch(b.keys, e)) { e.preventDefault(); toggleBar(b.id); return; }
-    }
+    if (K.hit('show-all-bars', e)) { e.preventDefault(); showAllBars(); return; }
+    if (K.hit('hide-all-bars', e)) { e.preventDefault(); hideAllBars(); return; }
+    for (const b of bars.values()) if (K.hit(barKey(b), e)) { e.preventDefault(); toggleBar(b.id); return; }
   });
 
   $('viewMenu').addEventListener('click', e => {
@@ -3336,7 +3584,7 @@
       const b = el('button', { className: it.danger ? 'danger' : '', disabled: !!it.disabled, tabIndex: -1 },
         el('span', { className: 'ctx-tick', textContent: it.checked ? '✓' : '', ariaHidden: 'true' }),
         el('span', { className: 'ctx-label', textContent: it.label }),
-        it.sub ? el('span', { className: 'ctx-more', textContent: '›', ariaHidden: 'true' }) : el('kbd', { textContent: prettyKeys(it.keys) }));
+        it.sub ? el('span', { className: 'ctx-more', textContent: '›', ariaHidden: 'true' }) : el('kbd', { textContent: K.pretty(it.cmd && K.has(it.cmd) ? K.keys(it.cmd) : it.keysNow ?? K.current(it.keys)) }));
       b.setAttribute('role', it.checked === undefined ? 'menuitem' : 'menuitemcheckbox');
       if (it.checked !== undefined) b.setAttribute('aria-checked', String(!!it.checked));
       if (it.sub) { b.setAttribute('aria-haspopup', 'true'); b.setAttribute('aria-expanded', 'false'); }
@@ -3443,7 +3691,7 @@
       { head: 'Text size' },
       ...Object.keys(TEXT_SIZES).map(s => ({ label: cap(s), checked: s === textSize, run: () => setTextSize(s) })),
       { head: 'Show' },
-      ...[...bars.values()].map(b => ({ label: b.label, keys: b.keys, checked: b.shown(), run: () => toggleBar(b.id) })),
+      ...[...bars.values()].map(b => ({ label: b.label, cmd: barKey(b), checked: b.shown(), run: () => toggleBar(b.id) })),
       '-',
       { label: 'Show all bars', keys: SHOW_ALL, disabled: !anyHidden(), run: showAllBars },
       { label: 'Hide all bars', keys: HIDE_ALL, disabled: !anyShown(), run: hideAllBars },
@@ -3456,14 +3704,14 @@
       { label: 'Open', disabled: name === state.current, run: () => openDoc(name) },
       ...extras('page', name),
       '-',
-      li && { label: 'Rename', run: () => renameDocInline(li, name) },
+      li && { label: 'Rename', cmd: 'rename', run: () => renameDocInline(li, name) },
       { label: 'Make a copy', run: () => copyDocs([name]) },
       { label: 'Move to a folder…', run: () => { needList(); selectOnly(name); openMoveMenu(); } },
       state.docs.find(d => d.name === name)?.pinned ? { label: 'Unpin', run: () => setPinned([name], false) }
         : { label: 'Pin to the top', run: () => setPinned([name], true) },
       '-',
       { label: 'Select', run: () => { needList(); toggleSelect(name, true); } },
-      { label: 'Delete…', danger: true, run: () => { needList(); selectOnly(name); deleteSelected(); toast('Click “Delete 1?” below the list to move it to the bin', 4500); } },
+      { label: 'Delete', cmd: li && 'page-delete', danger: true, run: () => deletePages([name]) },
     ];
   }
   function folderItems(g, docs, li, open) {
@@ -3473,7 +3721,7 @@
       { label: 'New note in this folder', run: () => newDoc('Untitled', null, g) },
       { label: 'New folder inside', run: () => newFolderInline(g) },
       { label: open ? 'Fold away' : 'Show its pages', run: () => li.querySelector('.gtoggle')?.click() },
-      { label: 'Rename folder', run: () => renameGroupInline(li, g) },
+      { label: 'Rename folder', cmd: 'rename', run: () => renameGroupInline(li, g) },
       { label: 'Move folder to…', run: () => {
         const targets = folderTree().filter(t => folderCanGo(g, t.g));
         openContextMenu(r().left + 20, r().bottom, [
@@ -3486,15 +3734,21 @@
       ...extras('folder', g),
       { label: 'Select its pages', disabled: !docs.length, run: () => { docs.forEach(d => state.selected.add(d.name)); setSelecting(true); } },
       '-',
-      { label: 'Remove folder…', danger: true, run: () => {
-        const full = docs.length || state.groups.some(x => x.startsWith(g + '/'));
-        openContextMenu(r().left + 20, r().bottom, [
-          { head: full ? `Remove “${leaf(g)}”? What is in it is kept: it moves up one level.` : `Remove “${leaf(g)}”?` },
-          { label: 'Remove folder', danger: true, run: () => removeGroup(g, null) },
-          { label: 'Cancel', run: () => {} },
-        ], true);
-      } },
+      { label: 'Delete folder…', cmd: 'page-delete', danger: true, run: () => askDeleteFolder(li, g) },
     ];
+  }
+  /** Deleting a folder asks what happens to what is in it: keep it (the first choice) or delete that too. */
+  function askDeleteFolder(li, g) {
+    const r = li.getBoundingClientRect(), { pages, folders } = inFolder(g), p = parentOf(g);
+    const holds = [pages.length && plural(pages.length, 'page'), folders.length && plural(folders.length, 'folder')].filter(Boolean).join(' and ');
+    openContextMenu(r.left + 20, r.bottom, [
+      { head: holds ? `Delete “${leaf(g)}”? It has ${holds} in it.` : `Delete “${leaf(g)}”?` },
+      ...(holds ? [
+        { label: `Keep what is in it (moves ${p ? `to “${leaf(p)}”` : 'to the top of the list'})`, run: () => deleteFolder(g) },
+        { label: pages.length ? `Delete what is in it too (${plural(pages.length, 'page')} to the bin)` : 'Delete what is in it too', danger: true, run: () => deletePages(pages, g) },
+      ] : [{ label: 'Delete folder', danger: true, run: () => deleteFolder(g) }]),
+      { label: 'Cancel', run: () => {} },
+    ], true);
   }
   function sidebarItems() {
     return [
@@ -3513,7 +3767,7 @@
       { label: 'Bin', run: () => $('binBtn').click() },
       '-',
       { label: bars.get('tags')?.shown() ? 'Hide the tag filter' : 'Show the tag filter', run: () => toggleBar('tags') },
-      { label: 'Hide the pages sidebar', keys: bars.get('sidebar')?.keys, run: () => toggleBar('sidebar', false) },
+      { label: 'Hide the pages sidebar', cmd: 'toggle-sidebar', run: () => toggleBar('sidebar', false) },
       ...showAllItem(),
     ];
   }
@@ -3525,11 +3779,11 @@
     try {
       await navigator.clipboard.writeText(text);
       if (kind === 'cut') document.execCommand('delete');
-    } catch { toast(`Use ${prettyKeys(kind === 'cut' ? 'Ctrl+X' : 'Ctrl+C')}: the browser did not allow it from the menu`); }
+    } catch { toast(`Use ${K.pretty(kind === 'cut' ? 'Ctrl+X' : 'Ctrl+C')}: the browser did not allow it from the menu`); }
   }
   async function pasteText() {
     let text;
-    try { text = await navigator.clipboard.readText(); } catch { toast(`Use ${prettyKeys('Ctrl+V')}: the browser did not allow reading the clipboard`); return; }
+    try { text = await navigator.clipboard.readText(); } catch { toast(`Use ${K.pretty('Ctrl+V')}: the browser did not allow reading the clipboard`); return; }
     src.focus();
     if (text) document.execCommand('insertText', false, text);
   }
@@ -3615,10 +3869,10 @@
   function emit(type, detail) { window.dispatchEvent(new CustomEvent('verso:' + type, { detail })); }
   window.VersoApp = { state, GUIDE, src, frame, renderOpts, api, jpost, toast, openDoc, openGuide, newDoc, loadList, renderList,
     save: flushSave, saveNow: save, leavePage, setAutosave, autosave: () => autosaveOn, setView, openFind, openPalette, openHistory, doExport, exportHtml, applyTheme, pickLook, replaceRange, caretXY,
-    jumpTo, checkExternal, loadBacklinks, uniqueName, renameDoc, startRename, titleName, preview: () => previewReady,
+    jumpTo, checkExternal, loadBacklinks, uniqueName, renameDoc, startRename, renameHere, titleName, preview: () => previewReady,
     lineDiff, esc, plural,     // lineDiff/esc/plural: also used by extensions/ai/ai.js
     renderStandalone, extensions: () => exts.slice(), activateExtension, deactivateExtension,   // static/store.js
-    isShared, sharedInfo, pageLabel, nameOf, openSearch, placeHead, refreshAccess, restoreUnsaved, sayReadOnly, noTyping, undo, openModal, closeModal, confirmClick, extHooks, docCodec, setStatus, setText,
+    isShared, sharedInfo, pageLabel, nameOf, openSearch, placeHead, joinPanes, refreshAccess, restoreUnsaved, sayReadOnly, noTyping, undo, openModal, closeModal, confirmClick, extHooks, docCodec, setStatus, setText,
     // View menu and right-click menus (desktop/renderer/desktop.js adds bars, menu items and the menu bar)
     startChangeAll, CHANGE_ALL, wrapSelection, runSnippet, addSnippet, insertMedia, uploadMedia, indentLines, registerBar, toggleBar, showAllBars, hideAllBars, setTextSize, setScrollSync, viewState, TEXT_SIZES, SHOW_ALL, HIDE_ALL,
     openContextMenu, contextMenu, putMenuAway, menuExtras, editorItems, viewItems, pageItems, editorMenu, exportHooks };
@@ -3652,7 +3906,8 @@
         previewReady.then(previewScrollbars);
       } });
     document.documentElement.classList.toggle('hide-scrollbars', hiddenBars.has('scrollbars'));
-    src.placeholder = 'Start writing… press Ctrl+/ to insert boxes, tables, columns and more.';
+    src.placeholder = K.text(PLACEHOLDER_TEXT);
+    K.relabel();
     try { await loadList(); } catch (e) { toast('Cannot reach the Verso server: ' + e.message, 8000); }
     const last = localStorage.getItem('verso.last');
     if (last && last !== GUIDE && state.docs.some(d => d.name === last)) await openDoc(last);

@@ -3,6 +3,65 @@
 What changed in Verso (called Plume before 2026-12-16), newest first. From 2.1.0 on, entries go by
 version and date; older entries go by the date the change was made (those changes are in v2.0.0).
 
+## 2.12.0 - 2026-12-23
+
+- New: **deleting a folder asks what happens to what is in it**. Keep it, and it moves up one level as before, or delete it too: the pages go to the bin. *Undo* in the message brings back the folder, the folders in it and all its pages. The menu now says *Delete folder…*, the same word as for a page.
+- New: *About Verso* shows the address of the **website**, versoeditor.co.za.
+- Fixed: in the desktop app, renaming a page that was in a tab, but not the open one, could close its tab.
+- Fixed: with *Sync*, pages that you deleted shortly before their folder stayed on your other devices, and the folder could come back. The guide also still described the old buttons of a folder.
+
+## 2.11.0 - 2026-12-23
+
+- New: **choose your own keyboard shortcuts**. *Preferences > Keyboard > Shortcuts…* (also under *Help*) lists every shortcut. Click one and press the keys you want instead. If they already do something else, Verso says so and asks first. Things that had no shortcut, such as *Search your pages* and *To-dos*, can get one too. *Put back* undoes a choice. Your shortcuts count on that device only.
+- New: the **page list works with the keyboard**. The arrows go through it and fold folders, *Enter* opens a page, *Space* or *Shift* with an arrow selects, *Ctrl+A* selects all, *F2* renames and **Del moves to the bin** what you selected or the page you are on. Several pages need a second Del, and *Ctrl+Z* in the list brings back what you deleted last.
+- New: **Ctrl+Enter** ticks or unticks the to-do you are on, and **Alt+↑** and **Alt+↓** move a line up or down.
+- New: from the search box, *↓* goes to what it found.
+- Changed: *Help > Keyboard shortcuts* in the desktop app opens this new list.
+
+## 2.10.4 - 2026-12-23
+
+- Fixed: with writing and preview side by side in a narrow window, the **open page's tab** broke where it reached over the gap between the two halves. The page is now one piece under its tab, wherever the tab is.
+- Fixed: in the desktop app, the last tab had a hard corner at its foot instead of the curve the other tabs have.
+
+## 2.10.3 - 2026-12-23
+
+- Changed: **Voice makes far fewer mistakes**. It now uses the precise speech model (252 MB) unless you choose the quick one; in tests with short notes it got 40% fewer words wrong. If you already use Voice, it asks once to download it. Both are under *Preferences > Voice*.
+- Changed: a **short note is worked out much sooner** than before with the same speech model, because Voice no longer listens to the silence after it. For a short note it also finds out which language you speak while you are still speaking.
+- Fixed: for the first recording, Voice guessed your **language** from only its first two and a half seconds, and could get it wrong. English words were then spelled as if they were another language.
+
+## 2.10.2 - 2026-12-23
+
+- Changed: **deleting a page is one step**: right-click it and choose *Delete*. It goes to the bin at once, and *Undo* in the message brings it back, with the last words you typed in it.
+- Changed: in the web app the **menu bar** (File, Edit, View…) is hidden at first, so the top is calmer. Everything in it is also behind the icons or a right-click. To have it back, tick *Menu bar* under *View*.
+- Fixed: *Voice* could stop hearing you after **Pause** and *Go on*, while it still looked as if it was recording.
+
+## 2.10.1 - 2026-12-23
+
+A round of making Verso easier for someone who opens it for the first time.
+
+- New: **Undo** after deleting. The message *1 page moved to the bin* now has *Undo*: the page comes back in its folder, pinned and open as it was. (A share link it had stays ended.)
+- New: an empty page list has a **New note** button, instead of only saying that there is nothing.
+- Changed: a folder has two buttons instead of three: a new note in it, and **⋯** for everything else (rename, move, remove). They are bigger too.
+- Changed: the **buttons above your text stay on one row**. What does not fit in a narrow window is under *More…*, as before.
+- Changed: small grey text, such as shortcuts and explanations, is **darker in the light looks and lighter in the dark ones**, so you can read it in every look.
+- Changed: small things to click, such as tags, folder names and the ticks in the to-do list, are easier to hit. On a phone everything in the page list, the search and the top bar has room for a finger.
+- Changed: *History* of a page without earlier versions only says so, without buttons that do nothing.
+- Changed: the same word everywhere: *page* (not document) and *bin* (not trash). Icons instead of emoji for a locked page, for files in the bin and for the account button.
+- Fixed: on a phone the pages in a folder were not set in, and with *Select* the tick boxes were on top of the names.
+- Fixed: if one of several pages could not be deleted, the reason disappeared at once.
+
+## 2.10.0 - 2026-12-23
+
+- New: **Voice**, an extension (get it under *Extensions*). Press *New voice note* under +, or the *Voice* button next to *Picture*, talk, and press *Done*: your words are typed into the page, and Ctrl+Z takes them out again. They appear while you speak, a little later than you say them.
+    - It hears by itself which language you speak, and it can write in English what you say in another language. The language and a more precise, slower speech model are in *Preferences*.
+    - **Your voice stays on your device.** It is turned into text there, by a part of Verso that can't reach the internet. The first time, Voice asks to download its speech model (78 MB, or 252 MB for the more precise one); after that it needs no internet.
+    - The recording is thrown away, unless you tick *Keep the recording too*: then the page gets a player under the text. On a page locked with a password it can't be kept, because it would not be encrypted.
+    - It works in the desktop app, in the web app and on a phone. In a browser that can use only one processor core, such as Firefox, the text comes later.
+- New: **sound in a page**: `audio: name.mp3` shows a player, and .mp3 and .ogg files can be added like pictures.
+- Changed: *Sort* and *Select* above the page list are on the left now, right next to *Search*.
+- Changed: in the desktop app a page can use nothing of your computer that Verso doesn't need. Only the clipboard and full screen are allowed, and the microphone while Voice is installed. The camera never is.
+- Fixed: video and sound in a page can now play in Safari, and jumping in a long one is quicker.
+
 ## 2.9.1 - 2026-12-22
 
 - Security: the desktop app now runs on **Electron 45.8.2**, with the latest fixes in the browser it is built on. The web app's container moved from Node.js 20, which gets no more fixes, to **Node.js 24**. The tools that make the installers are up to date too.

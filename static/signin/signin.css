@@ -2,7 +2,7 @@
    Tokens only, like every core component: every look skins it. Font sizes scale with --ts. */
 
 /* ---- top bar + dialogs */
-.account-menu .menu-note { margin: 6px 10px; font-size: calc(12.5px * var(--ts)); opacity: .8; }
+.account-menu .menu-note { margin: 6px 10px; font-size: calc(12.5px * var(--ts)); opacity: var(--quiet); }
 .signin-modal { width: min(640px, 100%); }
 .signin-narrow { width: min(460px, 100%); }
 .signin-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 18px; overflow-y: auto; font-size: calc(14px * var(--ts)); line-height: 1.45; }
@@ -24,21 +24,21 @@
 .signin-check { display: flex; align-items: center; gap: 8px; font-size: calc(14.5px * var(--ts)); }
 .signin-check input { width: calc(16px * var(--ts)); height: calc(16px * var(--ts)); accent-color: var(--accent); }
 .signin-check input:disabled + b { opacity: .5; }
-.signin-state { font-size: calc(12.5px * var(--ts)); opacity: .75; }
+.signin-state { font-size: calc(12.5px * var(--ts)); opacity: var(--quiet); }
 .signin-panel { display: flex; flex-direction: column; gap: 9px; margin: 0 0 6px 26px; padding: 12px 14px;
   border-radius: calc(var(--radius) / 2 + 2px); background: var(--menu-hover); }
 .signin-panel fieldset { border: 0; background: var(--field); border-radius: calc(var(--radius) / 2 + 2px); padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 8px; margin: 0; }
-.signin-panel legend { font-size: calc(12.5px * var(--ts)); font-weight: 700; opacity: .8; padding: 0 4px; }
+.signin-panel legend { font-size: calc(12.5px * var(--ts)); font-weight: 700; opacity: var(--quiet); padding: 0 4px; }
 .signin-qr { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .signin-qr img { background: #fff; border-radius: 6px; padding: 4px; image-rendering: pixelated; }
 .signin-qr > div { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
-.signin-small { font-size: calc(12px * var(--ts)); opacity: .75; }
+.signin-small { font-size: calc(12px * var(--ts)); opacity: var(--quiet); }
 .signin-key { font: calc(14px * var(--ts))/1.5 var(--ed-font); word-break: break-all; user-select: all; }
 .signin-keys { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .signin-keys li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .signin-keys li span { display: flex; flex-direction: column; }
-.signin-keys small { font-size: calc(12px * var(--ts)); opacity: .72; }
-.signin-note { font-size: calc(12.5px * var(--ts)); opacity: .78; }
+.signin-keys small { font-size: calc(12px * var(--ts)); opacity: var(--quiet); }
+.signin-note { font-size: calc(12.5px * var(--ts)); opacity: var(--quiet); }
 .signin-backup { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .signin-details summary { cursor: pointer; font-weight: 700; font-size: calc(13.5px * var(--ts)); padding: 2px 0; }
 .signin-details[open] summary { margin-bottom: 8px; }
@@ -61,7 +61,7 @@ body.signin-page { display: grid; place-items: center; min-height: 100%; padding
 .signin-lead { margin: 0 0 4px; }
 .signin-ways { margin: 0 0 6px; flex-wrap: wrap; }
 .signin-ways button { padding: 7px 6px; }
-.signin-link { align-self: flex-start; margin-top: 10px; font-size: calc(13px * var(--ts)); text-decoration: underline; opacity: .8; }
+.signin-link { align-self: flex-start; margin-top: 10px; font-size: calc(13px * var(--ts)); text-decoration: underline; opacity: var(--quiet); }
 .signin-msg { min-height: 1.4em; margin: 14px 0 0; font-size: calc(13.5px * var(--ts)); color: var(--danger); }
 .signin-msg.good { color: var(--accent); }
 body.busy .signin-card { cursor: progress; }
@@ -75,4 +75,4 @@ body.busy .signin-card button { pointer-events: none; opacity: .7; }
 .people-link input { font-family: var(--ed-font); }
 #sharePeople h3 { margin: 0 0 4px; }
 #sharePeople select { font: inherit; padding: 5px 9px; border: 0; border-radius: calc(var(--radius) / 2); background: var(--field); color: inherit; }
-html.no-write :is(#newBtn, #importBtn, #selectBtn, .dren, .dcopy, .gacts) { display: none; }
+html.no-write :is(#newBtn, .new-first, #importBtn, #selectBtn, .dren, .dcopy, .gacts) { display: none; }

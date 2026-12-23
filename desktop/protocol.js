@@ -11,7 +11,7 @@ const crypto = require('crypto');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const CORE = fs.existsSync(path.join(__dirname, 'core')) ? './core' : '../core';
-const { makeApp, inside, APP_CSP, MEDIA_CSP } = require(`${CORE}/app`);
+const { makeApp, ranged, inside, APP_CSP, MEDIA_CSP } = require(`${CORE}/app`);
 const { MAX_BACKUP } = require(`${CORE}/api`);
 
 // The desktop layer: loaded after app.js, so window.VersoApp exists when it runs.
@@ -33,8 +33,8 @@ async function bodyToFile(request) {
  * staticDirs: folders searched in order for /static/ files (desktop/renderer, then the shared static).
  * api: the handle() function from core/api.js. store: the library. ext, sync: core/extensions + core/sync-host.
  */
-function makeHandler({ staticDirs, api, store, ext = null, sync = null }) {
-  const app = makeApp({ store, api, ext, sync, staticDirs, inject: INJECT });
+function makeHandler({ staticDirs, api, store, ext = null, sync = null, voice = null }) {
+  const app = makeApp({ store, api, ext, sync, voice, staticDirs, inject: INJECT });
 
   return async function handle(request) {
     const url = new URL(request.url);
@@ -48,9 +48,10 @@ function makeHandler({ staticDirs, api, store, ext = null, sync = null }) {
         if (p === '/api/backup/restore' && request.body) bodyFile = await bodyToFile(request);
         else body = Buffer.from(await request.arrayBuffer());
       }
-      const r = await app({ method, path: p, query: url.searchParams, header: n => request.headers.get(n), body, bodyFile });
+      const header = n => request.headers.get(n);
+      const r = ranged(await app({ method, path: p, query: url.searchParams, header, body, bodyFile }), method, header);
       if (r.file) {
-        const rs = fs.createReadStream(r.file);
+        const rs = fs.createReadStream(r.file, { start: r.start, end: r.end });
         if (r.remove) rs.once('close', () => fs.rm(r.file, { force: true }, () => {}));   // once it was sent
         if (method === 'HEAD') rs.destroy();
         const stream = Readable.toWeb(rs);

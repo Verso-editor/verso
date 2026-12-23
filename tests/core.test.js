@@ -212,6 +212,16 @@ test('phone version: the home-screen manifest and icons are served, and the desk
   }
 });
 
+// 2026-12-23: Undo after deleting
+test('deleting a page answers which Bin copy it became, so Undo restores that one', () => {
+  const { call } = client(tmp());
+  const bins = ['first', 'second'].map(text => { call('PUT', '/api/docs/Twice', text); return call('DELETE', '/api/docs/Twice').data.bin; });
+  assert.notStrictEqual(bins[0], bins[1]);
+  assert.deepStrictEqual(call('GET', '/api/trash').data.items.map(i => i.id).sort(), [...bins].sort());
+  assert.deepStrictEqual(call('POST', '/api/trash', { action: 'restore', ids: [bins[1]] }).data.restored.map(r => r.name), ['Twice']);
+  assert.match(String(call('GET', '/api/docs/Twice').data), /second/);
+});
+
 // 2026-12-22: the Bin can clear itself after a number of days
 test('the Bin clears itself: off until chosen, never within a day of the choice, and by the last sign of life', () => {
   const dir = tmp(), { store, call } = client(dir), DAY = 86400000, now = Date.now();
@@ -307,4 +317,21 @@ test('with Sync, a page the Bin cleared by itself keeps its History 30 days more
   call('DELETE', '/api/docs/Back');                            // by hand it goes at once, as before
   call('POST', '/api/trash', { action: 'empty' });
   assert.ok(!has('Back'));
+});
+
+test('a part of a file, for players: one range, inside the file, of the file they know', () => {
+  const { ranged } = require('../core/app');
+  const r = { status: 200, headers: { ETag: '"e"' }, file: '/x', size: 100 };
+  const ask = (range, more = {}, method = 'GET', from = r) => ranged(from, method, n => ({ range, ...more })[n] ?? null);
+  for (const [range, start, end] of [['bytes=0-1', 0, 1], ['bytes=90-', 90, 99], ['bytes=90-500', 90, 99], ['bytes=-10', 90, 99], ['bytes=-500', 0, 99]]) {
+    const a = ask(range);
+    assert.deepStrictEqual([a.status, a.start, a.end, a.size, a.headers['Content-Range']], [206, start, end, end - start + 1, `bytes ${start}-${end}/100`], range);
+  }
+  for (const range of [null, 'bytes=5-2', 'bytes=0-1,4-5', 'bytes=-', 'lines=1-2', 'bytes=a-b']) assert.strictEqual(ask(range).status, 200, String(range));
+  for (const range of ['bytes=100-', 'bytes=-0', 'bytes=99999999999999999999-']) assert.deepStrictEqual([ask(range).status, ask(range).headers['Content-Range'], ask(range).file], [416, 'bytes */100', undefined], range);
+  assert.strictEqual(ask('bytes=0-1', { 'if-range': '"old"' }).status, 200, 'the file changed since: all of it');
+  assert.strictEqual(ask('bytes=0-1', { 'if-range': '"e"' }).status, 206);
+  assert.strictEqual(ask('bytes=0-1', {}, 'HEAD').status, 200);
+  assert.strictEqual(ask('bytes=0-1', {}, 'GET', { ...r, remove: true }).status, 200, 'a backup is made once');
+  assert.strictEqual(ask('bytes=0-1', {}, 'GET', { status: 200, headers: {}, body: 'x' }).status, 200);
 });

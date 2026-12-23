@@ -1,0 +1,20 @@
+{
+  "id": "voice",
+  "name": "Voice",
+  "version": "1.1.0",
+  "kind": "tool",
+  "summary": "Speak, and your words are written into your page",
+  "description": "Adds New voice note under + and a Voice button next to Picture (or type /voice). Press it, talk, and press Done: what you said is typed into the page, and Ctrl+Z takes it out again. The words appear while you speak, a little later than you say them. It understands many languages and hears by itself which one you speak; it can also write what you say in English. Tick a box to keep the recording in the page too, with a player. The language, and a smaller and quicker speech model, are in Preferences.",
+  "author": "Verso",
+  "icon": "🎙",
+  "editorCss": ["voice.css"],
+  "scripts": ["sound.js", "voice.js"],
+  "permissions": [
+    "The microphone is only on while the Voice window says it is recording. Your browser may ask you to allow it.",
+    "Your voice is turned into text on the device you speak into, by Whisper, a free speech model. No sound is sent to anyone, and the part that listens has no way to reach the internet.",
+    "The speech model is downloaded once from huggingface.co (252 MB, or 78 MB for a quicker one that makes more mistakes), when you press Download. That is the only thing Voice gets from the internet.",
+    "The recording is thrown away when its text is in the page, unless you tick “Keep the recording too”. Then it is saved with your pictures, so it is in backups, shared pages and Sync like they are.",
+    "On a page locked with a password a recording can't be kept, because it would not be encrypted. The text is.",
+    "Removing Voice also removes the speech model. Your text and recordings stay, and still play."
+  ]
+}

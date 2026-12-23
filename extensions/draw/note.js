@@ -167,7 +167,7 @@
   const btn = Object.assign(document.createElement('button'), { id: 'newInk', textContent: NEW, onclick: () => start() });
   btn.dataset.help = 'A page you write on by hand, with a pen, a finger or the mouse. It saves by itself and lives in your folders like any page.';
   $('newDoc').before(btn);
-  V.menuExtras.new.push(group => [{ label: group ? NEW + ' in this folder' : NEW, run: () => start(group) }]);
+  V.menuExtras.new.push(group => [{ cmd: 'new-ink', label: group ? NEW + ' in this folder' : NEW, run: () => start(group) }]);
   dispatchEvent(new CustomEvent('verso:newkinds'));
   follow();
 })();

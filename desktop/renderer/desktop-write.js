@@ -162,6 +162,7 @@
     root.classList.toggle('dt-focus', on);
     if (!$('main').classList.contains('view-read')) src.focus();
     if (on) typewriter();
+    exitBtn.textContent = VersoKeys.text('Leave focus mode (F9)');
     syncTool();
   }
   command('focus', 'Focus mode (only the text)', 'F9', toggleFocus, 'View');

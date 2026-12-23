@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Keep everything Verso takes from others up to date: Electron and the installer tools (desktop/), the sign-in
 packages (requirements.txt), PDF.js (extensions/draw/vendor/pdfjs) and the images the web app is built on (Containerfile).
+Whisper (extensions/voice) has to be built, so it is only looked at: a person hears about it when it gets old.
 
   tools/deps.py check             what is behind, changes nothing
   tools/deps.py update            write the newer versions into those files; run the tests afterwards
@@ -37,6 +38,7 @@ MIN_AGE = datetime.timedelta(days=3)
 MAX_BYTES = 400 * 1024 * 1024
 NPM, PYPI, HUB = "https://registry.npmjs.org", "https://pypi.org/pypi", "https://registry-1.docker.io/v2"
 PDFJS = "extensions/draw/vendor/pdfjs"
+WHISPER, WHISPER_AGE = "extensions/voice/README.txt", datetime.timedelta(days=120)
 # where each PDF.js file comes from in the npm package; a folder ends in /
 PDFJS_FILES = {
     "LICENSE": "LICENSE", "pdf.min.js": "legacy/build/pdf.min.mjs", "pdf.worker.min.js": "legacy/build/pdf.worker.min.mjs",
@@ -260,6 +262,20 @@ def pdfjs_files(files):
     return out
 
 
+def whisper(root, now, _write):
+    """Voice's speech engine: Verso builds it from source (tools/voice/build.sh), so a newer one is a person's work, now and then."""
+    have, day = re.search(r"whisper\.cpp v([\d.]+) \((\d{4}-\d\d-\d\d)", (root / WHISPER).read_text()).groups()
+    if now - datetime.datetime.fromisoformat(day + "T00:00:00+00:00") < WHISPER_AGE:
+        return []
+    try:
+        to = get_json("https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest")["tag_name"].removeprefix("v")
+    except (OSError, ValueError, KeyError) as e:        # only a question: it must not hold up the updates of the others
+        return [f"BY HAND: could not look for a newer speech engine (whisper.cpp): {e}"]
+    if not number(to) or number(to) <= number(have):
+        return []
+    return [f"BY HAND: Voice's speech engine whisper.cpp {have} gets old, {to} is out (extensions/voice/README.txt says how)"]
+
+
 def images(root, now, write):
     """The images in Containerfile, pinned by digest: a new digest is the same version with its security fixes."""
     path, said = root / "Containerfile", []
@@ -424,7 +440,7 @@ def main(argv):
         print(__doc__.strip())
         return 2
     now, said = datetime.datetime.now(datetime.timezone.utc), []
-    for part in (desktop, python_packages, pdfjs, images):
+    for part in (desktop, python_packages, pdfjs, whisper, images):
         said += part(ROOT, now, argv == ["update"])
     print("\n".join(said) if said else "everything is up to date")
     return 0

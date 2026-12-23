@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 
 /** Everything that belongs to a library. Other files in the folder are not ours: they are never copied. */
-const ENTRIES = ['docs', 'media', 'trash', 'history', 'groups.json', 'pins.json', 'bin.json', 'extensions.json', 'auth.json', 'sync'];
+const ENTRIES = ['docs', 'media', 'trash', 'history', 'groups.json', 'pins.json', 'bin.json', 'extensions.json', 'auth.json', 'sync', 'voice'];
 // Live state of a running Sync agent, not part of the library: the new place starts its own.
 const SKIP = new Set([path.join('sync', 'owner.json'), path.join('sync', 'status.json')]);
 const skipFile = rel => SKIP.has(rel) || rel.endsWith('.tmp');

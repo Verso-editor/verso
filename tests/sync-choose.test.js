@@ -527,6 +527,61 @@ test('a ticked subfolder that merges into a private folder of that name does not
   assert.ok(!b.has('Mine') && P.page(a.pick(b), 'New', 'Projects') === true);
 });
 
+test('a folder deleted with what is in it goes to the Bin on the other device too, also when that one was off; a private page in it is not named', async () => {
+  const a = await device('FoldA', { Plan: ['Trip', 'p\n'], Maps: ['Trip/Hike', 'm\n'], Secret: ['Trip/Own', 's\n'], Rest: ['', 'r\n'] }), b = await device('FoldB', { Mine: ['', 'x\n'] });
+  await pair(a, b);
+  await a.choose(b, { folders: { trip: true, 'trip/own': false } });
+  await until(() => b.folder('Plan') === 'Trip' && b.folder('Maps') === 'Trip/Hike', 'there');
+  await b.a.call('pause');
+  for (const n of ['Plan', 'Maps', 'Secret']) a.store.trashDoc(n);          // as app.js deletePages(names, folder) does it
+  for (const g of ['Trip/Hike', 'Trip/Own', 'Trip']) a.post('/api/groups', { action: 'delete', name: g });
+  await b.a.call('resume');
+  await until(() => !b.has('Plan') && !b.has('Maps') && !b.store.loadGroups().groups.length, 'the pages and the folders are gone there', 20000);
+  assert.deepStrictEqual(b.bin().filter(n => n !== 'Mine').sort(), ['Maps', 'Plan']);
+  assert.ok(b.has('Mine') && !a.store.loadGroups().groups.length && !/Secret/.test(JSON.stringify(b.a.lib.index)));
+});
+
+test('Undo of a deleted folder: it syncs again, a folder in it that stays here still does, and the Bin on the other device knows the folder', async () => {
+  const a = await device('BackA', { Plan: ['Trip', 'p\n'], Secret: ['Trip/Own', 's\n'] }), b = await device('BackB', { Mine: ['', 'x\n'] });
+  await pair(a, b);
+  await a.choose(b, { folders: { trip: true, 'trip/own': false } });
+  await until(() => b.folder('Plan') === 'Trip', 'there');
+  const ids = ['Plan', 'Secret'].map(n => a.store.trashDoc(n));
+  for (const g of ['Trip/Own', 'Trip']) a.post('/api/groups', { action: 'delete', name: g });
+  await until(() => !b.has('Plan') && !b.store.loadGroups().groups.length, 'gone there');
+  assert.strictEqual(b.store.trashItems().find(i => i.name === 'Plan').group, 'Trip');
+  for (const g of ['Trip/Own', 'Trip']) a.post('/api/groups', { action: 'create', name: g, back: true });
+  a.post('/api/trash', { action: 'restore', ids });
+  assert.deepStrictEqual(a.pick(b).folders, { trip: true, 'trip/own': false });
+  await until(() => b.folder('Plan') === 'Trip', 'back there');
+  a.put('New', 'n\n'); a.put('Hidden', 'h\n');
+  a.post('/api/move', { names: ['New'], group: 'Trip' }); a.post('/api/move', { names: ['Hidden'], group: 'Trip/Own' });
+  await until(() => b.folder('New') === 'Trip', 'a new page in it goes along');
+  await settle();
+  assert.ok(!/Secret|Hidden/.test(JSON.stringify(b.a.lib.index)));
+  // a new folder that only has the name is not that folder
+  a.post('/api/groups', { action: 'delete', name: 'Trip/Own' }); a.post('/api/groups', { action: 'delete', name: 'Trip' });
+  a.post('/api/groups', { action: 'create', name: 'Trip' });
+  assert.deepStrictEqual(a.pick(b).folders, {});
+});
+
+test('the same when the other Verso app on this computer runs sync: a page deleted before its folder is still told', async () => {
+  const a = await device('StandA', { Plan: ['Trip', 'p\n'], Rest: ['', 'r\n'] }), b = await device('StandB', { Mine: ['', 'x\n'] });
+  await pair(a, b);
+  await a.mark(b, { folder: 'Trip' }, true);
+  await until(() => b.folder('Plan') === 'Trip', 'there');
+  a.a.lib.save(); await sleep(50);
+  const second = new Agent(a.dir, 'web'), api = makeApi(new Store(a.dir), null, m => second.moved(m));
+  agents.push(second);
+  await second.start();
+  assert.strictEqual(second.owner, false);
+  a.store.trashDoc('Plan');
+  assert.strictEqual(api({ method: 'POST', path: '/api/groups', query: new URLSearchParams(), header: () => '1', body: Buffer.from(JSON.stringify({ action: 'delete', name: 'Trip' })) }).status, 200);
+  await a.a.tick();
+  await until(() => !b.has('Plan') && !b.store.loadGroups().groups.length, 'gone there', 20000);
+  assert.deepStrictEqual(a.store.loadGroups().groups, []);
+});
+
 test('a private copy of a shared page stays private when the other device deletes the page', async () => {
   const a = await device('CopyA', { Doc: ['', 'text\n'] }), b = await device('CopyB');
   await pair(a, b);

@@ -16,17 +16,20 @@ const ROOT = path.join(__dirname, '..');
 const ELECTRON = process.env.VERSO_ELECTRON || path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-async function launch({ docs = {}, groups = null } = {}) {
+let started = 0;
+/** args: more switches for Electron. files: { 'extensions.json': '…' } to put in the library first. */
+async function launch({ docs = {}, groups = null, args = [], files = {} } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'verso-e2e-'));
   const saveTo = path.join(tmp, 'saved');
   fs.mkdirSync(saveTo);
   const data = path.join(tmp, 'lib'), profile = path.join(tmp, 'profile');
   fs.mkdirSync(path.join(data, 'docs'), { recursive: true });
   for (const [n, t] of Object.entries(docs)) fs.writeFileSync(path.join(data, 'docs', n + '.verso'), t);
+  for (const [n, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(data, n)), { recursive: true }); fs.writeFileSync(path.join(data, n), t); }
   if (groups) fs.writeFileSync(path.join(data, 'groups.json'), JSON.stringify(groups));
   const port = 9300 + Math.floor(Math.random() * 500);
-  // (a display of its own: test files start at the same moment, and two that pick the same free one end each other's app)
-  const proc = spawn('xvfb-run', ['-a', '-n', String(100 + process.pid % 5000), '-s', '-screen 0 1400x900x24', ELECTRON, ROOT, `--remote-debugging-port=${port}`, '--no-sandbox', '--ozone-platform=x11'], {
+  // (a display of its own for every app: files start at the same moment, and the display of an app that just closed may still be going down)
+  const proc = spawn('xvfb-run', ['-a', '-n', String(100 + process.pid % 5000 * 10 + started++ % 10), '-s', '-screen 0 1400x900x24', ELECTRON, ROOT, `--remote-debugging-port=${port}`, '--no-sandbox', '--ozone-platform=x11', ...args], {
     // X11 on the virtual display: with WAYLAND_DISPLAY set, Electron would open real windows on the desktop
     env: { ...process.env, WAYLAND_DISPLAY: '', VERSO_DATA: data, VERSO_PROFILE: profile, VERSO_SAVE_TO: saveTo, VERSO_AUTOSTART_DIR: path.join(tmp, 'autostart'), VERSO_AI_AUTOSTART: '0', ELECTRON_DISABLE_SECURITY_WARNINGS: '1' },
     stdio: ['ignore', 'pipe', 'pipe'], detached: true,
@@ -73,7 +76,7 @@ async function launch({ docs = {}, groups = null } = {}) {
     },
     /** A real key press. key: 'a', 'Enter', 'Escape', 'ArrowDown', 'Tab', 'F9'... */
     async key(key, { ctrl = false, shift = false, alt = false } = {}) {
-      const named = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, F9: 120, F1: 112, F2: 113 };
+      const named = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, F9: 120, F1: 112, F2: 113, Delete: 46, Home: 36, End: 35, ' ': 32 };
       const code = named[key] ?? (key.length === 1 && /[a-z0-9]/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0);
       const modifiers = (alt ? 1 : 0) | (ctrl ? 2 : 0) | (shift ? 8 : 0);
       const text = key.length === 1 && !ctrl && !alt ? (shift ? key.toUpperCase() : key) : key === 'Enter' ? '\r' : '';

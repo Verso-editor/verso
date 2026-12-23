@@ -301,7 +301,7 @@ table: Prices
 
 Rather click than type? Right-click a table in the preview and choose *Edit this table…* to change it in a grid (see *Tables made easy* below).
 
-# Pictures and video
+# Pictures, video and sound
 
 *Paste* an image (Ctrl+V) or *drag* one into the editor and Verso saves it and writes the line for you.
 
@@ -316,6 +316,7 @@ Position: `left` `right` `center`. Style: `round` `border` `shadow`.
 
 code: verso
   video: https://www.youtube.com/watch?v=dQw4w9WgXcQ | A caption
+  audio: recording.mp3 | A sound file, with a player
   embed: https://example.com | height: 300
 
 note: In the preview a YouTube or Vimeo video shows as its picture: click it to open the video. The preview blocks scripts for safety, and video players need them. In the exported HTML file the video plays in the page. Embedded pages show in the preview without their scripts.
@@ -434,7 +435,7 @@ To write a keyword as plain text, start the line with a backslash: `\note: not a
 
 # Folders, tags and pins
 
-Pages can live in folders in the sidebar. *New folder*, in the *+* menu under the list, makes one, and folders can sit inside folders. The *−* next to a folder's name folds it away, and *+* opens it again. Hover a folder to write a new note in it, rename it (*✎*) or remove it (*✕*: what is in it is kept and moves up one level). Right-click a folder for *New folder inside* and *Move folder to…*.
+Pages can live in folders in the sidebar. *New folder*, in the *+* menu under the list, makes one, and folders can sit inside folders. The *−* next to a folder's name folds it away, and *+* opens it again. Hover a folder for two buttons: a new note in it, and *⋯* for the rest (a right-click shows the same): *New folder inside*, *Rename folder*, *Move folder to…* and *Delete folder…*. Deleting a folder with something in it asks what happens to that: keep it (it moves up one level) or delete it too (the pages go to the Bin). *Undo* in the message brings the folder and its pages back.
 
 *Drag and drop* works too: drag a page onto a folder (or onto any page in it) to move it there, and drag a folder's name onto another folder to put it inside. To take a page out of its folder, drop it on *Not in a folder*.
 
@@ -511,9 +512,9 @@ The link only works for others when your Verso can be reached from the internet.
 
 - *View* at the top picks the look, its second colour, the typeface and light or dark. The typeface stays the same when you change the look; each look mixes the colour its own way and remembers it.
 - *View* sets the text size and which bars you see: the top bar, the formatting buttons, the pane titles, the status bar, the pages sidebar and the scroll bars. *Hide all* ([kbd: Ctrl+Shift+H]) leaves only your text and the preview; [kbd: Ctrl+Shift+A] brings everything back. In *Side by side*, the text and the preview scroll together (switch it off in *Preferences*).
-- *Extensions* adds more looks (Manuscript, Letterpress) and tools: *AI* helps you write and answers questions about your notes; *Sync* keeps the folders and pages you choose the same on your devices: pair them, press *Choose…*, or right-click a page or folder (a new page in a folder that syncs goes along, anywhere else it stays on this device until you tick it); *Draw* is for a pen, a finger or the mouse: *New handwritten note* in the *+* menu gives you a page to write on by hand, and the *Draw* button (or `/draw`) puts a drawing in a typed page (double-click it to change it). Both have a pen, a highlighter, shapes (also *Solid*), an eraser, a *Hand* to move the paper, *Select* (draw a loop round something, or tap it, to move, resize, recolour, copy or delete it) and zoom (Ctrl and the wheel, or two fingers). In a handwritten note *Add PDF or picture* gives you something to write on. You find it under *Library* (desktop: in the menu bar).
+- *Extensions* adds more looks (Manuscript, Letterpress) and tools: *AI* helps you write and answers questions about your notes; *Sync* keeps the folders and pages you choose the same on your devices: pair them, press *Choose…*, or right-click a page or folder (a new page in a folder that syncs goes along, anywhere else it stays on this device until you tick it); *Draw* is for a pen, a finger or the mouse: *New handwritten note* in the *+* menu gives you a page to write on by hand, and the *Draw* button (or `/draw`) puts a drawing in a typed page (double-click it to change it). Both have a pen, a highlighter, shapes (also *Solid*), an eraser, a *Hand* to move the paper, *Select* (draw a loop round something, or tap it, to move, resize, recolour, copy or delete it) and zoom (Ctrl and the wheel, or two fingers). In a handwritten note *Add PDF or picture* gives you something to write on. *Voice* is for speaking: *New voice note* in the *+* menu, or the *Voice* button (or `/voice`) in a page, then talk and press *Done*. Your words are typed for you, on your own device; the language, English as a translation and a more precise speech model are in *Preferences*. You find it under *Library* (desktop: in the menu bar).
 - In the web app, the round button at the top right is you: sign-in settings, people, Sync and signing out. Set up sign-in there to put Verso behind a password, with an authenticator app, an emailed code or a passkey as a second step.
-- *Preferences* (under *Library* and *File*, or [kbd: Ctrl+,]) holds what you choose once: saving by itself, suggestions while typing, pasting, and when the Bin clears itself. In the desktop app also whether Verso starts with the computer and looks for updates. Those last ones, and clearing the Bin, are off until you choose them.
+- *Preferences* (under *Library* and *File*, or [kbd: Ctrl+,]) holds what you choose once: saving by itself, suggestions while typing, pasting, your own keyboard shortcuts, and when the Bin clears itself. In the desktop app also whether Verso starts with the computer and looks for updates. Those last ones, and clearing the Bin, are off until you choose them.
 - Right-click almost anything (a page, a folder, the text, the preview, a bar) for what you can do with it. [kbd: Shift]-right-click in the text gives the browser's own menu with spelling suggestions.
 - Rest the mouse on an icon, or [kbd: Tab] to it, to read what it is for. In menus and windows the *ⓘ* beside a setting explains it.
 - The icons under the page list are for new things and to-dos and, on the right, for the page you have open: saved or not, rename, *History*, *Lock* and *Share*. While the page list is hidden, those of the page are at the end of the row with its name. *About Verso* (under *Library* and *Help*) says which version you have.
@@ -531,6 +532,8 @@ Everything goes into a folder named after what you imported, with its own folder
 
 # Keyboard
 
+These are the shortcuts Verso comes with. *Preferences › Keyboard › Shortcuts…* lists every one and lets you choose your own: click a shortcut and press the keys you want instead. They count on that device only.
+
 table: Shortcuts | compact
   Keys | Does
   [kbd: Ctrl+/] | Insert menu: every block, searchable
@@ -538,8 +541,11 @@ table: Shortcuts | compact
   [kbd: Ctrl+B] / [kbd: Ctrl+I] / [kbd: Ctrl+U] | Bold / italic / underline
   [kbd: Ctrl+K] | Link
   [kbd: Tab] / [kbd: Shift+Tab] | Indent / outdent
+  [kbd: Ctrl+Enter] | Tick or untick the to-do on this line, or on every line you selected
+  [kbd: Alt+↑] / [kbd: Alt+↓] | Move the line, or the lines you selected, up / down
   [kbd: Ctrl+1] [kbd: Ctrl+2] [kbd: Ctrl+3] | Write / Side by side / Read view
   [kbd: Ctrl+=] / [kbd: Ctrl+-] / [kbd: Ctrl+0] | In Read view: larger / smaller / back to 100% (also Ctrl+scroll, or the − 100% + buttons)
+  [kbd: F2] | Rename the open page; in the page list, the page or folder you are on
   [kbd: Ctrl+S] | Save now (it also saves by itself)
   [kbd: Ctrl+F] / [kbd: Ctrl+H] | Find / find and replace (Enter: next, Shift+Enter: previous, Esc: close)
   [kbd: Ctrl+Shift+K] | Change all occurrences of the word or selection
@@ -550,6 +556,18 @@ table: Shortcuts | compact
   [kbd: Ctrl+Space] | Suggestion list now: languages after `code:`, otherwise words from this page
   [kbd: Tab] in a suggestion list | Put the highlighted suggestion in (Enter too, except for words: there Enter starts a new line unless you chose one with the arrows). Switch each kind on or off in *Preferences*.
   `(` `[` `{` `"` `'` and backtick | Add their closing partner. Type the closer to step over it; Backspace removes an empty pair. With text selected they wrap it.
+
+In the *page list* (click a page, or go there with [kbd: Tab]):
+
+table: Shortcuts in the page list | compact
+  Keys | Does
+  [kbd: ↑] / [kbd: ↓] | Go to the page above / below ([kbd: Home] and [kbd: End]: the first and the last)
+  [kbd: Enter] | Open it; once more: write in it
+  [kbd: ←] / [kbd: →] | Fold / unfold a folder
+  [kbd: Space] | Select it
+  [kbd: Shift+↑] / [kbd: Shift+↓] | Select several in a row
+  [kbd: Ctrl+A] | Select every page shown
+  [kbd: Del] | Move it, or the pages you selected, to the bin. Several: press it twice. [kbd: Ctrl+Z] brings back what you deleted last.
 
 # Exporting
 

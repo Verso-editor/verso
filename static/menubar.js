@@ -98,6 +98,7 @@
     Extensions: null,                      // one thing in it: it opens at once
     Help: () => [
       { label: 'How to write in Verso', run: click('openGuide') },
+      { label: 'Keyboard shortcuts', run: () => window.VersoShortcuts.open() },
       { label: 'Source code (AGPL v3)', run: click('sourceLink') },
       '-',
       { label: 'About Verso', run: click('aboutBtn') },
@@ -132,6 +133,9 @@
   new MutationObserver(fit).observe(root, { attributes: true, attributeFilter: ['data-text', 'data-type', 'data-theme', 'class'] });
   document.fonts?.ready.then(fit);
   addEventListener('load', fit);           // add-ons put buttons in the top bar too
-  V.registerBar({ id: 'menubar', label: 'Menu bar', help: 'The File, Edit, View, Page, Extensions and Help menus at the top left.' });
+  // hidden until it is chosen (theme-boot.js does that before the page is drawn): the icons and the right-click menus have it all too
+  V.registerBar({ id: 'menubar', label: 'Menu bar', help: 'The File, Edit, View, Page, Extensions and Help menus at the top left. It is hidden at first: everything in it is also behind the icons or a right-click.',
+    shown: () => localStorage.getItem('verso.menubar') === '1',
+    show: on => { localStorage.setItem('verso.menubar', on ? '1' : '0'); root.classList.toggle('hide-menubar', !on); } });
   fit();
 })();

@@ -300,6 +300,10 @@ class ServerTest(unittest.TestCase):
         st, body, _ = self.req("GET", "/static/verso.js", headers={"If-None-Match": '"stale"'}, write=False)
         self.assertEqual(st, 200)
         self.assertTrue(body)
+        # Safari plays sound and video only from a server that sends a part when asked for one
+        full = self.req("GET", "/static/verso.js", write=False)[1]
+        st, body, r = self.req("GET", "/static/verso.js", headers={"Range": "bytes=2-5"}, write=False)
+        self.assertEqual((st, body, r.getheader("Content-Range"), r.getheader("Accept-Ranges")), (206, full[2:6], f"bytes 2-5/{len(full)}", "bytes"))
         # a 304 repeats the file's security headers (media stays sandboxed)
         (Path(TMP) / "media" / "e.png").write_bytes(b"\x89PNG")
         _, _, r = self.req("GET", "/media/e.png", write=False)
@@ -623,7 +627,7 @@ class ExtensionsTest(unittest.TestCase):
         st, body, _ = self.req("GET", "/api/extensions", write=False)
         self.assertEqual(st, 200)
         exts = {x["id"]: x for x in json.loads(body)["extensions"]}
-        self.assertEqual(set(exts), {"ai", "draw", "letterpress", "manuscript", "sync"})
+        self.assertEqual(set(exts), {"ai", "draw", "letterpress", "manuscript", "sync", "voice"})
         self.assertEqual(exts["manuscript"]["kind"], "look")
         self.assertEqual(exts["ai"]["kind"], "tool")
         self.assertFalse(any(x["installed"] for x in exts.values()))

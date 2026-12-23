@@ -275,6 +275,7 @@ Example: llama3.1:8b (in Ollama, ollama list shows the names you have).">Model n
     $('aiPromptTitle').textContent = title;
     $('aiPromptLabel').textContent = label + (max ? ` (up to ${max} characters)` : '');
     $('aiPromptInput').placeholder = example ? 'e.g. ' + example : '';
+    $('aiPromptInput').dataset.ownKeys = '';           // Ctrl+Enter here is not the shortcut for to-dos
     $('aiPromptInput').dataset.help = label + (example ? `\nExample: ${example}` : '') + '\nCtrl+Enter runs it.';
     if (max) $('aiPromptInput').maxLength = max; else $('aiPromptInput').removeAttribute('maxlength');
     $('aiPromptInput').value = '';

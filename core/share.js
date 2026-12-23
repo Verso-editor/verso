@@ -46,7 +46,7 @@ function makeShares(store, ext, Verso) {
     if (req.action === 'create') {
       const name = req.name;
       if (!store.constructor.validName(name)) return [400, { error: 'bad name' }];
-      if (!store.exists(name)) return [404, { error: 'no such document' }];
+      if (!store.exists(name)) return [404, { error: 'no such page' }];
       if (store.constructor.isLocked(store.read(name))) return [400, { error: 'A locked page can’t be shared: remove its lock first.' }];
       let token = tokenOf(x, name);
       if (!token) {

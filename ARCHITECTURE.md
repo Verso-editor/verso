@@ -53,7 +53,7 @@ code (`archmap.py`); this part is written by hand.
 - `compose.yaml` (25 lines): Verso - write documents in the Verso language, see them as HTML.
 - `people.py` (589 lines): More than one person in the Verso web app (part of signing in; see auth.py for signing in itself).
   MemberAuth{load, save}, PausedAuth{load}, GhostAuth{load, save}, People{data, path, home, load, save, user, is_admin, joined, confirmed, email_of, outdated, any, perms, lend, auth_of, +4}, ticks, PeopleRoutes{people_get, people_admin, people_post, mail_link, not_mailed, p_name, p_fields, new_invite, p_email, p_role, p_link, p_add_user, p_find, p_user, p_invite, +7}
-- `server.py` (470 lines): Verso - the web app's server.
+- `server.py` (471 lines): Verso - the web app's server.
   move_legacy_library, dirs, write_atomic, load_installed, signin_on, Core{node, ensure, _drain, _stop, stop, watchdog}, Handler{log_message, send, json, error, body, json_body, host_ok, guard, route, proxy, do_HEAD, do_GET, do_PUT, do_DELETE, do_POST}, reset_signin, reset_password, reset_second_steps, main
 
 ### verso/.github/workflows/
@@ -76,24 +76,26 @@ code (`archmap.py`); this part is written by hand.
   UnknownTool{}, valid_name, page_path, pages, read, groups, snippet, plain_at, search, call_tool, handle, main
 
 ### verso/core/
-- `core/api.js` (534 lines): The /api routes: ONE copy for the web app (core/serve.js, behind server.py's sign-in) and the desktop app.
+- `core/api.js` (535 lines): The /api routes: ONE copy for the web app (core/serve.js, behind server.py's sign-in) and the desktop app.
   json, err, findPattern, makeApi, getRoutes, headText, openText, todos, pin, backup, makeBackup, restore, restoreEntries, search, backlinks, graph, history, historyClear, put, postRoutes, rename, copyDocs, groupsPost, trashPost, inkIn, replace, mediaClean
-- `core/app.js` (136 lines): Everything the editor asks for, in ONE place for the web app (core/serve.js, behind server.py's sign-in
-  inside, notFound, fileAnswer, makeApp, index, login
+- `core/app.js` (156 lines): Everything the editor asks for, in ONE place for the web app (core/serve.js, behind server.py's sign-in
+  inside, notFound, fileAnswer, ranged, makeApp, index, login
 - `core/extensions.js` (127 lines): Store add-ons ("Extensions"), for the web app and the desktop app: the catalog is a folder of
   readManifest, makeExtensions, stateFile, catalog, loadInstalled, saveInstalled, isInstalled, installed, list, post, indexHtml, loginHtml, looks
 - `core/paths.js` (20 lines): Where the core finds its neighbours. Source tree: verso/{core,static,sync,extensions}. Installed desktop
   first
 - `core/people.js` (351 lines): Several people, one Verso web app (web only; the desktop app has one library and never loads this).
   json, err, isObj, own, makePeople, list, person, active, groupsOf, nameOf, isAdmin, perms, library, file, load, save, prune, lockedPage, access, sharedWith, isShared, mine, setShare, pageMoved, mediaBase, refs, fileKey, noteSeen, find, NOT_SHARED, sharedDoc, sharedMedia, sharedUpload, ownSave, refuse, publicLink, clearBins, handle
-- `core/serve.js` (145 lines): The web app's core: answers everything except sign-in for server.py, which runs it as a child and
+- `core/serve.js` (149 lines): The web app's core: answers everything except sign-in for server.py, which runs it as a child and
   arg, tokenOk, readBody, bodyToFile, send, stop
 - `core/share.js` (127 lines): Shared pages: a secret link that shows one page, read-only, to anyone who has it (no sign-in needed).
   makeShares, file, load, save, tokenOf, prune, list, post, renamed, removed, read, assets, render, serve
-- `core/store.js` (401 lines): Verso library on disk - the same layout as server.py, so the web app and the desktop app
+- `core/store.js` (403 lines): Verso library on disk - the same layout as server.py, so the web app and the desktop app
   tune, defaultLibrary, migrateLegacy, rename, renameRetry, sameDir, Store, snippet
 - `core/sync-host.js` (70 lines): The Sync add-on: runs the sync engine (sync/agent.js) inside this process while the add-on is installed,
   json, makeSyncHost, ensure, handle, moved, stop, pause, resume
+- `core/voice.js` (101 lines): The Voice add-on's speech models (extensions/voice): fetched once, when the user presses Download, and kept in the
+  json, err, makeVoice, there, known, state, download, stop, handle, clear
 - `core/zipfile.js` (116 lines): Backups as files on disk, so a library with many pictures never has to fit in memory:
   dosTime, writeZip, put, readZip, at
 
@@ -107,12 +109,12 @@ code (`archmap.py`); this part is written by hand.
   say, refresh
 - `desktop/library.js` (158 lines): Where the library lives (desktop app only). The choice is kept in the app's profile as library.json;
   skipFile, settingsFile, savedLibrary, saveLibrary, pagesIn, isDir, libraryIn, makeLibrary, emptyDir, oursIn, syncRunningIn, inside, checkTarget, real, usable, retireSync, listFiles, walk, copyLibrary
-- `desktop/main.js` (502 lines): Verso desktop - Electron main process.
-  stateFile, loadBounds, saveBounds, titleBarFile, loadTitleBar, send, createWindow, watchLibrary, changed, folderSignature, askSave, setSystemTitleBar, prefs, setMenu, flushPage, cap, standardLibrary, standardPath, samePath, libraryAtStart, restart, changeLibrary, checkUpdates, setAutoUpdates, setAutostart, clearBin
-- `desktop/menu.js` (155 lines): The app menu and the right-click menu: what is in them. The page draws them in the look of Verso's other menus
-  role, accel, buildMenu, item, undo, contextMenu, describe, runItem
+- `desktop/main.js` (514 lines): Verso desktop - Electron main process.
+  stateFile, loadBounds, saveBounds, titleBarFile, loadTitleBar, send, createWindow, watchLibrary, changed, folderSignature, askSave, setSystemTitleBar, prefs, setMenu, flushPage, cap, standardLibrary, standardPath, samePath, libraryAtStart, restart, changeLibrary, checkUpdates, setAutoUpdates, setAutostart, mayUse, clearBin
+- `desktop/menu.js` (158 lines): The app menu and the right-click menu: what is in them. The page draws them in the look of Verso's other menus
+  role, accel, keysOf, buildMenu, item, undo, contextMenu, describe, runItem
 - `desktop/preload.js` (33 lines): The only bridge between the page and the main process: a handful of named calls, no Node access.
-- `desktop/protocol.js` (69 lines): verso://app/ - the desktop app's side of core/app.js (the same answers the web app's core gives):
+- `desktop/protocol.js` (70 lines): verso://app/ - the desktop app's side of core/app.js (the same answers the web app's core gives):
   notFound, bodyToFile, count, makeHandler
 - `desktop/site.js` (98 lines): Export pages as a small static website: one .html per page, [[links]] between them turned into
   fileNames, contentsSource, exportSite, write
@@ -122,17 +124,17 @@ code (`archmap.py`); this part is written by hand.
 ### verso/desktop/renderer/
 - `desktop/renderer/desktop-graph.js` (169 lines): Verso desktop - the link map (Ctrl+Shift+G): every page as a dot, every [[link]] as a line.
   hue, css, open, close, build, step, loop, radius, toScreen, toWorld, draw, resize, nodeAt, setScope
-- `desktop/renderer/desktop-nav.js` (59 lines): Verso desktop - getting around: one picker used for
-  commandItems, pageItems, exportSite, siteItems, inkCommand
-- `desktop/renderer/desktop-tabs.js` (163 lines): Verso desktop - tabs: every page you open gets a tab; they come back when the app starts again.
-  persist, label, tool, render, serial, show, prune, step
-- `desktop/renderer/desktop-titlebar.js` (86 lines): Verso desktop - its own title bar (main.js TITLEBAR, on unless Preferences > Use the system title bar is ticked).
+- `desktop/renderer/desktop-nav.js` (58 lines): Verso desktop - getting around: one picker used for
+  commandItems, pageItems, exportSite, siteItems, kindCommands
+- `desktop/renderer/desktop-tabs.js` (172 lines): Verso desktop - tabs: every page you open gets a tab; they come back when the app starts again.
+  persist, label, toolTip, tool, render, serial, show, prune, step
+- `desktop/renderer/desktop-titlebar.js` (87 lines): Verso desktop - its own title bar (main.js TITLEBAR, on unless Preferences > Use the system title bar is ticked).
   items, opensAtOnce, fit, hex, colours
-- `desktop/renderer/desktop-write.js` (175 lines): Verso desktop - writing aids:
+- `desktop/renderer/desktop-write.js` (176 lines): Verso desktop - writing aids:
   scan, drawOutline, markOutline, linkContext, closeLinks, updateLinks, drawLinks, acceptLink, linkAt, typewriter, toggleFocus, syncTool
-- `desktop/renderer/desktop.css` (99 lines): Verso desktop layer. Built from the editor's theme variables, so all three looks and dark mode apply.
-- `desktop/renderer/desktop.js` (169 lines): Verso desktop layer - core: the command table, shortcuts, window title, saving on close, live reload.
-  el, command, run, matches, pretty, click, menuItems, barCommands, sendView, setTitle, savedToast
+- `desktop/renderer/desktop.css` (100 lines): Verso desktop layer. Built from the editor's theme variables, so all three looks and dark mode apply.
+- `desktop/renderer/desktop.js` (163 lines): Verso desktop layer - core: the command table, shortcuts, window title, saving on close, live reload.
+  el, command, run, click, menuItems, barCommands, sendView, setTitle, savedToast
 
 ### verso/desktop/tests/
 - `desktop/tests/ai-helper.test.js` (79 lines): The desktop app's AI helper launcher (ai-helper.js), with the real ai/helper.py on a free port.
@@ -143,10 +145,14 @@ code (`archmap.py`); this part is written by hand.
   setup, image, make
 - `desktop/tests/draw.test.js` (505 lines): The Draw add-on in the real app: selecting, zoom, shapes, the pen's button and eraser end, a PDF or picture under the ink.
   pdf, note, tool, click, move, start, pen, near, pixel, look, drop, photo
-- `desktop/tests/driver.js` (98 lines): Test driver: starts the real desktop app on a virtual display (xvfb-run) with a throwaway library
+- `desktop/tests/driver.js` (101 lines): Test driver: starts the real desktop app on a virtual display (xvfb-run) with a throwaway library
   sleep, launch, cmd, kill
-- `desktop/tests/e2e.test.js` (1299 lines): End-to-end: the real app on a virtual display, real key presses, a throwaway library.
+- `desktop/tests/e2e.test.js` (1312 lines): End-to-end: the real app on a virtual display, real key presses, a throwaway library.
   read
+- `desktop/tests/ease.test.js` (238 lines): What a newcomer runs into (usability check, 2026-12-23), in the real app. Each test failed on 2.9.1.
+  seen
+- `desktop/tests/keys.test.js` (163 lines): The keyboard in the real app: the page list, the lines of the text, and shortcuts of your own.
+  at, text, label
 - `desktop/tests/library.test.js` (172 lines): File > Change library folder: which folders are refused, and that a move copies everything (with its
   tmp, write, library
 - `desktop/tests/sync-choose.test.js` (49 lines): Sync > Choose… in the real app: what its boxes do, and what is saved. No other device: the relay address leads nowhere.
@@ -157,10 +163,12 @@ code (`archmap.py`); this part is written by hand.
   say, done, run, fail
 - `desktop/tests/updates.test.js` (82 lines): Help > Check for updates: version comparison, what GitHub's answers turn into, and the start-up rule.
   reply, hang, stall
+- `desktop/tests/voice.test.js` (136 lines): The Voice add-on in the real app, with a microphone that plays a sound. Turning speech into text needs the real speech model
+  hum, app0, install, click, mic
 
 ### verso/extensions/ai/
 - `extensions/ai/ai.css` (40 lines): AI add-on (extensions/ai/ai.js). Tokens only, like every core component: every look skins it.
-- `extensions/ai/ai.js` (529 lines): AI add-on for the Verso editor (installed from the Store; extensions/ai/manifest.json).
+- `extensions/ai/ai.js` (530 lines): AI add-on for the Verso editor (installed from the Store; extensions/ai/manifest.json).
   $, ai, open, close, helperRuns, refreshStatus, turnOn, connect, disconnect, copyLogin, counter, askFor, startEdit, run, setView, showResult, renderChanges, acceptAt, openAsk, answerHtml, openSettings, showConnected
 
 ### verso/extensions/draw/
@@ -187,6 +195,24 @@ code (`archmap.py`); this part is written by hand.
 - `extensions/sync/sync.js` (493 lines): Sync add-on, the editor part (extensions/sync/manifest.json; the engine is sync/agent.js, run by the
   $, help, isOpen, refresh, act, msg, plural, limitsText, ago, host, paintDot, paint, has, inside, parentOf, folderOn, pageOn, pagesIn, setPage, setFolder, ticked, allOn, setAll, setNew, summary, openPick, closePick, drawPick, canMark, mark, items, markOf, drawMarks, open, close, saveName, join
 
+### verso/extensions/voice/
+- `extensions/voice/ear.js` (13 lines): Runs beside the sound (an AudioWorklet): passes on what the microphone hears, in pieces of about a tenth of a second.
+  Ear
+- `extensions/voice/engine.html` (4 lines)
+- `extensions/voice/engine.js` (52 lines): The speech engine (a worker): whisper.cpp as WebAssembly (whisper*.wasm, built by tools/voice). It is given the program, the
+  fail, load, run, which, text
+- `extensions/voice/frame.js` (16 lines): The frame the speech engine lives in (engine.html): it only passes messages between Verso and the worker. It is a page of its
+  say
+- `extensions/voice/sound.js` (129 lines): Voice add-on: the arithmetic of sound and of spoken text, no page and no microphone (tests/voice.test.js).
+  level, quiet, cut, loud, silent, tongue, write, line, sizeAt, idLength, idAt, withLength
+- `extensions/voice/voice.css` (16 lines): Voice add-on (extensions/voice/voice.js). Tokens only, so every look skins it.
+- `extensions/voice/voice.js` (396 lines): Voice add-on: speak, and the words are typed into the page (extensions/voice/manifest.json).
+  $, mb, kept, modelBytes, startEngine, toModel, busy, show, clock, textSoFar, mayStart, open, begin, setUp, fetchModel, record, gone, hush, heard, take, whichLanguage, hearOne, progress, pause, finish, listen, stamp, put, type, close, cancel, copy, again
+- `extensions/voice/whisper-threads.js` (2 lines)
+  VersoWhisper
+- `extensions/voice/whisper.js` (2 lines)
+  VersoWhisper
+
 ### verso/mailer/
 - `mailer/compose.yaml` (67 lines): Verso mail service: https://smtp.versoeditor.co.za -> Cloudflare -> nginx -> mailer -> postfix -> the internet.
 - `mailer/mailer.py` (292 lines): Verso mail service (https://smtp.versoeditor.co.za): sends sign-in code emails for Verso apps that have no
@@ -205,40 +231,44 @@ code (`archmap.py`); this part is written by hand.
   $, loadLooks, applyMode, initFrame, render, later, loadExample
 
 ### verso/static/
-- `static/about.js` (19 lines): About Verso (Help and Library menu, ⋯ on a phone): which version this is and where it comes from.
+- `static/about.js` (20 lines): About Verso (Help and Library menu, ⋯ on a phone): which version this is and where it comes from.
   el, open
-- `static/app.css` (704 lines): Verso editor UI. ONE layout and one set of controls; every look is a skin on it.
-- `static/app.js` (3663 lines): Verso editor app
-  $, api, jpost, docUrl, isShared, pageLabel, sharedInfo, mediaBaseOf, readOnly, mayChange, refreshAccess, toast, setStatus, ago, saveCollapsed, el, plural, nameOf, showHelp, hideHelp, tipOf, menuOpen, helpPlace, drawHelp, helpIcon, loadList, leaf, parentOf, isUnder, showPath, byName, folderTree, docOrder, folderOrder, setSort, sortItems, setPinned, tagKey, renderTagBar, renderList (+219 more)
+- `static/app.css` (735 lines): Verso editor UI. ONE layout and one set of controls; every look is a skin on it.
+- `static/app.js` (3918 lines): Verso editor app
+  $, api, jpost, docUrl, isShared, pageLabel, sharedInfo, mediaBaseOf, readOnly, mayChange, refreshAccess, toast, setStatus, ago, saveCollapsed, el, plural, nameOf, showHelp, hideHelp, tipOf, menuOpen, helpPlace, drawHelp, helpIcon, loadList, leaf, parentOf, isUnder, showPath, byName, folderTree, docOrder, folderOrder, setSort, sortItems, setPinned, tagKey, renderTagBar, renderList (+236 more)
 - `static/convert.js` (447 lines): Verso convert - turn other formats into Verso and Verso into other formats, in the browser:
   safeUrl, escText, escPlain, escLineStart, styleOf, isBoldSpan, isItalicSpan, isStrikeSpan, wrap, inlineOf, inlineNode, wrapLink, cleanLine, blocksOf, block, listLines, tableLines, htmlToVerso, richEnough, xml, docx
-- `static/icons.js` (82 lines): Verso - the icons, one set for the whole app (computer, phone, desktop app, add-ons), and the buttons that are only an icon.
+- `static/icons.js` (84 lines): Verso - the icons, one set for the whole app (computer, phone, desktop app, add-ons), and the buttons that are only an icon.
   svg, set, fill
 - `static/importer.js` (354 lines): Verso - bring notes in from other apps. The same in the web app and the desktop app.
   $, base, dirOf, stem, cleanName, cleanFolder, safeDecode, unzip, collect, makeMedia, markdown, addTags, csvTable, md5, b64, enexNotes, enexText, progress, files, open
-- `static/index.html` (462 lines)
+- `static/index.html` (479 lines)
+- `static/keys.js` (130 lines): Keyboard shortcuts: the ONE table of what a key does, for the web app and the desktop app. A shortcut is written
+  load, count, add, names, pressed, keys, hit, current, pretty, text, relabel, check, set, reset, save, changed
 - `static/lock.js` (225 lines): Verso - locked pages: a page encrypted with a password, in the web app and the desktop app alike.
   $, b64, unb64, isLocked, parse, derive, seal, open, unlockWith, dialog, askToUnlock, retry, remember, paint, lockPage, removeLock, lockNow
-- `static/menubar.js` (137 lines): Menu bars. First how a menu bar works (VersoApp.menuBar), for the web app and the desktop app's title bar alike: the
+- `static/menubar.js` (141 lines): Menu bars. First how a menu bar works (VersoApp.menuBar), for the web app and the desktop app's title bar alike: the
   visible, show, wire, $, el, click, own, row, viewIs, over, fit
-- `static/mobile.css` (106 lines): Verso on a phone (mobile.js). html.phone is set before paint by theme-boot.js on narrow screens; the
+- `static/mobile.css` (116 lines): Verso on a phone (mobile.js). html.phone is set before paint by theme-boot.js on narrow screens; the
 - `static/mobile.js` (272 lines): Verso on a phone: the web app's editor with a phone layout (mobile.css), in the spirit of a notes app on a
   $, isPhone, isRead, btn, phoneView, note, viewFor, setMode, syncMode, toggleMore, installItem, fmt, exec, openSearch, searchInside, drawerOpen, setDrawer, swipes, inScroller, hookFrame, closeSomething, syncNav, fit, tint, follow
 - `static/picker.js` (86 lines): Verso - one "pick from a list" box for the web app and the desktop app: type to narrow it down, arrows
   el, fuzzy, rank, marked, open, close, refresh, draw, choose
-- `static/prefs.js` (70 lines): Preferences (Library menu, File menu, Ctrl+,): the settings you choose once. What changes how things look or which
+- `static/prefs.js` (71 lines): Preferences (Library menu, File menu, Ctrl+,): the settings you choose once. What changes how things look or which
   el, showDays, loadDays, showOwn, loadOwn, choice, open
 - `static/share.js` (79 lines): Verso - share a page with a secret link (web app; the server side is core/share.js).
   $, urlOf, mine, refresh, paintButton, paintWindow, post, end
+- `static/shortcuts.js` (75 lines): Keyboard shortcuts (Preferences, and the Help menu): every shortcut in one list, and the window where the user chooses
+  el, label, row, draw, put, choose, open
 - `static/store.js` (133 lines): Extensions (was "the Store"): add-ons for Verso (looks and tools), from the catalog that ships with Verso
   $, open, shown, tile, render, renderDetail, checkNeed, install, remove
 - `static/templates.js` (72 lines): Verso - new pages from a template, and today's note. The same in the web app and the desktop app.
   today, longDate, fill, folderNamed, fromTemplate, pageText, items, pick, openToday
-- `static/theme-boot.js` (39 lines): Runs before the page paints, so the saved theme shows at once (no flash of the wrong colours).
+- `static/theme-boot.js` (42 lines): Runs before the page paints, so the saved theme shows at once (no flash of the wrong colours).
 - `static/tools.js` (411 lines): Verso tools (2026-12-18, the user's to-do list): built on window.VersoApp (app.js), like the desktop layer.
   $, el, loadTodos, drawTodos, openTodos, goTo, lineRe, tick, tableNodes, indentOf, tableSource, cells, cellText, openGrid, drawGrid, gridTools, snapshot, remember, undoRedo, focusCell, gridKey, gridAction, saveGrid, tableIndex, isOn, inCode
-- `static/verso.css` (387 lines): Verso document themes - used by the live preview and by exported pages.
-- `static/verso.js` (2119 lines): Verso - a friendly document language that renders to HTML.
+- `static/verso.css` (389 lines): Verso document themes - used by the live preview and by exported pages.
+- `static/verso.js` (2124 lines): Verso - a friendly document language that renders to HTML.
   esc, isBound, cls, slugify, plain, safeUrl, safeColor, cssLength, matchBracket, splitPipes, options, toLines, takeBody, dedent, isBlockStart, n1, inkChars, inkPut, inkGet, inkPack, inkUnpack, inkHead, inkPic, inkWrite, inkPage, inkWidth, inkLines, inkPaper, inkBounds, inkGroup, inkPics, inkInside, inkEnd, inkHigh, inkTouch, inkSvg, inkPhotos, drawn, uniqueId, parseBlocks (+79 more)
 - `static/zip.js` (116 lines): Verso zip - a small .zip writer and reader, for Word (.docx) export in the editor and for library
   crc32, utf8, bytesOf, dosTime, zip, unzip
@@ -254,9 +284,9 @@ code (`archmap.py`); this part is written by hand.
   $, modal, setUpModal, open, close, post, busy, askPassword, showCodes, load, renderSettings, panel, duration, turnOff, turnedOn, viaService, viaUnsaved, showVia, smtpForm, saveSmtp, fromB64u, toB64u, addPasskey
 
 ### verso/sync/
-- `sync/agent.js` (799 lines): Verso sync agent: keeps one library in step with the devices it is paired with.
-  loadStore, relayBase, formatCode, Relay, old, Agent, main, arg, out, quit
-- `sync/engine.js` (802 lines): The sync engine: what this library has, what a paired device has, and how to bring them together.
+- `sync/agent.js` (818 lines): Verso sync agent: keeps one library in step with the devices it is paired with.
+  loadStore, relayBase, formatCode, Relay, own, old, Agent, main, arg, out, quit
+- `sync/engine.js` (810 lines): The sync engine: what this library has, what a paired device has, and how to bring them together.
   sha, reserved, compare, maxVec, winner, parseJson, mergeMeta, validMeta, cleanEntry, wire, lower, own, isMedia, Library, isUtf8
 - `sync/identity.js` (114 lines): Device identity for Verso sync.
   base32, cleanCode, randomCode, deviceId, isDeviceId, showId, der, seq, certificate, loadIdentity, peerId
@@ -273,13 +303,17 @@ code (`archmap.py`); this part is written by hand.
   accept, WebSocket, acceptUpgrade, connect, stream
 
 ### verso/tests/
-- `tests/core.test.js` (310 lines): The core shared by the web app and the desktop app (core/): node --test tests/core.test.js
-  tmp, client, call, mk, get, call, json, get, bin, person
+- `tests/core.test.js` (337 lines): The core shared by the web app and the desktop app (core/): node --test tests/core.test.js
+  tmp, client, call, mk, get, call, json, get, bin, person, ask
 - `tests/draw.test.js` (238 lines): The Draw add-on's drawings (extensions/draw/drawing.js): node --test tests/draw.test.js
   pen, drawing, rnd, half, noteOf, rnd, has
+- `tests/ease.test.js` (83 lines): What a newcomer runs into: found by the usability check of 2026-12-23. Each test failed on 2.9.1.
+  read, rgb, mix, lum, contrast
+- `tests/keys.test.js` (93 lines): The table of shortcuts (static/keys.js): what was pressed, what the user chose, what may be chosen.
+  start, plain, ev, read
 - `tests/outlines.test.js` (77 lines): House rule (user, 2026-12-22): nothing in Verso is drawn with an outline. Things stand out by a fill, bold text
   vivid, declarations, line
-- `tests/sync-choose.test.js` (614 lines): Verso sync: choosing what syncs with which device. A real relay on this machine and real agents on temporary libraries.
+- `tests/sync-choose.test.js` (669 lines): Verso sync: choosing what syncs with which device. A real relay on this machine and real agents on temporary libraries.
   tmp, sleep, until, device, pair, settle, old, pick, ticks, kept, noScanYet, asked, f
 - `tests/sync-protocol.test.js` (275 lines): Verso sync: the messages two devices send each other, frozen. Any change that makes this version
   library, fakeLink, start, putOld, page, socketPair, frame, chosen
@@ -289,23 +323,30 @@ code (`archmap.py`); this part is written by hand.
   free_port, Helper{setUpClass, tearDownClass, req, enable, call, test_guards, test_preflight_only_for_verso, form, ask_page, test_another_address_is_allowed_only_on_the_helpers_own_page, test_text_can_not_make_claude_attach_a_file, test_a_wide_at_of_the_text_itself_comes_back_as_it_was, test_a_connected_address_learns_nothing_about_this_computer, test_a_connected_address_can_only_cancel_its_own_job, test_a_connected_address_sees_and_removes_only_itself, +9}, Mcp{run_mcp, tool, test_a_note_with_pictures_gives_no_strokes, test_pages_are_found_with_the_wide_at_too, test_tools_are_read_only_and_confined}, Prompts{test_clean_and_guide}, Cancel{engine, test_cancel_while_running, test_cancel_before_start_is_not_lost}
 - `tests/test_auth.py` (968 lines): Sign in add-on tests (auth.py + server.py's lock): python3 -m unittest discover -s tests
   Sink{}, SmtpHandler{handle}, AuthTest{setUpClass, tearDownClass, setUp, tearDown, off, req, post, token, setup_account, login, totp_on, test_open_until_an_account_is_made, test_signing_in_again_in_the_same_browser_is_still_one_device, test_setup_rules, test_everything_locked_without_a_session, +51}, AuthUnitTest{test_totp_matches_rfc6238, test_password_hash}
-- `tests/test_deps.py` (190 lines): tools/deps.py: which newer version it takes, and that a download which is not what it should be stops it. No network.
-  lock, Deps{test_takes_the_newest_that_is_old_enough_and_the_same_major, test_a_fix_taken_by_hand_is_not_taken_back, test_the_wheel_the_container_installs, test_a_download_that_was_changed_is_refused, test_pdfjs_keeps_only_its_own_files_and_notices_a_missing_one, test_the_files_it_edits_still_look_the_way_it_expects}, Release{setUp, change, refused, test_the_next_version_stands_everywhere_and_in_the_changelog, test_newer_libraries_are_let_through, test_a_newer_electron_has_the_hash_npm_gives, test_without_a_new_version_the_page_and_the_changelog_stay_as_they_are, test_anything_else_is_refused, test_the_version_goes_up_one_step, test_pdfjs_must_be_mozillas}
+- `tests/test_deps.py` (202 lines): tools/deps.py: which newer version it takes, and that a download which is not what it should be stops it. No network.
+  lock, Deps{test_takes_the_newest_that_is_old_enough_and_the_same_major, test_a_fix_taken_by_hand_is_not_taken_back, test_the_wheel_the_container_installs, test_a_download_that_was_changed_is_refused, test_pdfjs_keeps_only_its_own_files_and_notices_a_missing_one, test_an_old_speech_engine_is_a_persons_work, test_no_answer_about_the_speech_engine_does_not_stop_the_rest, test_the_files_it_edits_still_look_the_way_it_expects}, Release{setUp, change, refused, test_the_next_version_stands_everywhere_and_in_the_changelog, test_newer_libraries_are_let_through, test_a_newer_electron_has_the_hash_npm_gives, test_without_a_new_version_the_page_and_the_changelog_stay_as_they_are, test_anything_else_is_refused, test_the_version_goes_up_one_step, test_pdfjs_must_be_mozillas}
 - `tests/test_mailer.py` (174 lines): Verso mail service tests (mailer/mailer.py): python3 -m unittest discover -s tests
   LimitsTest{test_limits, test_same_words_as_verso, test_no_limits, test_caller_key, test_bad_settings_stop_it}, ServiceTest{setUpClass, tearDownClass, setUp, send, test_sends_only_its_own_words, test_invitation_links_only_to_known_versos, test_refuses, test_caller_limit_and_proxy, test_unread_body_is_not_a_second_request, test_mail_server_down}
-- `tests/test_people.py` (536 lines): More than one person in the web app: people.py (accounts, permissions, one-time links) and core/people.js
+- `tests/test_people.py` (545 lines): More than one person in the web app: people.py (accounts, permissions, one-time links) and core/people.js
   PeopleTest{setUp, tearDown, wipe, people, use, info, add, put, get, share, with_me, test_everyone_has_their_own_library, test_only_the_owner_manages, test_permissions_from_the_person_and_their_groups, test_sharing_pages, +24}
-- `tests/test_server.py` (782 lines): Server tests: python3 -m unittest discover -s tests
+- `tests/test_server.py` (786 lines): Server tests: python3 -m unittest discover -s tests
   tuned{}, ServerTest{setUpClass, tearDownClass, req, test_doc_lifecycle, test_bin_restore_never_uses_a_path_from_the_bin_list, test_tags_pins_and_todos, test_backup_and_restore, test_restore_brings_back_page_history, test_restore_refuses_bad_zips, test_restore_damaged_case_and_old_dates, test_rename_conflict, test_bad_names_rejected, test_windows_device_names_rejected, test_case_only_rename_keeps_history, test_writes_need_header, +21}, ExtensionsTest{setUp, ext, page, test_catalog_lists_looks_and_ai, test_install_and_remove, test_tool_scripts_go_after_app_js, test_refusals, test_corrupt_state_file, test_removed_from_catalog_is_ignored}, SyncApiTest{tearDownClass, ext, sync, test_lifecycle}, LegacyMigrationTest{test_moves_library_and_renames_files}
 - `tests/verso.test.js` (818 lines): Run: node --test tests/
   html, inl, has, lacks, FUZZ_BASE, fuzzSeed, fuzzRuns, manifest, fams, unesc, rnd, pick, e, rnd, md, rnd, md, md, shown, rnd, im, rnd, st, read, read, read, lum, contrast, read, rgb, lum, hex, contrast, lab
+- `tests/voice.test.js` (201 lines): The Voice add-on without a page: its arithmetic (extensions/voice/sound.js) and the speech models (core/voice.js).
+  loud, p, el, tmp, site, post, said, settled, get
 
 ### verso/tools/
 - `tools/build_fonts.py` (53 lines): Build static/fonts/*.woff2 (all six typefaces + the code font; every look can use any of them) from the OFL sources in concepts/fonts-src (needs fonttools + brotli).
   unicodes, main
 - `tools/build_icons.sh` (31 lines): Builds the home-screen icons for the phone version (static/icon-*.png, static/apple-touch-icon.png)
   shot, square
-- `tools/deps.py` (434 lines): Keep everything Verso takes from others up to date: Electron and the installer tools (desktop/), the sign-in
-  get, get_json, number, old_enough, newest, npm_info, npm_package, desktop, versions, went_back, npm_command, wheel, python_packages, pdfjs, pdfjs_files, images, release, proof, masked, newer, from_npm, pdfjs_proof, electron, main
+- `tools/deps.py` (450 lines): Keep everything Verso takes from others up to date: Electron and the installer tools (desktop/), the sign-in
+  get, get_json, number, old_enough, newest, npm_info, npm_package, desktop, versions, went_back, npm_command, wheel, python_packages, pdfjs, pdfjs_files, whisper, images, release, proof, masked, newer, from_npm, pdfjs_proof, electron, main
 - `tools/screenshots.js` (212 lines): Takes every picture in docs/screenshots again (README and website), from a library with made-up pages, so they always
   sleep, trailMap, line, write, shape
+
+### verso/tools/voice/
+- `tools/voice/build.sh` (20 lines): Build the Voice add-on's speech engine from whisper.cpp's source, in a container without network:
+  run
+- `tools/voice/inside.sh` (25 lines): Runs in the container (build.sh): /src = whisper.cpp, /me = this folder, /out = the result.

@@ -18,6 +18,8 @@
   const tools = el('div', { className: 'dt-tools' });
   list.append(docTab);
   strip.prepend(list, newBtn);
+  list.addEventListener('scroll', P.joinPanes, { passive: true });
+  new ResizeObserver(P.joinPanes).observe(list);
   // Verso's own title bar holds the tool buttons (desktop-titlebar.js); with the system's they end the tab row
   if (window.Desktop.placeTools) window.Desktop.placeTools(tools);
   else strip.append(tools);
@@ -29,17 +31,22 @@
   docTab.append(docX);
 
   newBtn.dataset.tip = 'New note (Ctrl+N)'; newBtn.ariaLabel = 'New note';
+  /** A tool button's description ends in its shortcut of now. */
+  function toolTip(b) { const c = commands.get(b.dataset.cmd), k = VersoKeys.keys(c.id); b.dataset.tip = c.label.replace(/…$/, '') + (k ? ` (${VersoKeys.pretty(k)})` : ''); }
+  addEventListener('verso:keys', () => { tools.querySelectorAll('.dt-tool').forEach(toolTip); render(); });
   /** Buttons for the desktop features (filled in by the other files through Desktop.tool). */
   function tool(id, icon) {
     const c = commands.get(id);
     const b = el('button', { className: 'ib dt-tool', onclick: () => run(id) });
-    VersoIcons.set(b, icon, c.label.replace(/…$/, '') + (c.keys ? ` (${c.keys})` : ''));
+    VersoIcons.set(b, icon, c.label.replace(/…$/, ''));
     b.dataset.cmd = id;
+    toolTip(b);
     tools.append(b);
     return b;
   }
 
   function render() {
+    docX.title = VersoKeys.text('Close tab (Ctrl+W)');
     // The open page's tab stays where it is in the document (moving it would end a rename): the others go around it.
     const at = t.tabs.indexOf(t.active);
     docTab.hidden = at < 0;
@@ -50,7 +57,7 @@
       tab.className = 'dt-tab' + (on ? ' page-tab on' : '') + (dirty ? ' dirty' : '') + (n === P.GUIDE ? ' guide' : '') + (on && document.activeElement === docName ? ' naming' : '');
       Object.assign(tab, { role: 'tab', title: label(n), draggable: !tab.classList.contains('naming') });
       tab.setAttribute('aria-selected', on);
-      if (!on) tab.append(el('span', { className: 'dt-tab-name', textContent: label(n) }), el('button', { className: 'dt-x', title: 'Close tab (Ctrl+W)', textContent: '×' }));
+      if (!on) tab.append(el('span', { className: 'dt-tab-name', textContent: label(n) }), el('button', { className: 'dt-x', title: VersoKeys.text('Close tab (Ctrl+W)'), textContent: '×' }));
       tab.querySelector('.dt-x').onclick = e => { e.stopPropagation(); close(i); };
       tab.onclick = () => activate(n);
       // (in the name box, while renaming, the mouse belongs to the text: middle-click pastes, right-click is the text menu)
@@ -82,6 +89,7 @@
     if (at < 0) list.append(...made);
     else { docTab.before(...made.slice(0, at)); docTab.after(...made.slice(at + 1)); }
     list.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    P.joinPanes();
   }
 
   // Tab actions run one after another: a quick Ctrl+W then Ctrl+Shift+T must not see a half-finished switch.
@@ -130,7 +138,7 @@
   // Pages deleted (here, in the web app or on disk) lose their tabs.
   function prune() {
     const live = new Set(P.state.docs.map(d => d.name));
-    const keep = t.tabs.filter(n => n === P.GUIDE || live.has(n) || n === P.state.current);
+    const keep = t.tabs.filter(n => n === P.GUIDE || live.has(n) || n === P.state.current || P.state.renaming.has(n));
     if (keep.length !== t.tabs.length) { t.tabs = keep; persist(); render(); }
   }
   addEventListener('verso:library', prune);
@@ -152,6 +160,7 @@
     P.toast('No closed tabs to reopen');
   }, 'Tabs');
   command('close-others', 'Close the other tabs', '', () => { t.tabs = t.tabs.filter(n => n === t.active); persist(); render(); }, 'Tabs');
+  VersoKeys.add('tabs', { label: 'Go to a tab', shown: 'Alt+1 to Alt+9', group: 'Tabs', fixed: true });
   for (let k = 1; k <= 9; k++) command(`tab-${k}`, `Go to tab ${k}`, `Alt+${k}`, () => { const n = k === 9 ? t.tabs[t.tabs.length - 1] : t.tabs[k - 1]; if (n !== undefined) activate(n); }, 'Tabs');
 
   // Start-up: the shared editor opens the last page by itself (verso:doc above restores the rest).

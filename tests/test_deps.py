@@ -67,6 +67,18 @@ class Deps(unittest.TestCase):
         del files["legacy/build/pdf.min.mjs"]
         self.assertIsNone(deps.pdfjs_files(files))
 
+    def test_an_old_speech_engine_is_a_persons_work(self):
+        later = NOW + datetime.timedelta(days=200)
+        for now, tag, told in ((NOW, "v9.0.0", 0), (later, "v9.0.0", 1), (later, "v1.0.0", 0), (later, "nightly", 0)):
+            with mock.patch.object(deps, "get_json", return_value={"tag_name": tag}):
+                said = deps.whisper(ROOT, now, True)
+            self.assertEqual([x.startswith("BY HAND: ") for x in said], [True] * told, (now, tag))
+
+    def test_no_answer_about_the_speech_engine_does_not_stop_the_rest(self):
+        with mock.patch.object(deps, "get_json", side_effect=deps.urllib.error.HTTPError("x", 403, "rate limit", {}, None)):
+            said = deps.whisper(ROOT, NOW + datetime.timedelta(days=200), True)
+        self.assertTrue(said[0].startswith("BY HAND: "), said)
+
     def test_the_files_it_edits_still_look_the_way_it_expects(self):
         pins = [x for x in (ROOT / "requirements.txt").read_text().splitlines() if x and not x.startswith("#")]
         self.assertTrue(pins and all(deps.re.fullmatch(r"[\w-]+==\S+ --hash=sha256:[0-9a-f]{64}", x) for x in pins))

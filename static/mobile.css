@@ -22,13 +22,13 @@ html.phone .topbar, html.phone.hide-topbar .topbar { display: flex; flex-wrap: n
   padding: calc(4px + env(safe-area-inset-top)) calc(4px + env(safe-area-inset-right)) 4px calc(4px + env(safe-area-inset-left)); }
 html.phone .topbar > :is(.spacer, .seg, .menubar, #insertBtn),
 html.phone .topbar .menu-wrap > .ib { display: none; }
-html.phone .round-btn { width: 32px; height: 32px; margin: 0 4px; font-size: 15px; }
+html.phone .round-btn { width: 44px; height: 44px; border: 6px solid transparent; background-clip: padding-box; font-size: 15px; }      /* looks 32 px, takes a finger */
 html.phone .topbar > .menu-wrap:not(.phone-more) { display: contents; }      /* their menus still open, pinned below */
 html.phone.hide-topbar .main { padding-top: 0; }
 html.phone .doc-head { flex: 1; min-width: 0; margin: 0; flex-direction: column; gap: 0; align-items: stretch; }
 html.phone .doc-head > .ib { display: none; }                        /* in the ⋯ menu */
 html.phone .doc-head .status.err { align-self: center; }
-html.phone .docname { width: 100%; max-width: none; margin: 0; padding: 6px 4px; text-align: center; font-size: 16px; text-overflow: ellipsis; }
+html.phone .docname { width: 100%; max-width: none; margin: 0; height: 44px; padding: 0 4px; text-align: center; font-size: 16px; text-overflow: ellipsis; }
 html.phone .docname:focus { text-align: left; }
 html.phone .icon-btn, .phone-btn { display: grid; place-items: center; flex: none; width: var(--pbar, 46px); height: var(--pbar, 46px); padding: 0;
   color: var(--app-fg); border-radius: var(--radius); }
@@ -51,7 +51,7 @@ html.phone .main.view-split .preview-pane { display: none; }
 html.phone :is(.pane-head, #toolbar, .editor-foot) { display: none; }
 html.phone .editor-wrap { border-top: 0; }
 html.phone #prefsModal .bar-row { min-height: 44px; }
-html.phone #prefsModal .bar-row:has(#scrollSyncBox) { display: none; }      /* no side by side here */
+html.phone :is(#prefsModal .bar-row:has(#scrollSyncBox), #prefsKeys) { display: none; }      /* no side by side and no keyboard here */
 html.phone .guide-banner { padding: 6px 12px; }
 html.phone .findbar { flex-wrap: wrap; }
 html.phone .backlinks { max-height: 30vh; overflow-y: auto; }
@@ -68,7 +68,16 @@ html.phone .sidebar .ib { width: 44px; height: 44px; }
 html.phone .sidebar .ic { width: 22px; height: 22px; }
 html.phone .sidebar .side-acts { gap: 8px; }
 html.phone #newMenu { position: absolute; top: auto; bottom: calc(100% + 6px); left: 0; right: auto; width: min(76vw, 320px); }
-html.phone .doclist li { padding: 10px 12px; }
+html.phone .doclist li { padding-block: 10px; padding-right: 12px; --pl: 12px; }      /* never padding-left: that is what sets a folder's pages in, and makes room for the tick box */
+html.phone .doclist li.group { padding-block: 4px 0; padding-right: 0; --pl: 4px; }
+html.phone :is(.palette li, .pick-item) { min-height: 44px; align-items: center; }
+html.phone :is(.gtoggle, .gacts button) { min-height: 44px; }
+html.phone .gacts button { min-width: 44px; }
+html.phone .tag-chip { min-height: 36px; padding: 0 12px; }
+html.phone .tag-bar { max-height: 92px; }
+html.phone .todo-tick { width: 44px; height: 44px; margin: 0; }
+html.phone .todo-item { padding-left: 0; }
+html.phone .todo-text { min-height: 44px; }
 /* the page's name is in the top bar here, not on an index tab (mobile.js moves it) */
 html.phone .tabrow, html.phone .panel-icon { display: none; }
 html.phone .page-tab { display: block; padding: 0; background: none; color: inherit; }
@@ -77,6 +86,7 @@ html.phone .tabrow + .panes > .pane { border-radius: 0; }
 html.phone .burger { display: block; }
 html.phone .topbar #toggleSidebar { font-size: 24px; color: var(--app-fg); }
 html.phone .bulkbar { position: static; }
+html.phone .bulk-actions button { min-height: 44px; }
 .phone-scrim { position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,.42); }
 html.phone.phone-drawer .phone-scrim { display: block; }
 

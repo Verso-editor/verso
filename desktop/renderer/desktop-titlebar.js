@@ -30,6 +30,7 @@
       const b = el('button', { className: 'dt-menu', textContent: label, role: 'menuitem' });
       if (opensAtOnce(label)) b.onclick = () => run('store'); else wire(b, async () => (await items())[i].sub);
       keys.set(key, b);
+      VersoKeys.reserve(`Alt+${key.toUpperCase()}`, `opens the menu ${label}`);
       return b;
     }));
   });

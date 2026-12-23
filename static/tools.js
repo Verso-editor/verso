@@ -43,7 +43,7 @@
       box.onchange = () => tick(t, box);
       const go = el('button', { className: 'todo-text', textContent: t.text, title: `Open “${t.name}” at line ${t.line}` });
       go.onclick = () => goTo(t);
-      list.append(el('li', { className: 'todo-item' }, box, go));
+      list.append(el('li', { className: 'todo-item' }, el('label', { className: 'todo-tick' }, box), go));
     }
     if (!shown.length) list.append(el('li', { className: 'empty', textContent: todos.length ? 'No to-dos match' : 'No open to-dos: everything is ticked off.' }));
     $('todoSum').textContent = words.length ? `${shown.length} of ${plural(todos.length, 'to-do')}` : `${plural(todos.length, 'open to-do')} in ${plural(new Set(todos.map(t => t.name)).size, 'page')}`;

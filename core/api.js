@@ -32,7 +32,7 @@ function findPattern(find, cas, word) {
   return new RegExp(pat, 'gu' + (cas ? '' : 'i'));
 }
 
-/** onMove({ kind: 'page' | 'folder' | 'gone', from, to, docs }), or { kind: 'move', names, group }: a page or folder was renamed, moved or removed (Sync follows it). */
+/** onMove({ kind: 'page' | 'folder' | 'gone', from, to, docs }), { kind: 'move', names, group } or { kind: 'back', name }: a page or folder was renamed, moved, removed or brought back by Undo (Sync follows it). */
 function makeApi(store, ext = null, onMove = () => {}) {
   const S = store;
 
@@ -49,7 +49,7 @@ function makeApi(store, ext = null, onMove = () => {}) {
     if (path.startsWith('/api/docs/')) {
       const name = path.slice(10);
       if (!valid(name)) return err(400, 'bad name');
-      if (!S.exists(name)) return err(404, 'no such document');
+      if (!S.exists(name)) return err(404, 'no such page');
       const f = S.docPath(name);
       return { status: 200, body: fs.readFileSync(f), type: 'text/plain; charset=utf-8', headers: { 'X-Modified': String(S.mtime(f)), 'X-Version': S.versionOf(f) } };
     }
@@ -284,7 +284,7 @@ function makeApi(store, ext = null, onMove = () => {}) {
   function historyClear(req) {
     const name = req.name;
     if (!valid(name)) return err(400, 'bad name');
-    if (!S.exists(name)) return err(404, 'no such document');
+    if (!S.exists(name)) return err(404, 'no such page');
     const n = S.listVersions(name).length;
     fs.rmSync(S.histDir(name), { recursive: true, force: true });
     return json(200, { ok: true, removed: n });
@@ -335,8 +335,8 @@ function makeApi(store, ext = null, onMove = () => {}) {
   function rename(req) {
     const from = String(req.from ?? ''), to = String(req.to ?? '').trim();
     if (!valid(from) || !valid(to)) return err(400, 'bad name');
-    if (!S.exists(from)) return err(404, 'no such document');
-    if (S.exists(to) && from.toLowerCase() !== to.toLowerCase()) return err(409, 'a document with that name exists');
+    if (!S.exists(from)) return err(404, 'no such page');
+    if (S.exists(to) && from.toLowerCase() !== to.toLowerCase()) return err(409, 'a page with that name already exists');
     fs.renameSync(S.docPath(from), S.docPath(to));
     S.moveHistory(from, to);
     const g = S.loadGroups();
@@ -351,7 +351,7 @@ function makeApi(store, ext = null, onMove = () => {}) {
     const names = req.names;
     if (!Array.isArray(names) || !names.length || names.length > 500 || !names.every(valid)) return err(400, 'bad names');
     const miss = names.find(n => !S.exists(n));
-    if (miss) return err(404, 'no such document: ' + miss);
+    if (miss) return err(404, 'no such page: ' + miss);
     const g = S.loadGroups(), taken = new Set(S.liveNames().map(n => n.toLowerCase())), made = [];
     for (const n of names) {
       const base = n.slice(0, 88).replace(/[ .]+$/, '');
@@ -373,7 +373,7 @@ function makeApi(store, ext = null, onMove = () => {}) {
       let group = String(req.group || '').trim();
       if (!Array.isArray(names) || !names.length || !names.every(valid)) return err(400, 'bad names');
       const miss = names.find(n => !S.exists(n));
-      if (miss) return err(404, 'no such document: ' + miss);
+      if (miss) return err(404, 'no such page: ' + miss);
       if (group) {
         if (!Store.validGroup(group)) return err(400, 'bad group name');
         group = Store.addGroup(g, group);
@@ -414,6 +414,8 @@ function makeApi(store, ext = null, onMove = () => {}) {
     } else return err(400, 'unknown action');
     const docs = req.action === 'delete' ? Object.fromEntries(Object.entries(g.docs).filter(([, x]) => Store.under(x, have))) : null;
     S.saveGroups(out);
+    // Undo of a delete: the same folders again (also those above it that this made), the inner ones first
+    if (req.action === 'create' && req.back === true) for (const x of g.groups.filter(x => !folders.includes(x)).reverse()) onMove({ kind: 'back', name: x });
     if (req.action === 'rename') onMove({ kind: 'folder', from: have, to: name });
     if (docs) onMove({ kind: 'gone', from: have, to: name, docs, folders });
     return json(200, { ok: true, group: name });
@@ -519,9 +521,8 @@ function makeApi(store, ext = null, onMove = () => {}) {
       if (method === 'PUT') return put(path, header, body);
       if (method === 'DELETE') {
         const name = path.startsWith('/api/docs/') ? path.slice(10) : '';
-        if (!valid(name) || !S.exists(name)) return err(404, 'no such document');
-        S.trashDoc(name);
-        return json(200, { ok: true });
+        if (!valid(name) || !S.exists(name)) return err(404, 'no such page');
+        return json(200, { ok: true, bin: S.trashDoc(name) });
       }
       if (method === 'POST') return postRoutes(path, header, body, bodyFile);
       return err(405, 'method not allowed');

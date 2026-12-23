@@ -7,27 +7,23 @@
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
   const isMac = navigator.platform.startsWith('Mac');
 
-  /** Commands: id -> { label, keys (shown, e.g. 'Ctrl+Shift+P'), run, group, own }.
-   *  own: this layer handles the keys; otherwise the shared editor already does. */
-  const commands = new Map();
-  function command(id, label, keys, run, group = '', own = !!keys) { commands.set(id, { id, label, keys, run, group, own }); }
+  /** Commands: id -> { label, run, group, own }. keys = the shortcut it comes with; what it is now is in VersoKeys (static/keys.js).
+   *  own: this layer handles the keys; otherwise the shared editor already does (it has the id in VersoKeys before us). */
+  const commands = new Map(), K = window.VersoKeys;
+  function command(id, label, keys, run, group = '') {
+    const own = commands.get(id)?.own ?? !K.has(id);
+    const tab = /^tab-\d$/.test(id);                    // nine of them: one line in the list of shortcuts, and they stay as they are
+    if (own) K.add(id, { label: label.replace(/…$/, ''), keys, group, fixed: tab, hidden: tab });
+    commands.set(id, { id, label, run, group, own });
+  }
   function run(id) { const c = commands.get(id); if (c) c.run(); }
 
-  /** 'Ctrl+Shift+P' matches a keydown? */
-  function matches(keys, e) {
-    if (!keys) return false;
-    const parts = keys.split('+'), key = parts.pop();
-    const want = { ctrl: parts.includes('Ctrl'), shift: parts.includes('Shift'), alt: parts.includes('Alt') };
-    if ((e.ctrlKey || e.metaKey) !== want.ctrl || e.shiftKey !== want.shift || e.altKey !== want.alt) return false;
-    return e.key.toUpperCase() === key.toUpperCase() || (key === '\\' && e.code === 'Backslash');
-  }
-  const pretty = keys => (keys && isMac ? keys.replace('Ctrl', '⌘') : keys) || '';
+  K.reserve('Ctrl+Q', 'closes Verso'); K.reserve('Alt+F4', 'closes the window'); K.reserve('F11', 'is for full screen'); K.reserve('Ctrl+Shift+I', 'opens the developer tools');
 
-  // Keys the shared editor already handles (Ctrl+S/F/H, Ctrl+/, Ctrl+1/2/3, Ctrl+B/I/U/K) stay with it.
   document.addEventListener('keydown', e => {
     if (e.defaultPrevented || e.isComposing) return;
     for (const c of commands.values()) {
-      if (c.own && matches(c.keys, e)) { e.preventDefault(); e.stopPropagation(); c.run(); return; }
+      if (c.own && K.hit(c.id, e)) { e.preventDefault(); e.stopPropagation(); c.run(); return; }
     }
   }, true);
 
@@ -48,7 +44,7 @@
   command('export-html', 'Export page as an HTML file', '', () => P.doExport('html'), 'File');
   command('print', 'Print the page', '', () => P.doExport('print'), 'File');
   command('new-folder', 'New folder', '', click('newFolder'), 'File');
-  command('rename', 'Rename this page', 'F2', () => P.startRename(), 'Page');
+  command('rename', 'Rename this page', 'F2', () => P.renameHere(), 'Page');
   command('show-library', 'Show the library folder', '', () => desktop.showLibrary(), 'File');
 
   command('export-pdf', 'Export page as PDF', 'Ctrl+Shift+E', async () => {
@@ -59,8 +55,6 @@
       if (r.ok) savedToast(r.path);
     } catch (e) { P.toast('PDF export failed: ' + e.message, 6000); }
   }, 'File');
-
-  for (const id of ['find', 'replace', 'insert', 'view-write', 'view-split', 'view-read']) commands.get(id).own = false;
 
   // ------------------------------------------- View: text size and bars (the shared editor owns the keys)
   // Every bar of the shared editor plus the desktop's own: the tab strip and the window's menu bar.
@@ -74,25 +68,25 @@
   P.editorMenu.custom = false;
   /** Menu items from the main process as items of the app's own menus. */
   const menuItems = (which, list, at = []) => list.map((it, i) => (it === '-' ? it
-    : { ...it, sub: it.sub && menuItems(which, it.sub, [...at, i]), run: () => desktop.pickMenu(which, [...at, i], it.label) }));
+    : { ...it, keysNow: it.keys, sub: it.sub && menuItems(which, it.sub, [...at, i]), run: () => desktop.pickMenu(which, [...at, i], it.label) }));
   desktop.onTextMenu((items, x, y) => P.openContextMenu(x, y, menuItems('text', items)));
   const barCommands = () => {
     for (const b of P.viewState().bars) {
       const id = b.id === 'sidebar' ? 'toggle-sidebar' : 'bar-' + b.id;
-      if (!commands.has(id)) command(id, `Show / hide: ${b.label}`, b.keys, () => P.toggleBar(b.id), 'View', false);
+      if (!commands.has(id)) command(id, `Show / hide: ${b.label}`, '', () => P.toggleBar(b.id), 'View');
     }
   };
   barCommands();
-  command('show-all-bars', 'Show all bars', P.SHOW_ALL, () => P.showAllBars(), 'View', false);
-  command('hide-all-bars', 'Hide all bars', P.HIDE_ALL, () => P.hideAllBars(), 'View', false);
+  command('show-all-bars', 'Show all bars', P.SHOW_ALL, () => P.showAllBars(), 'View');
+  command('hide-all-bars', 'Hide all bars', P.HIDE_ALL, () => P.hideAllBars(), 'View');
   for (const size of Object.keys(P.TEXT_SIZES)) command('text-' + size, `Text size: ${size}`, '', () => P.setTextSize(size), 'View');
   // the right-click menu of the text (menu.js) sends these
-  command('bold', 'Bold', 'Ctrl+B', () => P.wrapSelection('*'), 'Edit', false);
-  command('italic', 'Italic', 'Ctrl+I', () => P.wrapSelection('/'), 'Edit', false);
-  command('link', 'Link', 'Ctrl+K', () => P.runSnippet('link'), 'Edit', false);
-  command('change-all', 'Change all occurrences', P.CHANGE_ALL, () => P.startChangeAll(), 'Edit', false);
-  command('save', 'Save this page', 'Ctrl+S', () => P.saveNow(), 'File', false);   // the editor's own Ctrl+S
-  command('preferences', 'Preferences…', 'Ctrl+,', () => window.VersoPrefs.open(), 'File', false);   // static/prefs.js has the key
+  command('bold', 'Bold', 'Ctrl+B', () => P.wrapSelection('*'), 'Edit');
+  command('italic', 'Italic', 'Ctrl+I', () => P.wrapSelection('/'), 'Edit');
+  command('link', 'Link', 'Ctrl+K', () => P.runSnippet('link'), 'Edit');
+  command('change-all', 'Change all occurrences', P.CHANGE_ALL, () => P.startChangeAll(), 'Edit');
+  command('save', 'Save this page', 'Ctrl+S', () => P.saveNow(), 'File');   // the editor's own Ctrl+S
+  command('preferences', 'Preferences…', 'Ctrl+,', () => window.VersoPrefs.open(), 'File');   // static/prefs.js has the key
   const sendView = () => desktop.setViewState(P.viewState());
   addEventListener('verso:view', () => { barCommands(); sendView(); });
   sendView();
@@ -165,5 +159,5 @@
   exportMenu.append(el('button', { textContent: 'Export pages as a website…', onclick: () => { exportMenu.hidden = true; run('export-site'); } }));
 
   document.documentElement.classList.add('is-desktop');
-  window.Desktop = { P, $, el, commands, command, run, matches, pretty, setTitle, savedToast, menuItems };
+  window.Desktop = { P, $, el, commands, command, run, setTitle, savedToast, menuItems };
 })();

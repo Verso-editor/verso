@@ -289,6 +289,18 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.key('Escape');
     });
 
+    await t.test('a renamed page keeps its tab, also when the page list hears of the new name first (regression 2026-12-23)', async () => {
+      await app.eval('VersoApp.openDoc("Fresh notes")');
+      await app.until('Desktop.tabs.tabs.includes("Fresh notes")');
+      await app.eval('VersoApp.openGuide()');      // the page has a tab, but is not the open one
+      await app.eval(`(() => { const real = window.fetch;
+        window.fetch = async (url, o) => { const r = await real(url, o); if (String(url).includes('/api/rename')) { window.fetch = real; await VersoApp.loadList(); await new Promise(d => setTimeout(d, 50)); } return r; }; })()`);
+      assert.ok(await app.eval('VersoApp.renameDoc("Fresh notes", "Fresher notes")'));
+      assert.ok(await app.eval('Desktop.tabs.tabs.includes("Fresher notes") && !Desktop.tabs.tabs.includes("Fresh notes")'), 'the tab went away');
+      assert.ok(await app.eval('VersoApp.renameDoc("Fresher notes", "Fresh notes")'));
+      await app.eval('VersoApp.openDoc("Fresh notes")');
+    });
+
     await t.test('an Untitled page takes its title: as its name once the caret leaves the title line', async () => {
       await app.key('n', { ctrl: true });
       await app.until('VersoApp.state.current === "Untitled"');
@@ -391,7 +403,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       assert.deepStrictEqual(await app.eval('Verso.THEMES'), ['notebook']);
       assert.strictEqual(await app.eval('document.querySelectorAll("#lookList [data-theme-pick]").length'), 1);
       await app.eval('document.getElementById("storeBtn").click()');
-      await app.until('document.querySelectorAll("#storeList [data-sid]").length === 5');   // manuscript, letterpress, ai, draw, sync
+      await app.until('document.querySelectorAll("#storeList [data-sid]").length === 6');   // manuscript, letterpress, ai, draw, sync
       assert.strictEqual(await app.eval('document.querySelectorAll("#storeList .store-chip").length'), 0);
       await app.eval('document.querySelector(\'[data-sid="manuscript"]\').click()');
       await app.until('document.getElementById("storeInstall")');
@@ -431,7 +443,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       assert.ok(await app.eval('!document.getElementById("aiBtn")'));
       await app.eval('VersoStore.open("tool")');
       // the desktop's tools: AI, Draw and Sync (Sign in is web-only)
-      await app.until('document.querySelectorAll("#storeList [data-sid]").length === 3 && !document.querySelector(\'[data-sid="signin"]\')');
+      await app.until('document.querySelectorAll("#storeList [data-sid]").length === 4 && !document.querySelector(\'[data-sid="signin"]\')');
       await app.eval('document.querySelector(\'[data-sid="ai"]\').click()');
       await app.until('document.getElementById("storeInstall")');
       assert.match(await app.eval('document.getElementById("storeDetail").textContent'), /can never change, rename or delete/);
@@ -560,7 +572,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await rightClick('#docList li:not(.group):not(.loose-head):not(.folder-empty) .dname');
       await app.until(open);
       const pageMenu = await app.eval(items);
-      for (const want of ['Open', 'Rename', 'Make a copy', 'Move to a folder…', 'Select', 'Delete…']) assert.ok(pageMenu.includes(want), want);
+      for (const want of ['Open', 'Rename', 'Make a copy', 'Move to a folder…', 'Select', 'Delete']) assert.ok(pageMenu.includes(want), want);
       await app.key('Escape');
       await app.until('document.getElementById("ctxMenu").hidden');
 
@@ -715,9 +727,9 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
         newBtn.click();
         const names = row('#newMenu > button').map(b => b.firstChild.textContent);
         newBtn.click();
-        return { top: top.map(b => b.id), low: low.map(b => b.id), lines: [line(top), line(low)], names, web: !!document.getElementById('menuBar') };
+        return { top: top.map(b => b.id), together: top.slice(1).every((b, i) => b.getBoundingClientRect().left - top[i].getBoundingClientRect().right < 16), low: low.map(b => b.id), lines: [line(top), line(low)], names, web: !!document.getElementById('menuBar') };
       })()`);
-      assert.deepStrictEqual(r, { top: ['searchBtn', 'sortBtn', 'selectBtn'], low: ['newBtn', 'todoBtn', 'saveBtn', 'renameBtn', 'historyBtn', 'lockBtn'], lines: [1, 1],
+      assert.deepStrictEqual(r, { top: ['searchBtn', 'sortBtn', 'selectBtn'], together: true, low: ['newBtn', 'todoBtn', 'saveBtn', 'renameBtn', 'historyBtn', 'lockBtn'], lines: [1, 1],
         names: ['New note', 'New folder', 'New note from a template…', 'Today’s note'], web: false });
       const icon = open => app.eval(`(b => b ? getComputedStyle(b, '::before').maskImage : '')(document.querySelector('.gtoggle[aria-expanded="${open}"] .gcaret'))`);
       const minus = await icon(true);
@@ -773,6 +785,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.until('!aboutModal.hidden');
       const said = await app.eval('aboutList.textContent');
       assert.ok(said.includes(require('../package.json').version) && said.includes(app.data), said);
+      assert.strictEqual(await app.eval('aboutList.querySelector("a").href'), 'https://versoeditor.co.za/');
       await app.eval('document.querySelector("#aboutModal [data-close]").click()');
       assert.ok(await app.eval('desktop.menuItems().then(m => m.at(-1).sub.some(i => i.label === "About Verso"))'));
     });
@@ -1287,7 +1300,7 @@ test('desktop app end to end', { timeout: 120000 }, async t => {
       await app.eval('VersoApp.openDoc("Home")');
       await app.eval(caretToEnd);
       await app.type('zz');
-      await app.eval('window.close()');
+      app.eval('window.close()').catch(() => {});       // not awaited: the window may be gone before it can answer
       for (let i = 0; i < 60 && !read(app, 'Home').endsWith('zz'); i++) await sleep(100);
       assert.ok(read(app, 'Home').endsWith('zz'));
     });

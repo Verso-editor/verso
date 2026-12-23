@@ -61,8 +61,9 @@
     await Promise.all([loadDays(), loadOwn()]);
   }
   $('prefsBtn').onclick = $('binPrefs').onclick = open;
+  window.VersoKeys.add('preferences', { label: 'Preferences', keys: 'Ctrl+,', group: 'Verso' });
   document.addEventListener('keydown', e => {
-    if (e.key !== ',' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented) return;
+    if (e.defaultPrevented || !window.VersoKeys.hit('preferences', e)) return;
     e.preventDefault();
     if (!document.querySelector('.modal-backdrop:not([hidden])')) open();      // not over a window with work in it
   });

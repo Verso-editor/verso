@@ -136,7 +136,7 @@ function makePeople({ dir, verso, openLibrary }) {
   function setShare(uid, req) {
     const lib = library(uid), { name } = req, x = prune(load());
     if (req.action !== 'set' || !Store.validName(name)) return err(400, 'bad request');
-    if (!lib.store.exists(name)) return err(404, 'no such document');
+    if (!lib.store.exists(name)) return err(404, 'no such page');
     x[uid] = own(x, uid) || {};
     const old = own(x[uid], name);
     // anyone new on the list must be here now; paused people already on it stay, removed ones drop off
@@ -274,7 +274,7 @@ function makePeople({ dir, verso, openLibrary }) {
       try { q = JSON.parse(req.body.toString('utf8')); } catch { /* refused below or by the route */ }
       if (p === '/api/replace' ? q?.dry === true : p === '/api/shares' ? q?.action === 'remove' : true) needs = [];   // only counting; ending a link; setShare() checks itself
     }
-    if (p === '/api/extensions' && method === 'POST' && isAdmin(uid)) needs = [];
+    if ((p === '/api/extensions' || p === '/api/voice') && method === 'POST' && isAdmin(uid)) needs = [];
     if (!needs) return err(403, 'Only the owner of this Verso can do that.');
     const miss = needs.find(n => !have.has(n));
     return !miss ? null : err(403, { write: 'You can read here, but not make or change pages.', upload: 'You are not allowed to add pictures and files.',
@@ -309,7 +309,7 @@ function makePeople({ dir, verso, openLibrary }) {
       } catch (e) { console.error('bin:', e.message); }
     }
   }
-  return Object.assign(handle, { clearBins });
+  return Object.assign(handle, { clearBins, isAdmin });
 
   /** One request. uid: who server.py says is asking; null = nobody is signed in (public paths only). */
   async function handle(req, uid) {

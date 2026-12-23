@@ -31,7 +31,10 @@
   // View menu: text size and hidden bars (app.js setTextSize / registerBar), before paint so nothing jumps
   var ts = localStorage.getItem('verso.textSize');
   if (ts === 'small' || ts === 'large') document.documentElement.dataset.text = ts;
-  try { (JSON.parse(localStorage.getItem('verso.hidden')) || []).forEach(function (b) { document.documentElement.classList.add('hide-' + b); }); } catch (e) { /* none */ }
+  // the web app's menu bar only shows when it was chosen (static/menubar.js); everything in it is also behind the icons
+  var web = location.protocol !== 'verso:';
+  if (web && localStorage.getItem('verso.menubar') !== '1') document.documentElement.classList.add('hide-menubar');
+  try { (JSON.parse(localStorage.getItem('verso.hidden')) || []).forEach(function (b) { if (!web || b !== 'menubar') document.documentElement.classList.add('hide-' + b); }); } catch (e) { /* none */ }
   // Phone version (mobile.js + mobile.css): a narrow screen, or a phone turned sideways, gets the phone
   // layout before paint. Never in the desktop app (verso://), whose window can be made narrow too.
   window.VersoPhoneQuery = '(max-width: 700px), (pointer: coarse) and (max-height: 500px)';

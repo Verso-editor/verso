@@ -442,6 +442,6 @@
     ]);
   }
 
-  const api = { htmlToVerso, richEnough, escText, docx };
+  const api = { htmlToVerso, richEnough, escText, escLine: s => escLineStart(escText(s)), docx };
   return api;
 });

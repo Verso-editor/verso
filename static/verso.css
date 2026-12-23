@@ -267,6 +267,8 @@ svg.drawing g[fill="#facc15"] { fill: var(--ink-yellow, #facc15); }
 .verso .figure.img-shadow img { box-shadow: 0 8px 28px rgba(0,0,0,.2); }
 .verso figcaption { font-size: .88em; color: var(--muted); text-align: center; margin-top: .45em; }
 .verso .figure-video { width: 100%; }
+.verso .figure-audio { width: min(100%, 30em); }
+.verso .figure-audio audio { display: block; width: 100%; }
 
 /* diagram: plain SVG drawn by verso.js; colours come from the theme, so dark mode and print just work */
 .verso .diagram { margin: 1.6em auto; text-align: center; max-width: 100%; }

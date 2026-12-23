@@ -8,7 +8,7 @@
  * ~/Appdata/verso-desktop (window size, spelling dictionary, the editor's saved settings).
  * On Windows: library in Documents\Verso, app state in %APPDATA%\Verso (Electron's usual place).
  */
-const { app, BrowserWindow, protocol, Menu, ipcMain, dialog, shell, net } = require('electron');
+const { app, BrowserWindow, protocol, Menu, ipcMain, dialog, shell, net, session } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -19,6 +19,7 @@ const { makeApi } = require(`${CORE}/api`);
 const { exportSite } = require('./site');
 const { makeExtensions } = require(`${CORE}/extensions`);
 const { makeSyncHost } = require(`${CORE}/sync-host`);
+const { makeVoice } = require(`${CORE}/voice`);
 const { buildMenu, contextMenu, describe, runItem } = require('./menu');
 const { startHelper, helperDir } = require('./ai-helper');
 const lib = require('./library');
@@ -478,9 +479,20 @@ app.whenReady().then(() => {
     store = new Store(standardLibrary());
   }
   ext = makeExtensions(EXT_DIR, store);
+  const speech = makeVoice({ dir: store.dir, isInstalled: () => ext.isInstalled('voice') });
+  const voice = Object.assign(req => speech.handle(req), { clear: speech.clear });
   sync = makeSyncHost({ dir: store.dir, isInstalled: () => ext.isInstalled('sync') });
   sync.ensure();
-  protocol.handle('verso', makeHandler({ staticDirs: STATIC_DIRS, api: makeApi(store, ext, sync.moved), store, ext, sync }));
+  // What a page may use of this computer: Verso itself the clipboard, and the microphone (never the camera) and staying awake while the
+  // Voice add-on is there; a video in a page the full screen. Everything else is refused, also for web pages shown inside a page.
+  const mayUse = (what, url, sound) => {
+    if (what === 'fullscreen') return true;
+    if (!String(url).startsWith('verso://app/')) return false;
+    return what === 'clipboard-read' || what === 'clipboard-sanitized-write' || (ext.isInstalled('voice') && ((what === 'media' && sound) || what === 'screen-wake-lock'));
+  };
+  session.defaultSession.setPermissionRequestHandler((wc, what, done, d) => done(mayUse(what, d.requestingUrl, d.mediaTypes?.length === 1 && d.mediaTypes[0] === 'audio')));
+  session.defaultSession.setPermissionCheckHandler((wc, what, origin, d) => mayUse(what, `${origin.replace(/\/$/, '')}/`, d.mediaType === 'audio'));
+  protocol.handle('verso', makeHandler({ staticDirs: STATIC_DIRS, api: makeApi(store, ext, sync.moved), store, ext, sync, voice }));
   setMenu();
   createWindow();
   watchLibrary();

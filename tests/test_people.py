@@ -348,6 +348,15 @@ class PeopleTest(unittest.TestCase):
         self.assertEqual(self.put("Bobs", "x", b), 200)
         self.assertEqual(self.post("/api/extensions", {"action": "install", "id": "manuscript"}, a)[0], 200)
         self.assertEqual(self.post("/api/extensions", {"action": "remove", "id": "manuscript"}, a)[0], 200)
+        # the Voice add-on's speech model: everyone uses it, only the owner and admins say whether it is here
+        for who in (a, b):
+            self.assertEqual(self.req("GET", "/api/voice", cookie=who)[0], 404, "not without the add-on")
+        self.assertEqual(self.post("/api/extensions", {"action": "install", "id": "voice"}, a)[0], 200)
+        self.assertEqual(self.req("GET", "/api/voice")[0], 401)
+        self.assertEqual([self.req("GET", "/api/voice", cookie=who)[1]["may"] for who in (self.owner, a, b)], [True, True, False])
+        self.assertEqual(self.post("/api/voice", {"action": "remove", "model": "basic"}, b)[0], 403)
+        self.assertEqual(self.post("/api/voice", {"action": "remove", "model": "basic"}, a)[0], 200)
+        self.assertEqual(self.post("/api/extensions", {"action": "remove", "id": "voice"}, a)[0], 200)
         self.assertEqual(self.post("/api/auth/lockout", {"tries": 3}, a)[0], 200)
         self.assertEqual(auth.lockout_of(server.AUTH.load())["tries"], 3)
         self.assertEqual(self.post("/api/auth/lockout", {"tries": 10}, a)[0], 403, "weaker: the password")

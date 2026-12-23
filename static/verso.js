@@ -21,7 +21,7 @@
     danger: ['⛔', 'Danger'], success: ['✅', 'Success'], question: ['❓', 'Question'],
   };
   const BLOCK_KW = new Set([...Object.keys(CALLOUTS), 'more', 'columns', 'column', 'cards', 'card',
-    'tabs', 'tab', 'steps', 'step', 'table', 'image', 'video', 'embed', 'code', 'html', 'css',
+    'tabs', 'tab', 'steps', 'step', 'table', 'image', 'video', 'audio', 'embed', 'code', 'html', 'css',
     'toc', 'quote', 'center', 'right', 'title', 'subtitle', 'author', 'date', 'theme', 'tags',
     'pagebreak', 'space', 'button', 'diagram']);
   const RAW_KW = new Set(['code', 'html', 'css', 'table', 'diagram']);
@@ -1181,6 +1181,11 @@
           : `<video controls preload="metadata" src="${esc(mediaSrc(url, ctx))}"></video>`;
         return `<figure class="figure figure-video">${frame}${caption ? `<figcaption>${I(caption)}</figcaption>` : ''}</figure>`;
       }
+      case 'audio': {
+        const o = options(arg);
+        const caption = o.named.caption || o.rest.join(' | ');
+        return `<figure class="figure figure-audio"><audio controls preload="metadata" src="${esc(mediaSrc(o.main, ctx))}"></audio>${caption ? `<figcaption>${I(caption)}</figcaption>` : ''}</figure>`;
+      }
       case 'embed': {
         const o = options(arg);
         const h = cssLength(o.named.height) || '400px';
@@ -1868,11 +1873,11 @@
         if (o.named.link) img = `[${img}](${mdUrl(mdHref(o.named.link, ctx))})`;
         return mdJoinBlocks([img, caption ? mdMark('*', caption, ctx, -1, false) : '']);
       }
-      case 'video': {
+      case 'video': case 'audio': {
         const o = options(arg);
         const caption = o.named.caption || o.rest.join(' | ');
         const url = /^([a-z][a-z0-9+.-]*:|\/|\.|#)/i.test(o.main) ? safeUrl(o.main) : mdMedia(o.main, ctx);
-        return o.main ? `[${caption ? mdIn(caption, { ...ctx, inLink: true }, 0, false) : 'Watch the video'}](${mdUrl(url)})` : '';
+        return o.main ? `[${caption ? mdIn(caption, { ...ctx, inLink: true }, 0, false) : node.kw === 'audio' ? 'Listen to the recording' : 'Watch the video'}](${mdUrl(url)})` : '';
       }
       case 'embed': { const u = safeUrl(options(arg).main); return u && u !== '#' ? mdBare(u, ctx) : ''; }
       case 'code': {

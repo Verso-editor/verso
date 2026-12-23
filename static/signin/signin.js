@@ -17,7 +17,7 @@
   // --------------------------------------------------------------- the markup
   $('exportBtn').closest('.menu-wrap').insertAdjacentHTML('afterend', `
       <div class="menu-wrap">
-        <button class="round-btn" id="accountBtn" aria-haspopup="true" aria-label="Your account"><span id="accountName" aria-hidden="true">🔒</span></button>
+        <button class="round-btn" id="accountBtn" aria-haspopup="true" aria-label="Your account"><span id="accountName" aria-hidden="true"></span></button>
         <div class="menu account-menu" id="accountMenu" hidden>
           <p class="menu-note" id="accountWho"></p>
           <button id="accountSettings">Sign-in settings…</button>
@@ -207,7 +207,7 @@ Example: lantern river toast cable">New password</label><input id="pwNew" type="
   async function load() {
     try { st.s = await (await V.api('GET', '/api/auth/state')).json(); } catch (e) { toast(`Sign in: ${e.message}`); return; }
     const s = st.s;
-    $('accountName').textContent = s.signedIn ? [...s.user.trim()][0].toUpperCase() : '🔒';      // the first letter of your name
+    $('accountName').replaceChildren(s.signedIn ? [...s.user.trim()][0].toUpperCase() : window.VersoIcons.svg('person'));      // the first letter of your name
     $('accountBtn').dataset.who = s.signedIn ? s.user : 'Set up sign-in';
     if (!$('syncDot')) $('accountBtn').title = $('accountBtn').dataset.who;                        // Sync adds its state (extensions/sync/sync.js)
     $('accountSettings').textContent = s.signedIn ? 'Sign-in settings…' : 'Set up sign-in…';

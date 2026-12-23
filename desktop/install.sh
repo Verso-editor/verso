@@ -46,14 +46,14 @@ cp -a --reflink=auto "$ELECTRON" "$NEW/electron"
 cp -a "$HERE"/{package.json,main.js,preload.js,protocol.js,site.js,menu.js,ai-helper.js,library.js,updates.js,autostart.js} "$NEW/app/"
 # the library code shared with the web app
 mkdir -p "$NEW/app/core"
-(cd "$HERE/../core" && cp -a app.js api.js extensions.js paths.js store.js sync-host.js zipfile.js "$NEW/app/core/")
+(cd "$HERE/../core" && cp -a app.js api.js extensions.js paths.js store.js sync-host.js voice.js zipfile.js "$NEW/app/core/")
 # the sync engine (shared with the web server); relay.js is only for running a relay, but agent.js uses its constants
 mkdir -p "$NEW/app/sync"
 (cd "$HERE/../sync" && cp -a agent.js engine.js identity.js peer.js picks.js relay.js share.js ws.js "$NEW/app/sync/")
 cp -a "$HERE/renderer" "$NEW/app/renderer"
 # the shared editor, minus things only the source tree needs
 mkdir -p "$NEW/app/shared"
-(cd "$HERE/../static" && cp -a --parents index.html icons.js app.js store.js zip.js convert.js tools.js prefs.js about.js picker.js templates.js importer.js lock.js share.js menubar.js mobile.js app.css mobile.css verso.js verso.css theme-boot.js guide.verso favicon.svg manifest.webmanifest apple-touch-icon.png fonts "$NEW/app/shared/")
+(cd "$HERE/../static" && cp -a --parents index.html icons.js keys.js shortcuts.js app.js store.js zip.js convert.js tools.js prefs.js about.js picker.js templates.js importer.js lock.js share.js menubar.js mobile.js app.css mobile.css verso.js verso.css theme-boot.js guide.verso favicon.svg manifest.webmanifest apple-touch-icon.png fonts "$NEW/app/shared/")
 # the Store's catalog (looks, AI): main.js finds it beside the app
 cp -a "$HERE/../extensions" "$NEW/app/extensions"
 # every /static/ file index.html loads must be in the copy (ai.js was once left out: no AI button)

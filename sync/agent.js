@@ -99,6 +99,7 @@ class Relay extends EventEmitter {
 }
 
 // ------------------------------------------------------------------------------------- the agent
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 /** Is a device's choice still the one of Verso 2.7 or older, that meant everything? */
 const old = d => !d.pick || d.pick.all === true;
 class Agent {
@@ -123,6 +124,7 @@ class Agent {
     this.pairing = null;         // { state, message, time }
     this.token = crypto.randomBytes(12).toString('hex');
     this.owner = false;
+    this.dropped = new Map();    // removed folder -> { device id: what was chosen for it }, for Undo
     this.relay.on('ready', () => {
       this.watch();
       // the relay forgets a device's codes when its connection drops: hand a still-valid one in again
@@ -167,7 +169,7 @@ class Agent {
   }
   /** Every folder, and every page with its folder: { groups, docs }. Also pages the index (else: the one on the disk) still has that are gone. */
   known(index) {
-    const { groups, docs } = this.store.loadGroups(), own = (o, k) => Object.prototype.hasOwnProperty.call(o, k), pages = {};
+    const { groups, docs } = this.store.loadGroups(), pages = {};
     if (!index) try { index = JSON.parse(fs.readFileSync(path.join(this.dir, 'index.json'), 'utf8')) || {}; } catch { index = {}; }
     const places = index.places || {};
     for (const k of Object.keys(index.files || {})) {
@@ -222,6 +224,7 @@ class Agent {
     const l = this.links.get(id);
     if (l) l.link.end();
     this.online.delete(id);
+    for (const was of this.dropped.values()) delete was[id];      // paired again, it starts with nothing: Undo gives it no folder
     if (!this.owner) return;
     delete this.lib.seen[id]; delete this.lib.went[id]; this.lib.dirty = true;
   }
@@ -263,10 +266,18 @@ class Agent {
       if (!this.owner) { if (less.length) this.saveConfig(); } else for (const d of less) this.picked(d);
       return;
     }
+    if (m.kind === 'back') return this.folderBack(m.name.toLowerCase());
     if (runs) {                                // first what else was renamed, by the choices as they were; nothing is sent before all is done
       if (m.kind === 'page') this.lib.renamed(m.from, m.to); else try { this.lib.scan(); } catch (e) { console.error('scan:', e.message); }
     }
-    const before = runs ? this.followed() : [], dead = runs && m.kind !== 'page' ? this.lib.deadIn(m.from) : {};
+    // (the other app runs sync: its index, as it is on the disk, knows which pages were in the folder)
+    const dead = m.kind === 'page' ? {} : (runs ? this.lib : this.library()).deadIn(m.from);
+    if (m.kind === 'gone') {
+      const f = m.from.toLowerCase();
+      this.dropped.set(f, Object.fromEntries(this.config.devices.filter(d => own(d.pick.folders, f)).map(d => [d.id, d.pick.folders[f]])));
+      if (this.owner && this.lib.noteBinned(Object.keys(dead))) this.spread();      // before the folder, or the Bin there would not know it
+    }
+    const before = runs ? this.followed() : [];
     const grew = this.config.devices.filter(d => {
       const was = JSON.stringify(d.pick);
       if (m.kind === 'page') P.pageRenamed(d.pick, m.from, m.to, this.folderOf(m.to), this.folderOf(m.to));
@@ -276,9 +287,17 @@ class Agent {
       }
       return JSON.stringify(d.pick) !== was || before.includes(d);
     });
-    this.lib.moveDead({ f: m.from, to: m.to, k: m.kind }, dead);
+    if (runs) this.lib.moveDead({ f: m.from, to: m.to, k: m.kind }, dead);
     if (!this.owner) { if (grew.length) this.saveConfig(); } else for (const d of grew) this.picked(d);
     if (this.owner && m.kind === 'page') this.spread();
+  }
+  /** Undo made a removed folder again: what was chosen for it counts again, also that it stays here. */
+  folderBack(f) {
+    const was = this.dropped.get(f) || {};
+    this.dropped.delete(f);
+    const back = this.config.devices.filter(d => own(was, d.id) && !own(d.pick.folders, f));
+    for (const d of back) d.pick.folders[f] = was[d.id];
+    if (!this.owner) { if (back.length) this.saveConfig(); } else for (const d of back) this.picked(d);
   }
   /** No agent runs (the add-on is out, or sync is paused for a moment): the choices and the index follow the change all the same. */
   static movedWithout(dir, m) {

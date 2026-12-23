@@ -650,7 +650,7 @@ test('hover help: settings and options carry data-help, shown in one text-only b
   const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   const index = read('static/index.html'), app = read('static/app.js'), css = read('static/app.css'), ai = read('extensions/ai/ai.js');
   for (const id of ['data-mode-pick="dark"', 'data-text-pick="large"', 'data-export="html"', 'data-export="print"', 'data-scope="all"',
-    'id="replaceAll"', 'id="versionRestore"', 'id="binEmpty"', 'id="scanMedia"', 'id="hideAllBars"']) {
+    'id="replaceAll"', 'id="versionRestore"', 'id="binEmpty"', 'id="scanMedia"']) {
     assert.match(index, new RegExp(`${id}[^>]*data-help="[^"<>]{20,}"`), id);
   }
   assert.match(index, /<label class="bar-row" data-help="[^"]+"><input type="checkbox" id="scrollSyncBox">/);

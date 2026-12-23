@@ -6,15 +6,14 @@
  *   File > Export pages as a website (all pages or one folder) */
 (() => {
   'use strict';
-  const { P, el, command, commands, run, pretty } = window.Desktop;
+  const { P, command, commands } = window.Desktop, K = window.VersoKeys;
 
   // the pick-from-a-list box and the templates are shared with the web app (static/picker.js, templates.js)
   const { open: openPicker, close: closePicker, fuzzy, rank } = window.VersoPicker;
 
   // -------------------------------------------------------------- sources
-  function commandItems(q, onlyKeys = false) {
-    const list = [...commands.values()].filter(c => !/^tab-\d$/.test(c.id) && (!onlyKeys || c.keys));
-    return rank(q, list, c => c.label).map(({ x, at }) => ({ label: x.label, at, hint: pretty(x.keys), detail: x.group, run: () => x.run() }));
+  function commandItems(q) {
+    return rank(q, [...commands.values()].filter(c => !/^tab-\d$/.test(c.id)), c => c.label).map(({ x, at }) => ({ label: x.label, at, hint: K.pretty(K.keys(x.id)), detail: x.group, run: () => x.run() }));
   }
   function pageItems(q) {
     if (q.startsWith('>')) return commandItems(q.slice(1).trim());
@@ -46,10 +45,10 @@
   // --------------------------------------------------------------- commands
   command('quick-open', 'Open a page…', 'Ctrl+P', () => openPicker({ title: 'Open a page', placeholder: 'Type part of a page name · > for commands', source: pageItems }), 'Go');
   command('palette', 'Command palette…', 'Ctrl+Shift+P', () => openPicker({ title: 'Commands', placeholder: 'What do you want to do?', source: q => commandItems(q) }), 'Go');
-  command('shortcuts', 'Keyboard shortcuts', '', () => openPicker({ title: 'Keyboard shortcuts (Enter runs one)', placeholder: 'Filter', source: q => commandItems(q, true) }), 'Help');
-  const inkCommand = () => { if (P.menuExtras.new.length) command('new-ink', 'New handwritten note', '', () => P.menuExtras.new[0]('')[0].run(), 'File'); };
-  inkCommand();
-  addEventListener('verso:newkinds', inkCommand);      // the Draw add-on came later
+  command('shortcuts', 'Keyboard shortcuts', '', () => window.VersoShortcuts.open(), 'Help');
+  const kindCommands = () => { for (const k of P.menuExtras.new.flatMap(f => f(''))) command(k.cmd, k.label, '', k.run, 'File'); };
+  kindCommands();
+  addEventListener('verso:newkinds', kindCommands);      // an add-on with a kind of note of its own (Draw, Voice) came later
   command('new-page', 'New note', 'Ctrl+N', () => P.newDoc(), 'File');
   command('new-template', 'New note from a template…', 'Ctrl+Shift+N', () => window.VersoTemplates.pick(), 'File');
   command('new-daily', 'Today’s note', 'Ctrl+Shift+D', () => window.VersoTemplates.today(), 'File');

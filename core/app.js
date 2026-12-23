@@ -24,6 +24,11 @@ const LOGIN_CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'u
 const MEDIA_CSP = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self'";
 // an add-on's worker (Draw reads PDFs in one) has the rules of its own file: it may load its own parts, nothing else
 const EXT_CSP = "default-src 'none'; script-src 'self'; connect-src 'self'";
+// the Voice add-on turns speech into text in a worker of its own: it may run WebAssembly, but it can ask nothing of anyone (no
+// connect-src), so a recording can't leave it. Its little frame (engine.html) is on its own, so the work can use more than one core.
+const ENGINE_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+const ENGINE = { 'Content-Security-Policy': ENGINE_CSP, 'Document-Isolation-Policy': 'isolate-and-credentialless' };
+const ENGINE_FILES = new Set(['voice/engine.html', 'voice/engine.js', 'voice/whisper.js', 'voice/whisper-threads.js']);
 const SAFE = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-cache' };
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -32,7 +37,7 @@ const TYPES = {
   '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon',
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.mp4': 'video/mp4', '.webm': 'video/webm',
   '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.md': 'text/plain; charset=utf-8',
-  '.webmanifest': 'application/manifest+json',
+  '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm',
 };
 
 /** A file inside `base`, or null if `rel` tries to leave it (../, absolute paths, NUL). */
@@ -56,7 +61,18 @@ function fileAnswer(file, header, extra = {}) {
   return { status: 200, headers, file, size: st.size };
 }
 
-function makeApp({ store, api, ext = null, sync = null, shares = null, staticDirs, inject = '', user = '' }) {
+/** The part of a file a player asked for (Range), so it can jump in a recording; Safari plays nothing without it. Else r itself. */
+function ranged(r, method, header) {
+  if (!r.file || r.status !== 200 || r.remove) return r;
+  const headers = { ...r.headers, 'Accept-Ranges': 'bytes' }, m = /^bytes=(\d*)-(\d*)$/.exec(header('range') || ''), known = header('if-range');
+  if (method !== 'GET' || !m || !(m[1] || m[2]) || (known && known !== r.headers.ETag)) return { ...r, headers };
+  const start = m[1] ? Number(m[1]) : Math.max(0, r.size - Number(m[2])), end = m[1] && m[2] ? Math.min(Number(m[2]), r.size - 1) : r.size - 1;
+  if (start >= r.size) return { status: 416, headers: { ...headers, 'Content-Range': `bytes */${r.size}` }, body: '' };
+  if (end < start) return { ...r, headers };
+  return { ...r, status: 206, headers: { ...headers, 'Content-Range': `bytes ${start}-${end}/${r.size}` }, start, end, size: end - start + 1 };
+}
+
+function makeApp({ store, api, ext = null, sync = null, voice = null, shares = null, staticDirs, inject = '', user = '' }) {
   const base = staticDirs[staticDirs.length - 1];
 
   function index() {   // built on every load: the installed add-ons may have changed
@@ -92,8 +108,12 @@ function makeApp({ store, api, ext = null, sync = null, shares = null, staticDir
     if (p.startsWith('/api/')) {
       let r;
       if (p === '/api/sync') r = sync ? await sync.handle(method, req.body, header) : { status: 404, body: '{"error":"not installed"}', type: 'application/json' };
+      else if ((p === '/api/voice' || p.startsWith('/api/voice/')) && voice) r = voice(req);
       else r = api(req);
-      if (p === '/api/extensions' && method === 'POST' && sync && r.status === 200) sync.ensure();   // Sync (un)installed
+      if (p === '/api/extensions' && method === 'POST' && r.status === 200) {   // something was added or removed
+        if (sync) sync.ensure();
+        if (voice?.clear && !ext.isInstalled('voice')) await voice.clear();
+      }
       if (shares && r.status === 200) {          // a shared page keeps its link when renamed, loses it when deleted
         if (p === '/api/rename') { try { const q = JSON.parse(req.body.toString('utf8')); shares.renamed(String(q.from), String(q.to).trim()); } catch { /* nothing shared */ } }
         if (method === 'DELETE' && p.startsWith('/api/docs/')) shares.removed(p.slice(10));
@@ -120,7 +140,7 @@ function makeApp({ store, api, ext = null, sync = null, shares = null, staticDir
       const at = p.indexOf('/', 5), id = at < 0 ? '' : p.slice(5, at);
       if (!ext.isInstalled(id)) return notFound();
       const f = inside(path.join(ext.dir, id), p.slice(at + 1));
-      return f ? fileAnswer(f, header, { 'Content-Security-Policy': EXT_CSP }) : notFound();
+      return f ? fileAnswer(f, header, ENGINE_FILES.has(p.slice(5)) ? ENGINE : { 'Content-Security-Policy': EXT_CSP }) : notFound();
     }
     if (p.startsWith('/static/')) {
       const rel = p.slice(8);
@@ -133,4 +153,4 @@ function makeApp({ store, api, ext = null, sync = null, shares = null, staticDir
   };
 }
 
-module.exports = { makeApp, inside, APP_CSP, LOGIN_CSP, MEDIA_CSP, TYPES };
+module.exports = { makeApp, ranged, inside, APP_CSP, LOGIN_CSP, MEDIA_CSP, TYPES };

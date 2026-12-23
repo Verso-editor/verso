@@ -1,7 +1,7 @@
 {
   "name": "verso-desktop",
   "productName": "Verso",
-  "version": "2.9.1",
+  "version": "2.12.0",
   "description": "Verso desktop: write in the Verso language, see HTML as you type",
   "main": "main.js",
   "private": true,
@@ -9,7 +9,7 @@
   "homepage": "https://versoeditor.co.za",
   "scripts": {
     "start": "electron .",
-    "test": "node --test --test-concurrency=2 tests/api.test.js tests/ai-helper.test.js tests/library.test.js tests/updates.test.js tests/autostart.test.js tests/sync-tls.test.js tests/sync-choose.test.js tests/draw.test.js tests/e2e.test.js",
+    "test": "node --test --test-concurrency=2 tests/api.test.js tests/ai-helper.test.js tests/library.test.js tests/updates.test.js tests/autostart.test.js tests/sync-tls.test.js tests/sync-choose.test.js tests/draw.test.js tests/ease.test.js tests/voice.test.js tests/e2e.test.js",
     "install-app": "./install.sh",
     "dist:win": "electron-builder --win nsis portable zip --x64 && electron-builder --win nsis portable zip --arm64",
     "dist:win-portable": "electron-builder --win portable zip --x64 && electron-builder --win portable zip --arm64",
@@ -57,6 +57,7 @@
           "paths.js",
           "store.js",
           "sync-host.js",
+          "voice.js",
           "zipfile.js"
         ]
       },
@@ -80,6 +81,8 @@
         "filter": [
           "index.html",
           "icons.js",
+          "keys.js",
+          "shortcuts.js",
           "app.js",
           "store.js",
           "zip.js",

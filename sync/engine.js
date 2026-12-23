@@ -258,14 +258,22 @@ class Library {
     this.forget('groups.json');
     this.gen++; this.dirty = true;
   }
-  /** Pages that are gone but were in this folder: { page: folder }. */
+  /** Pages that are gone but were in this folder: { page: folder }. Also one that went a moment ago: the index only says so once things are settled. */
   deadIn(from) {
     const S = this.store.constructor, f = lower(from);
-    return Object.fromEntries(Object.entries(this.places).filter(([n, p]) => !this.live(n) && S.under(lower(p.g), f)).map(([n, p]) => [n, p.g]));
+    return Object.fromEntries(Object.entries(this.places).filter(([n, p]) => S.under(lower(p.g), f) && (!this.live(n) || !this.present(`docs/${n}.verso`))).map(([n, p]) => [n, p.g]));
   }
-  /** The folder of pages that are gone was renamed or removed: they stay as shared or private as they were. */
+  /** These pages went to the Bin a moment ago: say so now, not once things are settled. (One that is not there may be half of a rename.) True = something is new. */
+  noteBinned(names) {
+    const bin = names.some(n => this.live(n)) ? new Set(this.store.trashItems().map(i => i.name)) : new Set();
+    return names.filter(n => bin.has(n) && this.live(n) && this.scanKey(`docs/${n}.verso`)).length > 0;
+  }
+  /** The folder of pages that are gone was renamed or removed: they stay as shared or private as they were. With the time of that
+   *  change, or another device that still has the page in the old folder would bring that folder back. */
   moveDead(w, dead) {
+    const now = Date.now();
     for (const [n, g] of Object.entries(dead)) {
+      this.places[n].t = Math.max(this.places[n].t, Math.min(w.t || now, now));
       this.places[n].g = w.k === 'folder' ? w.to + g.slice(w.f.length) : g.length === w.f.length ? w.to : (w.to ? w.to + '/' : '') + g.slice(w.f.length + 1);
       this.dirty = true;
     }

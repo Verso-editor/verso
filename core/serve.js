@@ -17,10 +17,11 @@ const os = require('os');
 const path = require('path');
 const { Store } = require('./store');
 const { makeApi, MAX_BACKUP } = require('./api');
-const { makeApp } = require('./app');
+const { makeApp, ranged } = require('./app');
 const { makeExtensions } = require('./extensions');
 const { makeSyncHost } = require('./sync-host');
 const { makeShares } = require('./share');
+const { makeVoice } = require('./voice');
 const { makePeople } = require('./people');
 const { STATIC, EXTENSIONS, verso } = require('./paths');
 
@@ -34,12 +35,13 @@ delete process.env.VERSO_CORE_TOKEN;
 const store = new Store(arg('--data') || process.env.VERSO_DATA);
 const ext = makeExtensions(EXTENSIONS, store, 'web');
 const sync = makeSyncHost({ dir: store.dir, app: 'web', isInstalled: () => ext.isInstalled('sync') });
+const voice = makeVoice({ dir: store.dir, isInstalled: () => ext.isInstalled('voice') });      // one speech model for everyone
 const shares = makeShares(store, ext, verso());
 // One library per person (core/people.js). Add-ons are the owner's choice for everyone; Sync runs for the owner only.
 const memberExt = makeExtensions(EXTENSIONS, store, 'web', ['sync']);
 const app = makePeople({ dir: store.dir, verso: verso(), openLibrary(uid, dir) {
   const me = uid === 'owner', st = me ? store : new Store(dir), sh = me ? shares : makeShares(st, memberExt, verso()), ex = me ? ext : memberExt;
-  return { store: st, shares: sh, app: makeApp({ store: st, api: makeApi(st, ex, me ? sync.moved : undefined), ext: ex, sync: me ? sync : null, shares: sh, staticDirs: [STATIC], user: uid }) };
+  return { store: st, shares: sh, app: makeApp({ store: st, api: makeApi(st, ex, me ? sync.moved : undefined), ext: ex, sync: me ? sync : null, voice: Object.assign(req => voice.handle(req, app.isAdmin(uid)), { clear: voice.clear }), shares: sh, staticDirs: [STATIC], user: uid }) };
 } });
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'verso-core-'));
 
@@ -96,11 +98,12 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/backup/restore') bodyFile = await bodyToFile(req, MAX_BACKUP);
       else body = await readBody(req, MAX_BODY);
     }
-    const r = await app({ method: req.method, path: p, query: url.searchParams, header: n => req.headers[n.toLowerCase()] ?? null, body, bodyFile }, req.headers['x-verso-user'] ?? null);
+    const header = n => req.headers[n.toLowerCase()] ?? null;
+    const r = ranged(await app({ method: req.method, path: p, query: url.searchParams, header, body, bodyFile }, req.headers['x-verso-user'] ?? null), req.method, header);
     if (r.file) {
       res.writeHead(r.status, { ...r.headers, 'Content-Length': r.size });
       if (req.method === 'HEAD') { res.end(); if (r.remove) fs.rm(r.file, { force: true }, () => {}); return; }
-      const s = fs.createReadStream(r.file);
+      const s = fs.createReadStream(r.file, { start: r.start, end: r.end });
       s.pipe(res);
       const done = () => { if (r.remove) fs.rm(r.file, { force: true }, () => {}); };
       s.on('close', done);
@@ -124,6 +127,7 @@ function stop() {
   if (stopping) return;
   stopping = true;
   server.close();
+  voice.stop();
   Promise.resolve(sync.stop && sync.stop()).catch(() => {}).finally(() => {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
     process.exit(0);

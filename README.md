@@ -20,9 +20,9 @@ tip: Write like you talk.
 - **Organise**: folders, tags, pins, search, backlinks, templates, daily notes and one list of all your to-dos.
 - **Stay safe**: page history, a Bin, password-locked pages and one-file backups.
 - **Import** from Obsidian, Notion, Evernote and Markdown. **Export** to HTML, PDF, Word and Markdown.
-- **Your style**: three looks, six typefaces, light and dark.
+- **Your style**: three looks, six typefaces, light and dark, and your own keyboard shortcuts.
 - **Web app**: sign-in, several people, share links and a phone layout.
-- **Optional extensions**: Sync, handwritten notes and drawings (also on a PDF or picture), and an AI helper.
+- **Optional extensions**: Sync, handwritten notes and drawings (also on a PDF or picture), Voice (you speak, your device types; nothing is sent anywhere), and an AI helper.
 
 ![The Verso app: pages and folders on the left, the Verso text in the middle, the finished page on the right](docs/screenshots/editor.png)
 

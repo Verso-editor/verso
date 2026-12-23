@@ -13,7 +13,6 @@ const SOURCE_URL = 'https://github.com/Verso-editor/verso';
 
 /** id -> [label, accelerator]. desktop.js has the same ids in its COMMANDS table. */
 const ITEMS = {
-  'new-ink': ['New handwritten note', ''],
   'new-page': ['New note', 'CmdOrCtrl+N'],
   'new-daily': ['Today’s note', 'CmdOrCtrl+Shift+D'],
   'new-template': ['New note from a template…', 'CmdOrCtrl+Shift+N'],
@@ -56,14 +55,18 @@ const ROLES = { cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select all
   zoomOut: 'Zoom out', resetZoom: 'Normal size', togglefullscreen: 'Full screen', toggleDevTools: 'Developer tools' };
 const role = (id, more = {}) => ({ role: id, label: ROLES[id], ...more });
 
-/** 'Ctrl+Shift+M' (the page's spelling) -> 'CmdOrCtrl+Shift+M' */
-const accel = keys => (keys ? keys.replace(/^Ctrl\b/, 'CmdOrCtrl') : undefined);
+/** 'Ctrl+Shift+M' (the page's spelling) -> 'CmdOrCtrl+Shift+M'. Electron throws on a key it does not know, and the
+ *  user chooses these: one that has no name there is not shown. */
+const accel = keys => (/^(?:(?:Ctrl|Alt|Shift)\+)*(?:[A-Z0-9]|F(?:1\d|2[0-4]|[1-9])|Space|Enter|Tab|Delete|Backspace|Insert|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right)|[-=/\\,.;'`[\]])$/.test(keys || '')
+  ? keys.replace(/^Ctrl\b/, 'CmdOrCtrl').replace(/Arrow(?=\w+$)/, '') : undefined);
+/** The shortcut of command id: what the page says it is now (view.keys), or the one Verso comes with. */
+const keysOf = (view, id, first) => (typeof view.keys?.[id] === 'string' ? accel(view.keys[id]) : first || undefined);
 const SIZES = { small: 'Small', medium: 'Medium', large: 'Large' };
 
-/** view: the page's View state ({ textSize, bars: [{ id, label, keys, shown }] }, from preload setViewState).
+/** view: the page's View state ({ textSize, bars: [{ id, label, shown }], keys: { id: shortcut } }, from preload setViewState).
  *  actions: jobs main.js does itself ({ changeLibrary, checkUpdates }); missing ones are greyed out. */
 function buildMenu(send, view = { textSize: 'medium', bars: [] }, actions = {}) {
-  const item = id => ({ label: ITEMS[id][0], accelerator: ITEMS[id][1] || undefined, registerAccelerator: false, click: () => send(id) });
+  const item = id => ({ label: ITEMS[id][0], accelerator: keysOf(view, id, ITEMS[id][1]), registerAccelerator: false, click: () => send(id) });
   const sep = { type: 'separator' };
   // on the paper of a handwritten note the page undoes a stroke; anywhere else it is the text box's own undo
   const undo = back => ({ label: back ? 'Undo' : 'Redo', accelerator: back ? 'CmdOrCtrl+Z' : 'CmdOrCtrl+Shift+Z', registerAccelerator: false, click: async (item, win) => {
@@ -75,12 +78,12 @@ function buildMenu(send, view = { textSize: 'medium', bars: [] }, actions = {}) 
   const textSize = { label: 'Text size', submenu: Object.entries(SIZES).map(([id, label]) =>
     ({ label, type: 'radio', checked: view.textSize === id, click: () => send('text-' + id) })) };
   const show = { label: 'Show', submenu: [
-    ...view.bars.map(b => ({ label: b.label, type: 'checkbox', checked: b.shown, accelerator: accel(b.keys), registerAccelerator: false,
-      click: () => send(b.id === 'sidebar' ? 'toggle-sidebar' : 'bar-' + b.id) })),
-    sep, { label: 'Show all bars', accelerator: 'CmdOrCtrl+Shift+A', registerAccelerator: false, enabled: view.bars.some(b => !b.shown), click: () => send('show-all-bars') },
-    { label: 'Hide all bars', accelerator: 'CmdOrCtrl+Shift+H', registerAccelerator: false, enabled: view.bars.some(b => b.shown), click: () => send('hide-all-bars') }] };
+    ...view.bars.map(b => [b, b.id === 'sidebar' ? 'toggle-sidebar' : 'bar-' + b.id]).map(([b, id]) => ({ label: b.label, type: 'checkbox', checked: b.shown, accelerator: keysOf(view, id), registerAccelerator: false,
+      click: () => send(id) })),
+    sep, { label: 'Show all bars', accelerator: keysOf(view, 'show-all-bars'), registerAccelerator: false, enabled: view.bars.some(b => !b.shown), click: () => send('show-all-bars') },
+    { label: 'Hide all bars', accelerator: keysOf(view, 'hide-all-bars'), registerAccelerator: false, enabled: view.bars.some(b => b.shown), click: () => send('hide-all-bars') }] };
   return Menu.buildFromTemplate([
-    { label: '&File', submenu: [...(view.handwriting ? [item('new-ink')] : []), item('new-page'), item('new-daily'), item('new-template'), sep, item('save'), sep, item('quick-open'),
+    { label: '&File', submenu: [...(view.kinds || []).map(k => ({ label: k.label, click: () => send(k.cmd) })), item('new-page'), item('new-daily'), item('new-template'), sep, item('save'), sep, item('quick-open'),
       item('close-tab'), item('reopen-tab'), sep, item('export-html'), item('export-pdf'), item('export-site'), item('print'), sep,
       item('import'), item('show-library'),
       { label: 'Change library folder…', enabled: !!actions.changeLibrary, click: () => actions.changeLibrary() }, sep,
@@ -117,7 +120,7 @@ async function contextMenu(wc, params, send, view = { bars: [] }) {
   if (params.isEditable) t.push(role('cut', { enabled: f.canCut }), role('copy', { enabled: f.canCopy }), role('paste', { enabled: f.canPaste }), role('selectAll'));
   else if (params.selectionText) t.push(role('copy'));
   if (inEditor) {
-    const cmd = (label, id, keys) => ({ label, accelerator: keys, registerAccelerator: false, click: () => send(id) });
+    const cmd = (label, id, keys) => ({ label, accelerator: keysOf(view, id, keys), registerAccelerator: false, click: () => send(id) });
     t.push({ type: 'separator' }, cmd('Bold', 'bold', 'CmdOrCtrl+B'), cmd('Italic', 'italic', 'CmdOrCtrl+I'), cmd('Link…', 'link', 'CmdOrCtrl+K'),
       cmd('Insert a block…', 'insert', 'CmdOrCtrl+/'), { type: 'separator' }, cmd('Find…', 'find', 'CmdOrCtrl+F'), cmd('Replace…', 'replace', 'CmdOrCtrl+H'),
       cmd('Change all occurrences', 'change-all', 'CmdOrCtrl+Shift+K'));
@@ -133,7 +136,7 @@ function describe(menu) {
   return menu.items.map(i => {
     if (i.type === 'separator') return '-';
     const keys = i.accelerator || i.getDefaultRoleAccelerator?.() || '';
-    return { label: i.label, keys: String(keys).replace(/^(CmdOrCtrl|CommandOrControl|Control)\b/, 'Ctrl'), disabled: !i.enabled,
+    return { label: i.label, keys: String(keys).replace(/^(CmdOrCtrl|CommandOrControl|Control)\b/, 'Ctrl').replace(/(^|\+)(Up|Down|Left|Right)$/, '$1Arrow$2'), disabled: !i.enabled,
       ...(i.type === 'checkbox' || i.type === 'radio' ? { checked: i.checked } : {}), ...(i.submenu ? { sub: describe(i.submenu) } : {}) };
   });
 }

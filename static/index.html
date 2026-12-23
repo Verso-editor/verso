@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Verso</title>
-<meta name="verso-version" content="2.9.1">
+<meta name="verso-version" content="2.12.0">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <!-- phone version (mobile.js): add to the home screen, opens without the browser bars -->
 <link rel="manifest" href="/static/manifest.webmanifest">
@@ -25,7 +25,6 @@
     <div class="side-tools">
       <button class="ib" id="searchBtn" data-ic="search" data-tip="Search your pages" aria-expanded="false" aria-controls="search"></button>
       <input id="search" class="search" autocomplete="off" placeholder="Search…" spellcheck="false" aria-label="Search your pages" hidden>
-      <span class="spacer"></span>
       <button class="ib" id="sortBtn" data-ic="sort" data-tip="Sort the pages" aria-haspopup="true"></button>
       <button class="ib" id="selectBtn" data-ic="check" data-tip="Select several pages to move, copy or delete" aria-pressed="false"></button>
     </div>
@@ -89,7 +88,7 @@ One page can pick its own at the top, e.g. theme: notebook crimson">Typeface</p>
       <div class="mode-seg" role="group" aria-label="Light or dark">
         <button data-mode-pick="light" data-help="Always light: dark text on a light page.">Light</button><button data-mode-pick="dark" data-help="Always dark: light text on a dark page. Easier on the eyes at night.">Dark</button><button data-mode-pick="auto" data-help="Follows your computer: light by day, dark when your system switches to dark mode.">System</button>
       </div>
-      <p class="menu-note">Documents use this look unless they set their own with <code>theme:</code></p>
+      <p class="menu-note">Pages use this look unless they set their own with <code>theme:</code></p>
      </div>
      <div>
       <p class="menu-label">Text size</p>
@@ -100,9 +99,9 @@ The preview has its own zoom in Read view (Ctrl+= and Ctrl+−).">Large</button>
       <p class="menu-label help-mark" data-help="Tick the bars you want to see. Hiding them all leaves just your text and the preview: good for writing without distractions.">Show</p>
       <div id="barList"></div>
       <div class="mode-seg all-bars" role="group" aria-label="All bars">
-        <button id="showAllBars" data-help="Bring every bar back (Ctrl+Shift+A).">Show all</button><button id="hideAllBars" data-help="Hide every bar: only the text and the preview stay (Ctrl+Shift+H). Ctrl+Shift+A or a right-click brings them back.">Hide all</button>
+        <button id="showAllBars">Show all</button><button id="hideAllBars">Hide all</button>
       </div>
-      <p class="menu-note">A hidden bar comes back with its shortcut, or right-click the page. <kbd>Ctrl+Shift+A</kbd> shows them all, <kbd>Ctrl+Shift+H</kbd> hides them all.</p>
+      <p class="menu-note">A hidden bar comes back with its shortcut, or right-click the page. <kbd data-key="show-all-bars">Ctrl+Shift+A</kbd> shows them all, <kbd data-key="hide-all-bars">Ctrl+Shift+H</kbd> hides them all.</p>
      </div>
     </div>
   </div>
@@ -112,7 +111,7 @@ The preview has its own zoom in Read view (Ctrl+= and Ctrl+−).">Large</button>
       <button id="binBtn" data-help="Deleted pages and files: restore them or delete them for good.">Bin <span class="bin-count" id="binCount"></span></button>
       <hr>
       <button id="prefsBtn" data-help="The settings you choose once: saving, suggestions, pasting, when the Bin clears itself and, in the desktop app, starting with the computer.">Preferences…</button>
-      <button id="storeBtn" data-help="Add looks (Manuscript, Letterpress) and tools (AI, Sync) to Verso, or take them out.">Extensions…</button>
+      <button id="storeBtn" data-help="Add looks (Manuscript, Letterpress) and tools (AI, Draw, Sync, Voice) to Verso, or take them out.">Extensions…</button>
       <hr>
       <button id="openGuide" data-help="The guide to Verso's own way of writing: headings, lists, boxes, tables, columns and everything else, with examples you can try.">How to write in Verso</button>
       <button id="aboutBtn">About Verso</button>
@@ -140,18 +139,18 @@ The preview has its own zoom in Read view (Ctrl+= and Ctrl+−).">Large</button>
   <section class="pane editor-pane" id="editorPane">
     <div class="pane-head"><b id="writeLabel">Write</b><small id="writeHint">your Verso text</small></div>
     <div class="toolbar" id="toolbar">
+     <div class="tools">
       <button data-wrap="*" title="Bold (Ctrl+B)">Bold</button>
       <button data-wrap="/" title="Italic (Ctrl+I)">Italic</button>
       <button data-snippet="link" title="Link (Ctrl+K)">Link</button>
-      <span class="sep"></span>
       <button data-snippet="h1" title="Heading">Heading</button>
       <button data-snippet="list" title="Bullet list">List</button>
       <button data-snippet="check" title="Checklist">Checklist</button>
-      <span class="sep"></span>
       <button data-snippet="note" title="A note box">Note</button>
       <button data-snippet="table" title="Table">Table</button>
       <button data-snippet="upload" title="Picture from your computer (or paste / drop one)">Picture</button>
       <button data-snippet="columns" title="Columns">Columns</button>
+     </div>
       <button class="more-btn" id="moreBtn" title="Everything else (Ctrl+/)">More…</button>
     </div>
     <div class="guide-banner" id="guideBanner" hidden>
@@ -189,7 +188,7 @@ Leave it empty to delete the matches." spellcheck="false" aria-label="Replace wi
     <div class="editor-wrap" id="editorWrap">
       <pre class="hl" id="hl" aria-hidden="true"></pre>
       <pre class="hl find-layer" id="findHl" aria-hidden="true"></pre>
-      <textarea id="src" spellcheck="true" autocapitalize="sentences" aria-label="Document source"></textarea>
+      <textarea id="src" spellcheck="true" autocapitalize="sentences" aria-label="Page text"></textarea>
       <ul class="suggest" id="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
     </div>
     <div class="editor-foot"><span id="cursorInfo"></span><span id="wordCount"></span></div>
@@ -283,6 +282,10 @@ Off: you save with Ctrl+S or the Save button (it is marked while there is someth
 Ctrl+Shift+V always pastes plain text."><input type="checkbox" id="smartPasteBox"><span>Keep headings, lists, bold and links</span></label>
         <label class="bar-row" data-help="Select some words, then paste a web address: the words become a link to it. Example: select “the guide”, paste https://example.com and you get [the guide -&gt; https://example.com]"><input type="checkbox" id="linkPasteBox"><span>Paste a web address over words to link them</span></label>
       </section>
+      <section id="prefsKeys">
+        <h3>Keyboard</h3>
+        <div class="bar-row" data-help="A list of what every key does. Click one to give it other keys: for example Ctrl+Shift+Y for Bold. They count on this device only."><span>See every shortcut, or choose your own</span><button class="pbtn" id="keysBtn">Shortcuts…</button></div>
+      </section>
       <section id="prefsBin">
         <h3>Bin</h3>
         <label class="bar-row" data-help="Pages and files that were in the Bin this long are deleted for good, a page together with its History. The Bin shows how long each has left. With Sync, they also leave the Bin of your other devices, and the History goes 30 days later, in case you brought the page back on a device that was offline."><span>Delete what is in the Bin for good</span><select id="binDays"><option value="0">Never by itself</option><option value="7">After 7 days</option><option value="30">After 30 days</option><option value="90">After 90 days</option><option value="365">After a year</option></select></label>
@@ -295,6 +298,18 @@ Ctrl+Shift+V always pastes plain text."><input type="checkbox" id="smartPasteBox
         <label class="bar-row" data-help="The window gets the usual title bar of your system, with the menu bar under it. Off: the menus sit in Verso’s own title bar. Needs a restart, which Verso offers."><input type="checkbox" data-pref="titlebar"><span>Use the system title bar</span></label>
       </section>
     </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="keysModal" hidden>
+  <div class="modal keys-modal" role="dialog" aria-modal="true" aria-labelledby="keysTitle">
+    <header class="modal-head"><b id="keysTitle">Keyboard shortcuts</b><button class="find-close" data-close aria-label="Close">✕</button></header>
+    <div class="todo-tools">
+      <input id="keysFilter" class="todo-filter" autocomplete="off" spellcheck="false" placeholder="Filter…" aria-label="Filter shortcuts">
+      <button class="pbtn" id="keysReset" hidden>Put them all back</button>
+    </div>
+    <p class="bin-note keys-note">Click a shortcut, then press the keys you want instead.</p>
+    <div class="bin-body" id="keysList"></div>
   </div>
 </div>
 
@@ -435,13 +450,14 @@ Ctrl+Shift+V always pastes plain text."><input type="checkbox" id="smartPasteBox
   </div>
 </div>
 
-<input type="file" id="fileInput" accept="image/*,video/*" multiple hidden>
+<input type="file" id="fileInput" accept="image/*,video/*,audio/mpeg,audio/ogg,audio/webm" multiple hidden>
 <input type="file" id="restoreInput" accept=".zip,application/zip" hidden>
 <input type="file" id="importInput" accept=".md,.markdown,.mdown,.txt,.verso,.html,.htm,.csv,.enex,.zip,text/markdown,text/plain" multiple hidden>
 <input type="file" id="importDirInput" webkitdirectory multiple hidden>
 <div class="toast" id="toast" hidden></div>
 
 <script src="/static/icons.js"></script>
+<script src="/static/keys.js"></script>
 <script src="/static/verso.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/store.js"></script>
@@ -449,6 +465,7 @@ Ctrl+Shift+V always pastes plain text."><input type="checkbox" id="smartPasteBox
 <script src="/static/convert.js"></script>
 <script src="/static/tools.js"></script>
 <script src="/static/prefs.js"></script>
+<script src="/static/shortcuts.js"></script>
 <script src="/static/about.js"></script>
 <script src="/static/picker.js"></script>
 <script src="/static/templates.js"></script>

@@ -44,7 +44,8 @@ AUTH = auth.Auth(DATA)                       # the owner's sign-in; everyone els
 PEOPLE = people.People(AUTH)
 # Response headers passed back from the core (everything else it sends is about the connection).
 PASS_HEADERS = {"content-type", "content-length", "etag", "content-security-policy", "content-disposition",
-                "cache-control", "x-version", "x-modified", "x-content-type-options", "referrer-policy", "x-robots-tag"}
+                "cache-control", "x-version", "x-modified", "x-content-type-options", "referrer-policy", "x-robots-tag", "document-isolation-policy",
+                "accept-ranges", "content-range"}
 
 
 def move_legacy_library():
@@ -304,7 +305,7 @@ class Handler(people.PeopleRoutes, auth.AuthRoutes, BaseHTTPRequestHandler):
             conn.putheader("X-Verso-Core", CORE_PROC.token)
             if self.uid:                 # nobody (signed out): the core answers only its public paths
                 conn.putheader("X-Verso-User", self.uid)
-            for h in ("Content-Type", "X-Verso", "X-Base-Version", "X-Snapshot", "X-Filename", "X-Shared-Page", "If-None-Match"):
+            for h in ("Content-Type", "X-Verso", "X-Base-Version", "X-Snapshot", "X-Filename", "X-Shared-Page", "If-None-Match", "Range", "If-Range"):
                 if self.headers.get(h) is not None:
                     conn.putheader(h, self.headers[h])
             data = body if body is not None else None
